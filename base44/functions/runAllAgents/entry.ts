@@ -9,8 +9,8 @@ export default async function (req) {
     if (user.role !== "admin") return Response.json({ error: "Acceso restringido a administradores" }, { status: 403 });
 
     const { items: agents } = await base44.entities.Agent.filter(
-      { status: "active" },
-      { limit: 50, fields: ["id", "name", "topic", "keywords", "sources", "system_prompt", "max_findings_per_run", "description"] }
+      { status: "active", proposed: { $ne: true } },
+      { limit: 50, fields: ["id", "name", "topic", "keywords", "sources", "system_prompt", "max_findings_per_run", "description", "agent_type", "tools", "limits"] }
     );
 
     const results = [];

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { LayoutDashboard, Bot, Search, FileText, Activity, Shield, Rocket, LogOut, Menu, X } from "lucide-react";
+import { LayoutDashboard, Bot, Search, FileText, Activity, Shield, Rocket, LogOut, Menu, X, Lightbulb, Package, ListTodo, ClipboardCheck, DollarSign } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -8,9 +8,14 @@ import { cn } from "@/lib/utils";
 const navItems = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/agents", label: "Agentes", icon: Bot },
+  { to: "/opportunities", label: "Oportunidades", icon: Lightbulb },
+  { to: "/products", label: "Productos", icon: Package },
+  { to: "/tasks", label: "Tareas", icon: ListTodo },
   { to: "/findings", label: "Hallazgos", icon: Search },
+  { to: "/revenue", label: "Monetización", icon: DollarSign },
   { to: "/reports", label: "Reportes", icon: FileText },
   { to: "/executions", label: "Ejecuciones", icon: Activity },
+  { to: "/approvals", label: "Aprobaciones", icon: ClipboardCheck },
   { to: "/security", label: "Seguridad", icon: Shield },
 ];
 

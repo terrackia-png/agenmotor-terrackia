@@ -19,6 +19,11 @@ import Findings from '@/pages/Findings';
 import Reports from '@/pages/Reports';
 import Executions from '@/pages/Executions';
 import Security from '@/pages/Security';
+import Opportunities from '@/pages/Opportunities';
+import Products from '@/pages/Products';
+import Tasks from '@/pages/Tasks';
+import Approvals from '@/pages/Approvals';
+import Revenue from '@/pages/Revenue';
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin } = useAuth();
@@ -57,6 +62,11 @@ const AuthenticatedApp = () => {
           <Route path="/findings" element={<Findings />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/executions" element={<Executions />} />
+          <Route path="/opportunities" element={<Opportunities />} />
+          <Route path="/products" element={<Products />} />
+          <Route path="/tasks" element={<Tasks />} />
+          <Route path="/approvals" element={<Approvals />} />
+          <Route path="/revenue" element={<Revenue />} />
           <Route path="/security" element={<Security />} />
         </Route>
       </Route>

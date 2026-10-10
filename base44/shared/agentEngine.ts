@@ -1,26 +1,74 @@
-// Core autonomous agent execution engine — shared by runAgent and runAllAgents.
+// Core autonomous agent execution engine — shared by all agent-type backend functions.
 // SECURITY BY DESIGN:
 //   - Read-only external research (web search via InvokeLLM). No writes to external systems.
-//   - Bounded output: max 20 findings per run, enforced regardless of agent config.
+//   - Bounded output: max 20 items per run, enforced regardless of agent config.
 //   - Full audit logging: every run creates an ExecutionLog record.
 //   - No payment, withdrawal, or financial capability — none is wired, none can be invoked.
+//   - Sensitive outputs create Approval records for human review; agents never auto-execute them.
 
-export async function executeAgent(base44, agent, triggeredBy = "manual") {
-  const log = await base44.entities.ExecutionLog.create({
+const MAX_ITEMS = 20;
+const TODAY = () => new Date().toISOString().slice(0, 10);
+const NOW = () => new Date().toISOString();
+
+// ─── Helpers ──────────────────────────────────────────────
+
+async function startLog(base44, agent, triggeredBy) {
+  return base44.entities.ExecutionLog.create({
     agent_id: agent.id,
     agent_name: agent.name,
     status: "running",
-    started_at: new Date().toISOString(),
+    started_at: NOW(),
     triggered_by: triggeredBy,
     findings_generated: 0,
   });
+}
 
+async function finishLog(base44, logId, status, count, error) {
+  return base44.entities.ExecutionLog.update(logId, {
+    status,
+    finished_at: NOW(),
+    findings_generated: count || 0,
+    error_message: error || undefined,
+  });
+}
+
+async function touchAgent(base44, agentId) {
+  return base44.entities.Agent.update(agentId, { last_run: NOW() });
+}
+
+async function createApproval(base44, entityType, entityId, entityName, requestType, description, riskLevel, requestedBy) {
+  return base44.entities.Approval.create({
+    entity_type: entityType,
+    entity_id: entityId,
+    entity_name: entityName,
+    request_type: requestType,
+    description: String(description || "").slice(0, 1000),
+    risk_level: riskLevel || "medium",
+    status: "pending",
+    requested_by: requestedBy || "agent",
+  });
+}
+
+// ─── Dispatcher ────────────────────────────────────────────
+
+export async function executeAgent(base44, agent, triggeredBy = "manual") {
+  if (agent.proposed === true) {
+    return { agent_id: agent.id, agent_name: agent.name, status: "skipped", reason: "Agente propuesto pendiente de aprobación" };
+  }
+  const type = agent.agent_type || "research";
+  if (type === "business_discovery") return executeBusinessDiscovery(base44, agent, triggeredBy);
+  if (type === "product_lab") return executeProductLab(base44, agent, triggeredBy);
+  if (type === "monetization") return executeMonetization(base44, agent, triggeredBy);
+  return executeResearch(base44, agent, triggeredBy);
+}
+
+// ─── Research / Monitoring ─────────────────────────────────
+
+async function executeResearch(base44, agent, triggeredBy) {
+  const log = await startLog(base44, agent, triggeredBy);
   try {
-    // Hard ceiling: never more than 20 findings per run, regardless of config.
-    const maxFindings = Math.min(Math.max(agent.max_findings_per_run || 10, 1), 20);
-
+    const maxFindings = Math.min(Math.max(agent.max_findings_per_run || 10, 1), MAX_ITEMS);
     const prompt = buildResearchPrompt(agent, maxFindings);
-
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt,
       add_context_from_internet: true,
@@ -48,13 +96,11 @@ export async function executeAgent(base44, agent, triggeredBy = "manual") {
       },
     });
 
-    const now = new Date().toISOString();
+    const now = NOW();
     const rawFindings = Array.isArray(result?.findings) ? result.findings : [];
     const findings = rawFindings.slice(0, maxFindings).map((f) => {
       const requiresApproval = f.requires_approval === true;
-      const validStatus = ["verified", "hypothesis", "unverified"].includes(f.validation_status)
-        ? f.validation_status
-        : "unverified";
+      const validStatus = ["verified", "hypothesis", "unverified"].includes(f.validation_status) ? f.validation_status : "unverified";
       return {
         agent_id: agent.id,
         agent_name: agent.name,
@@ -70,35 +116,27 @@ export async function executeAgent(base44, agent, triggeredBy = "manual") {
       };
     });
 
-    if (findings.length > 0) {
-      await base44.entities.Finding.bulkCreate(findings);
+    if (findings.length > 0) await base44.entities.Finding.bulkCreate(findings);
+
+    // Create approval records for sensitive findings
+    for (const f of findings) {
+      if (f.requires_approval) {
+        await createApproval(base44, "finding", "", f.title, "Hallazgo sensible", f.summary, "high", agent.name);
+      }
     }
 
-    await base44.entities.ExecutionLog.update(log.id, {
-      status: "success",
-      finished_at: new Date().toISOString(),
-      findings_generated: findings.length,
-    });
-
-    await base44.entities.Agent.update(agent.id, {
-      last_run: new Date().toISOString(),
-    });
-
+    await finishLog(base44, log.id, "success", findings.length);
+    await touchAgent(base44, agent.id);
     return { agent_id: agent.id, agent_name: agent.name, status: "success", findings: findings.length };
   } catch (error) {
     const message = String(error?.message || error).slice(0, 500);
-    await base44.entities.ExecutionLog.update(log.id, {
-      status: "error",
-      finished_at: new Date().toISOString(),
-      error_message: message,
-    });
+    await finishLog(base44, log.id, "error", 0, message);
     return { agent_id: agent.id, agent_name: agent.name, status: "error", error: message };
   }
 }
 
 function buildResearchPrompt(agent, maxFindings) {
-  const today = new Date().toISOString().slice(0, 10);
-  const lines = [
+  return [
     `Eres un agente autónomo de investigación y monitoreo llamado "${agent.name}".`,
     agent.description ? `Descripción: ${agent.description}` : "",
     `Misión: investigar y monitorear el siguiente tema:`,
@@ -106,25 +144,391 @@ function buildResearchPrompt(agent, maxFindings) {
     agent.keywords ? `PALABRAS CLAVE: ${agent.keywords}` : "",
     agent.sources ? `FUENTES DE INTERÉS: ${agent.sources}` : "",
     agent.system_prompt ? `INSTRUCCIONES ESPECIALES: ${agent.system_prompt}` : "",
-    `Fecha de consulta: ${today}`,
+    `Fecha de consulta: ${TODAY()}`,
     "",
     `REGLAS DE SEGURIDAD (obligatorias):`,
     `- Eres un agente de SOLO LECTURA. No puedes realizar pagos, retiros, transferencias, contratar servicios, endeudarte ni modificar permisos o reglas de seguridad.`,
-    `- No puedes tomar decisiones financieras, legales ni tributarias. Si un hallazgo implica una decisión de ese tipo, márcalo con requires_approval=true para revisión humana.`,
+    `- No puedes tomar decisiones financieras, legales ni tributarias. Si un hallazgo implica una decisión de ese tipo, márcalo con requires_approval=true.`,
     `- No inventes información, URLs, fechas ni datos. Si no encuentras una fuente verificable, marca validation_status="hypothesis" y deja source_url vacío.`,
     "",
-    `Busca en la web información reciente y relevante sobre este tema. Identifica hallazgos clave,`,
-    `desarrollos, alertas o cambios notables. Para cada hallazgo proporciona:`,
-    `- title: un titular conciso`,
-    `- summary: análisis de 2-3 oraciones sobre qué se encontró y por qué importa`,
-    `- source_url: la URL oficial donde se encontró la información (verificada; vacío si no hay)`,
-    `- severity: "info" para actualizaciones rutinarias, "warning" para cambios notables, "critical" para alertas urgentes`,
-    `- validation_status: "verified" si proviene de una fuente oficial con URL; "hypothesis" si es inferencia o proyección sin fuente directa; "unverified" si la fuente no es oficial`,
-    `- evidence: cita textual o dato concreto extraído de la fuente que respalda el hallazgo (vacío si no hay)`,
-    `- requires_approval: true si el hallazgo sugiere una decisión financiera, legal, tributaria o una acción externa sensible que requiere aprobación humana; false en caso contrario`,
+    `Busca en la web información reciente y relevante. Para cada hallazgo: title, summary, source_url, severity (info/warning/critical), validation_status (verified/hypothesis/unverified), evidence (cita textual), requires_approval.`,
+    `Devuelve hasta ${maxFindings} hallazgos priorizados. Distingue datos verificados de hipótesis. Si no hay nada relevante, devuelve lista vacía.`,
+  ].filter(Boolean).join("\n");
+}
+
+// ─── Business Discovery ────────────────────────────────────
+
+async function executeBusinessDiscovery(base44, agent, triggeredBy) {
+  const log = await startLog(base44, agent, triggeredBy);
+  try {
+    const maxItems = Math.min(Math.max(agent.max_findings_per_run || 10, 1), MAX_ITEMS);
+    const prompt = buildBusinessPrompt(agent, maxItems);
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      add_context_from_internet: true,
+      response_json_schema: {
+        type: "object",
+        properties: {
+          opportunities: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                description: { type: "string" },
+                business_model: { type: "string" },
+                target_market: { type: "string" },
+                recurring_revenue_potential: { type: "number" },
+                startup_cost: { type: "string", enum: ["low", "medium", "high"] },
+                maintenance_cost: { type: "string", enum: ["low", "medium", "high"] },
+                verified_demand: { type: "string" },
+                competition_level: { type: "string", enum: ["low", "medium", "high"] },
+                differentiation: { type: "string" },
+                development_time: { type: "string" },
+                automation_level: { type: "number" },
+                customer_dependency: { type: "number" },
+                legal_risk: { type: "string", enum: ["low", "medium", "high"] },
+                tax_risk: { type: "string", enum: ["low", "medium", "high"] },
+                tech_risk: { type: "string", enum: ["low", "medium", "high"] },
+                overall_score: { type: "number" },
+                priority: { type: "string", enum: ["high", "medium", "low"] },
+                source_urls: { type: "string" },
+                evidence: { type: "string" },
+                requires_approval: { type: "boolean" },
+                approval_reason: { type: "string" },
+              },
+              required: ["title", "description", "overall_score", "priority"],
+            },
+          },
+        },
+        required: ["opportunities"],
+      },
+    });
+
+    const now = NOW();
+    const raw = Array.isArray(result?.opportunities) ? result.opportunities : [];
+    const opportunities = raw.slice(0, maxItems).map((o) => ({
+      agent_id: agent.id,
+      agent_name: agent.name,
+      title: String(o.title || "Oportunidad sin título").slice(0, 300),
+      description: String(o.description || "").slice(0, 2000),
+      business_model: String(o.business_model || "").slice(0, 200),
+      target_market: String(o.target_market || "").slice(0, 300),
+      recurring_revenue_potential: Number(o.recurring_revenue_potential) || 0,
+      startup_cost: ["low", "medium", "high"].includes(o.startup_cost) ? o.startup_cost : "low",
+      maintenance_cost: ["low", "medium", "high"].includes(o.maintenance_cost) ? o.maintenance_cost : "low",
+      verified_demand: String(o.verified_demand || "").slice(0, 1000),
+      competition_level: ["low", "medium", "high"].includes(o.competition_level) ? o.competition_level : "medium",
+      differentiation: String(o.differentiation || "").slice(0, 1000),
+      development_time: String(o.development_time || "").slice(0, 200),
+      automation_level: Number(o.automation_level) || 0,
+      customer_dependency: Number(o.customer_dependency) || 0,
+      legal_risk: ["low", "medium", "high"].includes(o.legal_risk) ? o.legal_risk : "low",
+      tax_risk: ["low", "medium", "high"].includes(o.tax_risk) ? o.tax_risk : "low",
+      tech_risk: ["low", "medium", "high"].includes(o.tech_risk) ? o.tech_risk : "low",
+      overall_score: Math.min(Math.max(Number(o.overall_score) || 0, 0), 100),
+      priority: ["high", "medium", "low"].includes(o.priority) ? o.priority : "medium",
+      status: "discovered",
+      source_urls: String(o.source_urls || "").slice(0, 1000),
+      evidence: String(o.evidence || "").slice(0, 2000),
+      consulted_at: now,
+    }));
+
+    if (opportunities.length > 0) await base44.entities.Opportunity.bulkCreate(opportunities);
+
+    for (const o of opportunities) {
+      if (o.legal_risk === "high" || o.tax_risk === "high") {
+        await createApproval(base44, "opportunity", "", o.title, "Oportunidad con riesgo legal/fiscal alto", o.description, "high", agent.name);
+      }
+    }
+
+    await finishLog(base44, log.id, "success", opportunities.length);
+    await touchAgent(base44, agent.id);
+    return { agent_id: agent.id, agent_name: agent.name, status: "success", opportunities: opportunities.length };
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 500);
+    await finishLog(base44, log.id, "error", 0, message);
+    return { agent_id: agent.id, agent_name: agent.name, status: "error", error: message };
+  }
+}
+
+function buildBusinessPrompt(agent, maxItems) {
+  return [
+    `Eres un agente autónomo de descubrimiento de negocios digitales llamado "${agent.name}".`,
+    agent.description ? `Descripción: ${agent.description}` : "",
+    `Misión: investigar oportunidades de negocio digital, necesidades desatendidas, problemas frecuentes, tendencias y modelos de ingresos.`,
+    `DOMINIO: ${agent.topic}`,
+    agent.keywords ? `PALABRAS CLAVE: ${agent.keywords}` : "",
+    agent.sources ? `FUENTES DE INTERÉS: ${agent.sources}` : "",
+    agent.system_prompt ? `INSTRUCCIONES ESPECIALES: ${agent.system_prompt}` : "",
+    `Fecha: ${TODAY()}`,
     "",
-    `Devuelve hasta ${maxFindings} hallazgos priorizados por importancia. Distingue claramente los datos verificados de las hipótesis.`,
-    `Si no encuentras nada relevante, devuelve una lista vacía.`,
-  ];
-  return lines.filter(Boolean).join("\n");
+    `REGLAS DE SEGURIDAD: Solo lectura. No pagos, no contrataciones, no decisiones financieras. No inventes datos.`,
+    "",
+    `Evalúa cada oportunidad con: potencial de ingresos recurrentes (1-10), costos inicial y de mantenimiento (low/medium/high),`,
+    `demanda verificable, competencia (low/medium/high), diferenciación, tiempo de desarrollo, grado de automatización (1-10),`,
+    `dependencia de clientes individuales (1-10, menor=mejor), riesgos legal/fiscal/tecnológico (low/medium/high).`,
+    `Calcula overall_score (0-100) y priority (high/medium/low).`,
+    `Prioriza negocios escalables, productos reutilizables y modelos que NO dependan de vender horas de trabajo.`,
+    `Marca requires_approval=true si hay riesgo legal o fiscal alto.`,
+    `Devuelve hasta ${maxItems} oportunidades. Si no hay nada relevante, devuelve lista vacía.`,
+  ].filter(Boolean).join("\n");
+}
+
+// ─── Product Lab ───────────────────────────────────────────
+
+async function executeProductLab(base44, agent, triggeredBy) {
+  const log = await startLog(base44, agent, triggeredBy);
+  try {
+    const maxItems = Math.min(Math.max(agent.max_findings_per_run || 10, 1), MAX_ITEMS);
+
+    // Fetch approved opportunities to develop products from
+    const { items: opportunities } = await base44.entities.Opportunity.filter(
+      { status: "approved" },
+      { sort: "-overall_score", limit: 5, fields: ["id", "title", "description", "business_model"] }
+    );
+
+    const prompt = buildProductPrompt(agent, maxItems, opportunities);
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      add_context_from_internet: true,
+      response_json_schema: {
+        type: "object",
+        properties: {
+          products: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                description: { type: "string" },
+                product_type: { type: "string", enum: ["web_app", "micro_saas", "tool", "knowledge_base", "report", "template", "subscription", "service", "monitor"] },
+                deliverables: { type: "string" },
+                estimated_cost: { type: "string" },
+                estimated_time: { type: "string" },
+                completion_criteria: { type: "string" },
+                reuse_notes: { type: "string" },
+                opportunity_id: { type: "string" },
+                tasks: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      title: { type: "string" },
+                      description: { type: "string" },
+                      priority: { type: "string", enum: ["low", "medium", "high"] },
+                      deliverable: { type: "string" },
+                    },
+                    required: ["title"],
+                  },
+                },
+                requires_approval: { type: "boolean" },
+                approval_reason: { type: "string" },
+              },
+              required: ["name", "description", "product_type"],
+            },
+          },
+        },
+        required: ["products"],
+      },
+    });
+
+    const raw = Array.isArray(result?.products) ? result.products : [];
+    const products = raw.slice(0, maxItems);
+    let productCount = 0;
+    let taskCount = 0;
+
+    for (const p of products) {
+      const productType = ["web_app", "micro_saas", "tool", "knowledge_base", "report", "template", "subscription", "service", "monitor"].includes(p.product_type) ? p.product_type : "tool";
+      const requiresApproval = p.requires_approval === true;
+      const product = await base44.entities.Product.create({
+        agent_id: agent.id,
+        agent_name: agent.name,
+        opportunity_id: String(p.opportunity_id || "").slice(0, 100),
+        name: String(p.name || "Producto sin nombre").slice(0, 300),
+        description: String(p.description || "").slice(0, 2000),
+        product_type: productType,
+        status: "proposed",
+        deliverables: String(p.deliverables || "").slice(0, 2000),
+        estimated_cost: String(p.estimated_cost || "").slice(0, 200),
+        estimated_time: String(p.estimated_time || "").slice(0, 200),
+        completion_criteria: String(p.completion_criteria || "").slice(0, 1000),
+        reuse_notes: String(p.reuse_notes || "").slice(0, 1000),
+        progress: 0,
+        requires_approval: requiresApproval,
+        approval_status: requiresApproval ? "pending" : null,
+      });
+      productCount++;
+
+      // Create tasks for this product
+      const tasks = Array.isArray(p.tasks) ? p.tasks : [];
+      const taskRecords = tasks.slice(0, 10).map((t) => ({
+        title: String(t.title || "Tarea sin título").slice(0, 300),
+        description: String(t.description || "").slice(0, 1000),
+        product_id: product.id,
+        product_name: product.name,
+        agent_id: agent.id,
+        agent_name: agent.name,
+        status: "pending",
+        priority: ["low", "medium", "high"].includes(t.priority) ? t.priority : "medium",
+        deliverable: String(t.deliverable || "").slice(0, 500),
+      }));
+      if (taskRecords.length > 0) {
+        await base44.entities.Task.bulkCreate(taskRecords);
+        taskCount += taskRecords.length;
+      }
+
+      if (requiresApproval) {
+        await createApproval(base44, "product", product.id, product.name, "Producto propuesto", p.approval_reason || p.description, "medium", agent.name);
+      }
+    }
+
+    await finishLog(base44, log.id, "success", productCount);
+    await touchAgent(base44, agent.id);
+    return { agent_id: agent.id, agent_name: agent.name, status: "success", products: productCount, tasks: taskCount };
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 500);
+    await finishLog(base44, log.id, "error", 0, message);
+    return { agent_id: agent.id, agent_name: agent.name, status: "error", error: message };
+  }
+}
+
+function buildProductPrompt(agent, maxItems, opportunities) {
+  const oppContext = opportunities.length > 0
+    ? opportunities.map((o, i) => `${i + 1}. ${o.title} — ${o.description}`).join("\n")
+    : "No hay oportunidades aprobadas todavía. Propón productos basados en el dominio del agente.";
+  return [
+    `Eres un agente autónomo del laboratorio de productos digitales llamado "${agent.name}".`,
+    agent.description ? `Descripción: ${agent.description}` : "",
+    `Misión: proponer y diseñar productos digitales que se puedan construir en la plataforma.`,
+    `DOMINIO: ${agent.topic}`,
+    agent.system_prompt ? `INSTRUCCIONES: ${agent.system_prompt}` : "",
+    `Fecha: ${TODAY()}`,
+    "",
+    `OPORTUNIDADES APROBADAS DISPONIBLES:`,
+    oppContext,
+    "",
+    `REGLAS DE SEGURIDAD: Solo lectura y propuesta. No puedes publicar, contratar ni integrar cobro. No inventes datos.`,
+    "",
+    `Para cada producto propón: name, description, product_type, deliverables, estimated_cost, estimated_time,`,
+    `completion_criteria, reuse_notes (componentes reutilizables para reducir trabajo repetido).`,
+    `Incluye un array "tasks" con las tareas necesarias para desarrollarlo (title, description, priority, deliverable).`,
+    `Marca requires_approval=true si el producto requiere integración de cobro, publicación externa o compromiso legal.`,
+    `Devuelve hasta ${maxItems} productos. Si no hay nada relevante, devuelve lista vacía.`,
+  ].filter(Boolean).join("\n");
+}
+
+// ─── Monetization ──────────────────────────────────────────
+
+async function executeMonetization(base44, agent, triggeredBy) {
+  const log = await startLog(base44, agent, triggeredBy);
+  try {
+    const maxItems = Math.min(Math.max(agent.max_findings_per_run || 10, 1), MAX_ITEMS);
+
+    // Fetch products in development or completed to monetize
+    const { items: products } = await base44.entities.Product.filter(
+      { status: { $in: ["in_development", "testing", "completed"] } },
+      { sort: "-created_date", limit: 5, fields: ["id", "name", "description", "product_type"] }
+    );
+
+    const prompt = buildMonetizationPrompt(agent, maxItems, products);
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      add_context_from_internet: true,
+      response_json_schema: {
+        type: "object",
+        properties: {
+          strategies: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                product_id: { type: "string" },
+                description: { type: "string" },
+                model: { type: "string" },
+                type: { type: "string", enum: ["confirmed", "projected", "cost"] },
+                amount: { type: "number" },
+                currency: { type: "string" },
+                period: { type: "string" },
+                platform: { type: "string" },
+                platform_fee_pct: { type: "number" },
+                evidence: { type: "string" },
+                source_url: { type: "string" },
+                tax_notes: { type: "string" },
+                requires_approval: { type: "boolean" },
+                approval_reason: { type: "string" },
+              },
+              required: ["description", "type", "amount"],
+            },
+          },
+        },
+        required: ["strategies"],
+      },
+    });
+
+    const raw = Array.isArray(result?.strategies) ? result.strategies : [];
+    const strategies = raw.slice(0, maxItems).map((s) => {
+      const requiresApproval = s.requires_approval === true;
+      const type = ["confirmed", "projected", "cost"].includes(s.type) ? s.type : "projected";
+      return {
+        product_id: String(s.product_id || "").slice(0, 100),
+        product_name: products.find((p) => p.id === s.product_id)?.name || "",
+        agent_id: agent.id,
+        agent_name: agent.name,
+        type,
+        amount: Number(s.amount) || 0,
+        currency: String(s.currency || "USD").slice(0, 10),
+        model: String(s.model || "").slice(0, 200),
+        period: String(s.period || "").slice(0, 100),
+        description: String(s.description || "").slice(0, 2000),
+        evidence: type === "confirmed" ? String(s.evidence || "").slice(0, 2000) : "",
+        source_url: String(s.source_url || "").slice(0, 500),
+        platform: String(s.platform || "").slice(0, 200),
+        platform_fee_pct: Number(s.platform_fee_pct) || 0,
+        tax_notes: String(s.tax_notes || "").slice(0, 1000),
+        requires_approval: requiresApproval,
+        approval_status: requiresApproval ? "pending" : null,
+      };
+    });
+
+    if (strategies.length > 0) await base44.entities.Revenue.bulkCreate(strategies);
+
+    for (const s of strategies) {
+      if (s.requires_approval) {
+        await createApproval(base44, "monetization", "", s.description, "Estrategia de monetización", s.approval_reason || s.description, "high", agent.name);
+      }
+    }
+
+    await finishLog(base44, log.id, "success", strategies.length);
+    await touchAgent(base44, agent.id);
+    return { agent_id: agent.id, agent_name: agent.name, status: "success", strategies: strategies.length };
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 500);
+    await finishLog(base44, log.id, "error", 0, message);
+    return { agent_id: agent.id, agent_name: agent.name, status: "error", error: message };
+  }
+}
+
+function buildMonetizationPrompt(agent, maxItems, products) {
+  const prodContext = products.length > 0
+    ? products.map((p, i) => `${i + 1}. ID=${p.id} — ${p.name} (${p.product_type}): ${p.description}`).join("\n")
+    : "No hay productos en desarrollo todavía. Investiga modelos de monetización generales para productos digitales.";
+  return [
+    `Eres un agente autónomo de monetización llamado "${agent.name}".`,
+    agent.description ? `Descripción: ${agent.description}` : "",
+    `Misión: investigar y planificar la monetización de productos digitales.`,
+    `Fecha: ${TODAY()}`,
+    "",
+    `PRODUCTOS A MONETIZAR:`,
+    prodContext,
+    "",
+    `REGLAS DE SEGURIDAD: Solo lectura. No puedes integrar cobro, contratar servicios ni registrar empresas.`,
+    `No presentes estimaciones como ingresos confirmados. type="confirmed" SOLO si hay datos verificables con evidencia y source_url.`,
+    `type="projected" para proyecciones. type="cost" para costos. No inventes datos.`,
+    "",
+    `Para cada estrategia: description, model (suscripción/licencia/venta/membresía), type, amount, currency, period,`,
+    `platform (plataforma de distribución), platform_fee_pct (comisión %), evidence (solo si confirmed), source_url,`,
+    `tax_notes (obligaciones fiscales), requires_approval (true si requiere integrar cobro o contrato externo).`,
+    `Devuelve hasta ${maxItems} estrategias. Si no hay nada relevante, devuelve lista vacía.`,
+  ].filter(Boolean).join("\n");
 }
