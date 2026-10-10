@@ -15,7 +15,7 @@ const limits = [
   {
     icon: Gauge,
     title: "Salida acotada",
-    desc: "Máximo 20 hallazgos por ejecución (techo duro), con límite configurable por agente. Evita consumos descontrolados de recursos.",
+    desc: "Máximo 20 resultados por ejecución (techo duro), con límite configurable por agente. Evita consumos descontrolados de recursos.",
   },
   {
     icon: Lock,
@@ -24,13 +24,23 @@ const limits = [
   },
   {
     icon: ScrollText,
-    title: "Trazabilidad completa",
-    desc: "Cada ejecución genera un registro de auditoría con estado, duración, hallazgos producidos y errores. Nada ocurre sin dejar huella.",
+    title: "Trazabilidad completa e inmutable",
+    desc: "Cada ejecución genera un registro de auditoría con estado, duración, resultados producidos y errores. Los agentes no pueden borrar auditorías ni ocultar errores.",
   },
   {
     icon: ClipboardCheck,
     title: "Aprobación humana obligatoria",
-    desc: "Los hallazgos que sugieren decisiones financieras, legales o tributarias se marcan para revisión humana. El agente no puede ejecutarlos; solo los señala para aprobación.",
+    desc: "Hallazgos sensibles, oportunidades con riesgo legal/fiscal, productos, estrategias de monetización y agentes propuestos requieren aprobación humana. El agente no puede ejecutarlos.",
+  },
+  {
+    icon: Ban,
+    title: "Sin contrataciones ni registro de empresas",
+    desc: "Los agentes no pueden contratar servicios, registrar empresas, aceptar obligaciones legales ni publicar compromisos externos sin autorización explícita del administrador.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Sin escalada de permisos",
+    desc: "Ningún agente puede ampliar sus propios permisos, modificar las reglas de seguridad, ni cambiar los límites de actuación de otros agentes.",
   },
 ];
 
@@ -90,11 +100,12 @@ export default function Security() {
         </CardHeader>
         <CardContent className="space-y-2.5 text-sm">
           {[
-            ["Motor de agentes", "Funciones backend + InvokeLLM con búsqueda web (incluido en el plan)"],
-            ["Base de datos", "Entidades Base44 (sin servidor que mantener)"],
-            ["Panel visual", "React + Tailwind, sin código diario para operar"],
+            ["Motor de agentes multi-tipo", "Investigación, descubrimiento de negocios, laboratorio de productos y monetización"],
+            ["Base de datos", "7 entidades Base44: Agent, Finding, Opportunity, Product, Task, Revenue, Approval"],
+            ["Panel visual sin código", "React + Tailwind: dashboard, agentes, oportunidades, productos, tareas, monetización, aprobaciones"],
+            ["Aprobación humana unificada", "Bandeja central para agentes, oportunidades, productos, hallazgos y monetización"],
             ["Autenticación y roles", "Auth Base44 con rol administrador integrado"],
-            ["Trazabilidad", "Registros de ejecución persistentes en la app"],
+            ["Trazabilidad", "Registros de ejecución persistentes e inmutables en la app"],
           ].map(([k, v]) => (
             <div key={k} className="flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-brand mt-0.5 shrink-0" />

@@ -22,13 +22,24 @@ import {
 const empty = {
   name: "",
   description: "",
+  agent_type: "research",
   topic: "",
   keywords: "",
   sources: "",
   system_prompt: "",
+  tools: "",
+  limits: "",
   schedule: "daily",
   max_findings_per_run: 10,
   status: "active",
+};
+
+const typeLabels = {
+  research: "Investigación",
+  business_discovery: "Descubrimiento de negocios",
+  product_lab: "Laboratorio de productos",
+  monetization: "Monetización",
+  monitoring: "Monitoreo",
 };
 
 export default function AgentForm({ open, onClose, onSave, agent, saving }) {
@@ -45,10 +56,13 @@ export default function AgentForm({ open, onClose, onSave, agent, saving }) {
     onSave({
       name: form.name.trim(),
       description: form.description.trim(),
+      agent_type: form.agent_type,
       topic: form.topic.trim(),
       keywords: form.keywords.trim(),
       sources: form.sources.trim(),
       system_prompt: form.system_prompt.trim(),
+      tools: form.tools.trim(),
+      limits: form.limits.trim(),
       schedule: form.schedule,
       max_findings_per_run: Number(form.max_findings_per_run) || 10,
       status: form.status,
@@ -77,6 +91,16 @@ export default function AgentForm({ open, onClose, onSave, agent, saving }) {
           </div>
 
           <div className="space-y-1.5">
+            <Label>Tipo de agente</Label>
+            <Select value={form.agent_type} onValueChange={(v) => set("agent_type", v)}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(typeLabels).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5">
             <Label>Tema a investigar *</Label>
             <Input value={form.topic} onChange={(e) => set("topic", e.target.value)} placeholder="Ej. Inteligencia artificial en salud" />
           </div>
@@ -94,6 +118,17 @@ export default function AgentForm({ open, onClose, onSave, agent, saving }) {
           <div className="space-y-1.5">
             <Label>Instrucciones de análisis</Label>
             <Textarea value={form.system_prompt} onChange={(e) => set("system_prompt", e.target.value)} rows={3} placeholder="Indicaciones especiales para el análisis" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Herramientas autorizadas</Label>
+              <Input value={form.tools} onChange={(e) => set("tools", e.target.value)} placeholder="Ej. Búsqueda web de solo lectura" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Límites de actuación</Label>
+              <Input value={form.limits} onChange={(e) => set("limits", e.target.value)} placeholder="Ej. Sin pagos ni decisiones financieras" />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

@@ -3,13 +3,22 @@ import { base44 } from "@/api/base44Client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Bot, Plus, Play, Pause, Pencil, Trash2, Loader2, Clock, Copy } from "lucide-react";
+import { Bot, Plus, Play, Pause, Pencil, Trash2, Loader2, Clock, Copy, Sparkles } from "lucide-react";
 import AgentForm from "@/components/AgentForm";
 import { useToast } from "@/components/ui/use-toast";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const scheduleLabels = { hourly: "Cada hora", daily: "Diario", weekly: "Semanal" };
+const typeLabels = {
+  research: "Investigación", business_discovery: "Negocios", product_lab: "Productos",
+  monetization: "Monetización", monitoring: "Monitoreo",
+};
+const typeColors = {
+  research: "bg-blue-100 text-blue-700", business_discovery: "bg-purple-100 text-purple-700",
+  product_lab: "bg-indigo-100 text-indigo-700", monetization: "bg-green-100 text-green-700",
+  monitoring: "bg-cyan-100 text-cyan-700",
+};
 
 export default function Agents() {
   const [agents, setAgents] = useState([]);
@@ -18,6 +27,7 @@ export default function Agents() {
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
   const [runningId, setRunningId] = useState(null);
+  const [proposing, setProposing] = useState(false);
   const { toast } = useToast();
 
   const load = async () => {
@@ -91,10 +101,15 @@ export default function Agents() {
   const run = async (agent) => {
     setRunningId(agent.id);
     try {
-      const res = await base44.functions.invoke("runAgent", { agent_id: agent.id });
+      const fnName = agent.agent_type === "business_discovery" ? "discoverOpportunities"
+        : agent.agent_type === "product_lab" ? "developProduct"
+        : agent.agent_type === "monetization" ? "planMonetization"
+        : "runAgent";
+      const res = await base44.functions.invoke(fnName, { agent_id: agent.id });
       const data = res.data;
       if (data.status === "success") {
-        toast({ title: "Ejecución completada", description: `${data.findings} hallazgos generados` });
+        const count = data.findings || data.opportunities || data.products || data.strategies || 0;
+        toast({ title: "Ejecución completada", description: `${count} resultados generados` });
       } else {
         toast({ title: "Ejecución con error", description: data.error, variant: "destructive" });
       }
@@ -105,6 +120,18 @@ export default function Agents() {
     setRunningId(null);
   };
 
+  const propose = async () => {
+    setProposing(true);
+    try {
+      const res = await base44.functions.invoke("proposeAgents", {});
+      toast({ title: "Agentes propuestos", description: `${res.data.proposed} enviados a aprobación` });
+      load();
+    } catch (e) {
+      toast({ title: "Error", description: e.response?.data?.error || e.message, variant: "destructive" });
+    }
+    setProposing(false);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -112,9 +139,15 @@ export default function Agents() {
           <h1 className="text-2xl font-semibold tracking-tight">Agentes</h1>
           <p className="text-muted-foreground mt-1">Crea y gestiona agentes autónomos de investigación.</p>
         </div>
-        <Button onClick={openCreate} className="bg-brand hover:bg-brand/90 text-white">
-          <Plus className="w-4 h-4 mr-2" /> Nuevo agente
-        </Button>
+        <div className="flex gap-2">
+          <Button onClick={propose} disabled={proposing} variant="outline">
+            {proposing ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
+            Proponer agentes
+          </Button>
+          <Button onClick={openCreate} className="bg-brand hover:bg-brand/90 text-white">
+            <Plus className="w-4 h-4 mr-2" /> Nuevo agente
+          </Button>
+        </div>
       </div>
 
       {loading ? (
@@ -144,13 +177,27 @@ export default function Agents() {
                       <Bot className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="font-semibold truncate">{agent.name}</h3>
+                      <h3 className="font-semibold truncate flex items-center gap-2">
+                        {agent.name}
+                        {agent.proposed && (
+                          <span className="inline-flex items-center rounded-md bg-amber-100 text-amber-700 px-1.5 py-0.5 text-xs font-semibold">
+                            Propuesto
+                          </span>
+                        )}
+                      </h3>
                       <p className="text-sm text-muted-foreground line-clamp-2">{agent.topic}</p>
                     </div>
                   </div>
-                  <Badge variant={agent.status === "active" ? "default" : "secondary"}>
-                    {agent.status === "active" ? "Activo" : "Pausado"}
-                  </Badge>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    {agent.agent_type && (
+                      <span className={cn("inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold", typeColors[agent.agent_type] || "bg-muted")}>
+                        {typeLabels[agent.agent_type] || agent.agent_type}
+                      </span>
+                    )}
+                    <Badge variant={agent.status === "active" ? "default" : "secondary"}>
+                      {agent.status === "active" ? "Activo" : "Pausado"}
+                    </Badge>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -165,7 +212,7 @@ export default function Agents() {
                   <Button
                     size="sm"
                     onClick={() => run(agent)}
-                    disabled={runningId === agent.id}
+                    disabled={runningId === agent.id || agent.proposed}
                     className="bg-brand hover:bg-brand/90 text-white h-8"
                   >
                     {runningId === agent.id ? (
