@@ -32,6 +32,39 @@
       "default": "info",
       "title": "Severidad"
     },
+    "validation_status": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "hypothesis",
+        "unverified"
+      ],
+      "default": "unverified",
+      "title": "Estado de validaci\u00f3n"
+    },
+    "evidence": {
+      "type": "string",
+      "title": "Evidencia"
+    },
+    "consulted_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Fecha de consulta"
+    },
+    "requires_approval": {
+      "type": "boolean",
+      "default": false,
+      "title": "Requiere aprobaci\u00f3n"
+    },
+    "approval_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected"
+      ],
+      "title": "Estado de aprobaci\u00f3n"
+    },
     "raw_data": {
       "type": "string",
       "title": "Datos crudos"

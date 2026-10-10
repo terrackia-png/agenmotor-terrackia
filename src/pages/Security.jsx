@@ -1,5 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Ban, Eye, Gauge, Lock, ScrollText, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Ban, Eye, Gauge, Lock, ScrollText, CheckCircle2, ShieldCheck, ClipboardCheck } from "lucide-react";
 
 const limits = [
   {
@@ -26,6 +26,11 @@ const limits = [
     icon: ScrollText,
     title: "Trazabilidad completa",
     desc: "Cada ejecución genera un registro de auditoría con estado, duración, hallazgos producidos y errores. Nada ocurre sin dejar huella.",
+  },
+  {
+    icon: ClipboardCheck,
+    title: "Aprobación humana obligatoria",
+    desc: "Los hallazgos que sugieren decisiones financieras, legales o tributarias se marcan para revisión humana. El agente no puede ejecutarlos; solo los señala para aprobación.",
   },
 ];
 

@@ -36,8 +36,11 @@ export async function executeAgent(base44, agent, triggeredBy = "manual") {
                 summary: { type: "string" },
                 source_url: { type: "string" },
                 severity: { type: "string", enum: ["info", "warning", "critical"] },
+                validation_status: { type: "string", enum: ["verified", "hypothesis", "unverified"] },
+                evidence: { type: "string" },
+                requires_approval: { type: "boolean" },
               },
-              required: ["title", "summary", "severity"],
+              required: ["title", "summary", "severity", "validation_status"],
             },
           },
         },
@@ -45,15 +48,27 @@ export async function executeAgent(base44, agent, triggeredBy = "manual") {
       },
     });
 
+    const now = new Date().toISOString();
     const rawFindings = Array.isArray(result?.findings) ? result.findings : [];
-    const findings = rawFindings.slice(0, maxFindings).map((f) => ({
-      agent_id: agent.id,
-      agent_name: agent.name,
-      title: String(f.title || "Hallazgo sin título").slice(0, 300),
-      summary: String(f.summary || "").slice(0, 2000),
-      source_url: String(f.source_url || "").slice(0, 500),
-      severity: ["info", "warning", "critical"].includes(f.severity) ? f.severity : "info",
-    }));
+    const findings = rawFindings.slice(0, maxFindings).map((f) => {
+      const requiresApproval = f.requires_approval === true;
+      const validStatus = ["verified", "hypothesis", "unverified"].includes(f.validation_status)
+        ? f.validation_status
+        : "unverified";
+      return {
+        agent_id: agent.id,
+        agent_name: agent.name,
+        title: String(f.title || "Hallazgo sin título").slice(0, 300),
+        summary: String(f.summary || "").slice(0, 2000),
+        source_url: String(f.source_url || "").slice(0, 500),
+        severity: ["info", "warning", "critical"].includes(f.severity) ? f.severity : "info",
+        validation_status: validStatus,
+        evidence: String(f.evidence || "").slice(0, 2000),
+        consulted_at: now,
+        requires_approval: requiresApproval,
+        approval_status: requiresApproval ? "pending" : null,
+      };
+    });
 
     if (findings.length > 0) {
       await base44.entities.Finding.bulkCreate(findings);
@@ -82,6 +97,7 @@ export async function executeAgent(base44, agent, triggeredBy = "manual") {
 }
 
 function buildResearchPrompt(agent, maxFindings) {
+  const today = new Date().toISOString().slice(0, 10);
   const lines = [
     `Eres un agente autónomo de investigación y monitoreo llamado "${agent.name}".`,
     agent.description ? `Descripción: ${agent.description}` : "",
@@ -90,16 +106,25 @@ function buildResearchPrompt(agent, maxFindings) {
     agent.keywords ? `PALABRAS CLAVE: ${agent.keywords}` : "",
     agent.sources ? `FUENTES DE INTERÉS: ${agent.sources}` : "",
     agent.system_prompt ? `INSTRUCCIONES ESPECIALES: ${agent.system_prompt}` : "",
+    `Fecha de consulta: ${today}`,
+    "",
+    `REGLAS DE SEGURIDAD (obligatorias):`,
+    `- Eres un agente de SOLO LECTURA. No puedes realizar pagos, retiros, transferencias, contratar servicios, endeudarte ni modificar permisos o reglas de seguridad.`,
+    `- No puedes tomar decisiones financieras, legales ni tributarias. Si un hallazgo implica una decisión de ese tipo, márcalo con requires_approval=true para revisión humana.`,
+    `- No inventes información, URLs, fechas ni datos. Si no encuentras una fuente verificable, marca validation_status="hypothesis" y deja source_url vacío.`,
     "",
     `Busca en la web información reciente y relevante sobre este tema. Identifica hallazgos clave,`,
     `desarrollos, alertas o cambios notables. Para cada hallazgo proporciona:`,
     `- title: un titular conciso`,
     `- summary: análisis de 2-3 oraciones sobre qué se encontró y por qué importa`,
-    `- source_url: la URL donde se encontró la información (si está disponible)`,
+    `- source_url: la URL oficial donde se encontró la información (verificada; vacío si no hay)`,
     `- severity: "info" para actualizaciones rutinarias, "warning" para cambios notables, "critical" para alertas urgentes`,
+    `- validation_status: "verified" si proviene de una fuente oficial con URL; "hypothesis" si es inferencia o proyección sin fuente directa; "unverified" si la fuente no es oficial`,
+    `- evidence: cita textual o dato concreto extraído de la fuente que respalda el hallazgo (vacío si no hay)`,
+    `- requires_approval: true si el hallazgo sugiere una decisión financiera, legal, tributaria o una acción externa sensible que requiere aprobación humana; false en caso contrario`,
     "",
-    `Devuelve hasta ${maxFindings} hallazgos priorizados por importancia. Enfócate en inteligencia accionable.`,
-    `No inventes información. Si no encuentras nada relevante, devuelve una lista vacía.`,
+    `Devuelve hasta ${maxFindings} hallazgos priorizados por importancia. Distingue claramente los datos verificados de las hipótesis.`,
+    `Si no encuentras nada relevante, devuelve una lista vacía.`,
   ];
   return lines.filter(Boolean).join("\n");
 }

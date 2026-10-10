@@ -3,7 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Bot, Plus, Play, Pause, Pencil, Trash2, Loader2, Clock } from "lucide-react";
+import { Bot, Plus, Play, Pause, Pencil, Trash2, Loader2, Clock, Copy } from "lucide-react";
 import AgentForm from "@/components/AgentForm";
 import { useToast } from "@/components/ui/use-toast";
 import { timeAgo } from "@/lib/format";
@@ -43,11 +43,15 @@ export default function Agents() {
     setEditing(agent);
     setFormOpen(true);
   };
+  const clone = (agent) => {
+    setEditing({ ...agent, id: null, name: `Copia de ${agent.name}` });
+    setFormOpen(true);
+  };
 
   const save = async (data) => {
     setSaving(true);
     try {
-      if (editing) {
+      if (editing && editing.id) {
         await base44.entities.Agent.update(editing.id, data);
         toast({ title: "Agente actualizado" });
       } else {
@@ -177,6 +181,9 @@ export default function Agents() {
                     ) : (
                       <><Play className="w-3.5 h-3.5 mr-1.5" /> Activar</>
                     )}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => clone(agent)} className="h-8" title="Duplicar agente">
+                    <Copy className="w-3.5 h-3.5" />
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => openEdit(agent)} className="h-8">
                     <Pencil className="w-3.5 h-3.5" />
