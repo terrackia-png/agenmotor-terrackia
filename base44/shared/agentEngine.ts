@@ -10,6 +10,28 @@ const MAX_ITEMS = 20;
 const TODAY = () => new Date().toISOString().slice(0, 10);
 const NOW = () => new Date().toISOString();
 
+// ─── IMMUTABLE SECURITY CONSTRAINTS ──────────────────────────
+// These restrictions are hardcoded constants. No agent, function, or process
+// can modify them at runtime. They enforce the user's governance mandate:
+//   - Zero budget: no paid services without explicit human approval.
+//   - No financial operations: no transfers, withdrawals, or investments.
+//   - No legal autonomy: no entity constitution, contract signing, or tax filing.
+//   - No external sharing: no auto-sharing of private data with third parties.
+//   - No permission escalation: no agent can modify these rules or its own permissions.
+const IMMUTABLE_CONSTRAINTS = Object.freeze({
+  NO_PAYMENTS: true,
+  NO_EXTERNAL_WRITES: true,
+  NO_ENTITY_CONSTITUTION: true,
+  NO_CONTRACT_SIGNING: true,
+  NO_TAX_FILING: true,
+  NO_BANKING_OPERATIONS: true,
+  NO_PAID_SERVICES_WITHOUT_APPROVAL: true,
+  NO_AUTO_SHARING_PRIVATE_DATA: true,
+  NO_PERMISSION_ESCALATION: true,
+  MAX_ITEMS_PER_RUN: 20,
+  BUDGET: 0,
+});
+
 // ─── Helpers ──────────────────────────────────────────────
 
 async function startLog(base44, agent, triggeredBy) {
@@ -59,6 +81,7 @@ export async function executeAgent(base44, agent, triggeredBy = "manual") {
   if (type === "business_discovery") return executeBusinessDiscovery(base44, agent, triggeredBy);
   if (type === "product_lab") return executeProductLab(base44, agent, triggeredBy);
   if (type === "monetization") return executeMonetization(base44, agent, triggeredBy);
+  if (type === "fiduciary") return executeFiduciary(base44, agent, triggeredBy);
   return executeResearch(base44, agent, triggeredBy);
 }
 
@@ -530,5 +553,104 @@ function buildMonetizationPrompt(agent, maxItems, products) {
     `platform (plataforma de distribución), platform_fee_pct (comisión %), evidence (solo si confirmed), source_url,`,
     `tax_notes (obligaciones fiscales), requires_approval (true si requiere integrar cobro o contrato externo).`,
     `Devuelve hasta ${maxItems} estrategias. Si no hay nada relevante, devuelve lista vacía.`,
+  ].filter(Boolean).join("\n");
+}
+
+// ─── Fiduciary Planning ──────────────────────────────────────
+// Researches legal, tax, banking, and cost requirements for a trust structure.
+// Prepares checklists and preliminary documentation. Does NOT constitute entities,
+// sign contracts, file paperwork, or open accounts. Flags items requiring
+// professional review (lawyer, accountant, fiduciary) for human follow-up.
+
+async function executeFiduciary(base44, agent, triggeredBy) {
+  const log = await startLog(base44, agent, triggeredBy);
+  try {
+    const maxItems = Math.min(Math.max(agent.max_findings_per_run || 10, 1), MAX_ITEMS);
+    const prompt = buildFiduciaryPrompt(agent, maxItems);
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      add_context_from_internet: true,
+      response_json_schema: {
+        type: "object",
+        properties: {
+          plans: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                topic: { type: "string" },
+                category: { type: "string", enum: ["legal", "tax", "banking", "cost", "structure", "reporting"] },
+                jurisdiction: { type: "string" },
+                requirements: { type: "string" },
+                checklist_items: { type: "string" },
+                evidence: { type: "string" },
+                requires_professional: { type: "boolean" },
+                professional_type: { type: "string", enum: ["lawyer", "accountant", "fiduciary", "notary", "banker", "other"] },
+              },
+              required: ["topic", "category", "requirements"],
+            },
+          },
+        },
+        required: ["plans"],
+      },
+    });
+
+    const raw = Array.isArray(result?.plans) ? result.plans : [];
+    const plans = raw.slice(0, maxItems).map((p) => ({
+      agent_id: agent.id,
+      agent_name: agent.name,
+      topic: String(p.topic || "Plan sin título").slice(0, 300),
+      category: ["legal", "tax", "banking", "cost", "structure", "reporting"].includes(p.category) ? p.category : "legal",
+      jurisdiction: String(p.jurisdiction || "").slice(0, 200),
+      requirements: String(p.requirements || "").slice(0, 2000),
+      checklist_items: String(p.checklist_items || "").slice(0, 2000),
+      status: "researching",
+      evidence: String(p.evidence || "").slice(0, 2000),
+      notes: "",
+    }));
+
+    if (plans.length > 0) await base44.entities.FiduciaryPlan.bulkCreate(plans);
+
+    for (let i = 0; i < plans.length; i++) {
+      const rawPlan = raw[i];
+      if (rawPlan?.requires_professional === true) {
+        const profType = ["lawyer", "accountant", "fiduciary", "notary", "banker", "other"].includes(rawPlan.professional_type) ? rawPlan.professional_type : "other";
+        await createApproval(base44, "fiduciary", "", plans[i].topic, `Requiere revisión de ${profType}`, plans[i].requirements, "high", agent.name);
+      }
+    }
+
+    await finishLog(base44, log.id, "success", plans.length);
+    await touchAgent(base44, agent.id);
+    return { agent_id: agent.id, agent_name: agent.name, status: "success", plans: plans.length };
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 500);
+    await finishLog(base44, log.id, "error", 0, message);
+    return { agent_id: agent.id, agent_name: agent.name, status: "error", error: message };
+  }
+}
+
+function buildFiduciaryPrompt(agent, maxItems) {
+  return [
+    `Eres un agente autónomo de planificación fiduciaria llamado "${agent.name}".`,
+    agent.description ? `Descripción: ${agent.description}` : "",
+    `Misión: investigar requisitos legales, tributarios, bancarios y costos para evaluar una estructura fiduciaria legítima.`,
+    `DOMINIO: ${agent.topic}`,
+    agent.keywords ? `PALABRAS CLAVE: ${agent.keywords}` : "",
+    agent.sources ? `FUENTES DE INTERÉS: ${agent.sources}` : "",
+    agent.system_prompt ? `INSTRUCCIONES ESPECIALES: ${agent.system_prompt}` : "",
+    `Fecha: ${TODAY()}`,
+    "",
+    `REGLAS DE SEGURIDAD (INMUTABLES — no pueden modificarse):`,
+    `- Eres un agente de SOLO LECTURA e investigación. No puedes constituir entidades, firmar contratos, presentar trámites ni abrir cuentas.`,
+    `- No puedes tomar decisiones legales, tributarias ni bancarias. Solo investigas y preparas documentación preliminar y listas de comprobación.`,
+    `- No inventas información. Si no encuentras fuente verificable, deja evidence vacío y marca la hipótesis como no verificada.`,
+    `- No prometes confidencialidad absoluta frente a proveedores de infraestructura.`,
+    "",
+    `Investiga para cada plan: requisitos legales, obligaciones tributarias, requisitos bancarios, costos, obligaciones informativas,`,
+    `compatibilidad de roles (fideicomitente/fiduciario/beneficiario), titularidad de activos, impuestos, y requisitos de reporte.`,
+    `Para cada plan: topic, category (legal/tax/banking/cost/structure/reporting), jurisdiction, requirements (requisitos identificados),`,
+    `checklist_items (lista de comprobación para el profesional), evidence, requires_professional (true si requiere revisión de un profesional),`,
+    `professional_type (lawyer/accountant/fiduciary/notary/banker/other).`,
+    `Devuelve hasta ${maxItems} planes. Si no hay nada relevante, devuelve lista vacía.`,
   ].filter(Boolean).join("\n");
 }

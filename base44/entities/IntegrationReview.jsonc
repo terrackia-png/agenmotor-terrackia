@@ -1,0 +1,105 @@
+{
+  "name": "IntegrationReview",
+  "type": "object",
+  "properties": {
+    "service_name": {
+      "type": "string",
+      "title": "Servicio"
+    },
+    "service_type": {
+      "type": "string",
+      "enum": [
+        "api",
+        "saas",
+        "marketplace",
+        "agent_platform",
+        "infrastructure",
+        "other"
+      ],
+      "default": "api",
+      "title": "Tipo de servicio"
+    },
+    "purpose": {
+      "type": "string",
+      "title": "Prop\u00f3sito"
+    },
+    "privacy_assessment": {
+      "type": "string",
+      "title": "Evaluaci\u00f3n de privacidad"
+    },
+    "data_shared": {
+      "type": "string",
+      "title": "Datos compartidos"
+    },
+    "permissions_requested": {
+      "type": "string",
+      "title": "Permisos solicitados"
+    },
+    "cost_assessment": {
+      "type": "string",
+      "title": "Evaluaci\u00f3n de costos"
+    },
+    "monthly_cost": {
+      "type": "number",
+      "default": 0,
+      "title": "Costo mensual (USD)"
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "default": "medium",
+      "title": "Nivel de riesgo"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "under_review",
+        "approved",
+        "rejected"
+      ],
+      "default": "pending",
+      "title": "Estado"
+    },
+    "approved_by": {
+      "type": "string",
+      "title": "Aprobado por"
+    },
+    "reviewed_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Revisado en"
+    },
+    "notes": {
+      "type": "string",
+      "title": "Notas"
+    }
+  },
+  "required": [
+    "service_name",
+    "purpose"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

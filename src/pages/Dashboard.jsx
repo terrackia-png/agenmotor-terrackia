@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Bot, Search, FileText, Activity, Rocket, Loader2, ArrowRight, Lightbulb, Package, ListTodo, DollarSign, ClipboardCheck, Sparkles } from "lucide-react";
+import { Bot, Search, FileText, Activity, Rocket, Loader2, ArrowRight, Lightbulb, Package, ListTodo, DollarSign, ClipboardCheck, Sparkles, Copyright, Plug, Landmark, Wallet, PiggyBank } from "lucide-react";
 import StatCard from "@/components/StatCard";
 import SeverityBadge from "@/components/SeverityBadge";
 import { useToast } from "@/components/ui/use-toast";
@@ -14,6 +14,7 @@ export default function Dashboard() {
   const [stats, setStats] = useState({
     agents: 0, findings: 0, reports: 0, executions: 0,
     opportunities: 0, products: 0, tasks: 0, revenue: 0, approvals: 0,
+    ip: 0, integrations: 0, fiduciary: 0, finance: 0, budget: 0,
   });
   const [recentFindings, setRecentFindings] = useState([]);
   const [recentOpps, setRecentOpps] = useState([]);
@@ -25,7 +26,7 @@ export default function Dashboard() {
   const load = async () => {
     setLoading(true);
     try {
-      const [agents, findings, reports, execs, opps, prods, tasks, rev, approvals, rf, ro] = await Promise.all([
+      const [agents, findings, reports, execs, opps, prods, tasks, rev, approvals, ip, integ, fid, fin, bud, rf, ro] = await Promise.all([
         base44.entities.Agent.count({ status: "active", proposed: { $ne: true } }),
         base44.entities.Finding.count({}),
         base44.entities.Report.count({}),
@@ -35,10 +36,15 @@ export default function Dashboard() {
         base44.entities.Task.count({ status: "pending" }),
         base44.entities.Revenue.count({ type: "confirmed" }),
         base44.entities.Approval.count({ status: "pending" }),
+        base44.entities.IntellectualProperty.count({}),
+        base44.entities.IntegrationReview.count({ status: "pending" }),
+        base44.entities.FiduciaryPlan.count({}),
+        base44.entities.FinancialRecord.count({}),
+        base44.entities.BudgetControl.count({ status: "pending" }),
         base44.entities.Finding.filter({}, { sort: "-created_date", limit: 5, fields: ["title", "summary", "severity", "agent_name", "created_date"] }),
         base44.entities.Opportunity.filter({}, { sort: "-overall_score", limit: 5, fields: ["title", "overall_score", "priority", "agent_name", "created_date"] }),
       ]);
-      setStats({ agents, findings, reports, executions: execs, opportunities: opps, products: prods, tasks, revenue: rev, approvals });
+      setStats({ agents, findings, reports, executions: execs, opportunities: opps, products: prods, tasks, revenue: rev, approvals, ip, integrations: integ, fiduciary: fid, finance: fin, budget: bud });
       setRecentFindings(rf.items || []);
       setRecentOpps(ro.items || []);
     } catch (e) {
@@ -119,6 +125,17 @@ export default function Dashboard() {
         <StatCard icon={DollarSign} label="Ingresos confirmados" value={loading ? "—" : stats.revenue} />
         <StatCard icon={ClipboardCheck} label="Aprobaciones" value={loading ? "—" : stats.approvals} />
         <StatCard icon={Activity} label="Ejecuciones" value={loading ? "—" : stats.executions} />
+      </div>
+
+      <div>
+        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">Gobernanza y Confidencialidad</h2>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          <StatCard icon={Copyright} label="Propiedad Intelectual" value={loading ? "—" : stats.ip} />
+          <StatCard icon={Plug} label="Integraciones pendientes" value={loading ? "—" : stats.integrations} />
+          <StatCard icon={Landmark} label="Planes fiduciarios" value={loading ? "—" : stats.fiduciary} />
+          <StatCard icon={Wallet} label="Registros financieros" value={loading ? "—" : stats.finance} />
+          <StatCard icon={PiggyBank} label="Presupuesto pendiente" value={loading ? "—" : stats.budget} />
+        </div>
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">

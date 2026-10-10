@@ -24,6 +24,11 @@ import Products from '@/pages/Products';
 import Tasks from '@/pages/Tasks';
 import Approvals from '@/pages/Approvals';
 import Revenue from '@/pages/Revenue';
+import IntellectualProperty from '@/pages/IntellectualProperty';
+import Integrations from '@/pages/Integrations';
+import Fiduciary from '@/pages/Fiduciary';
+import Finance from '@/pages/Finance';
+import Budget from '@/pages/Budget';
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin } = useAuth();
@@ -67,6 +72,11 @@ const AuthenticatedApp = () => {
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/approvals" element={<Approvals />} />
           <Route path="/revenue" element={<Revenue />} />
+          <Route path="/finance" element={<Finance />} />
+          <Route path="/budget" element={<Budget />} />
+          <Route path="/ip" element={<IntellectualProperty />} />
+          <Route path="/integrations" element={<Integrations />} />
+          <Route path="/fiduciary" element={<Fiduciary />} />
           <Route path="/security" element={<Security />} />
         </Route>
       </Route>

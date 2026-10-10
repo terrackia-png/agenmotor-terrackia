@@ -1,0 +1,122 @@
+{
+  "name": "FinancialRecord",
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "income",
+        "expense",
+        "reconciliation",
+        "report"
+      ],
+      "title": "Tipo"
+    },
+    "amount": {
+      "type": "number",
+      "title": "Monto"
+    },
+    "currency": {
+      "type": "string",
+      "default": "USD",
+      "title": "Moneda"
+    },
+    "source": {
+      "type": "string",
+      "title": "Origen"
+    },
+    "platform": {
+      "type": "string",
+      "title": "Plataforma"
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "title": "Fecha"
+    },
+    "description": {
+      "type": "string",
+      "title": "Descripci\u00f3n"
+    },
+    "category": {
+      "type": "string",
+      "title": "Categor\u00eda"
+    },
+    "reconciliation_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "reconciled",
+        "discrepancy"
+      ],
+      "default": "pending",
+      "title": "Estado de conciliaci\u00f3n"
+    },
+    "evidence": {
+      "type": "string",
+      "title": "Evidencia"
+    },
+    "product_id": {
+      "type": "string",
+      "title": "Producto"
+    },
+    "product_name": {
+      "type": "string",
+      "title": "Nombre del producto"
+    },
+    "trust_account": {
+      "type": "string",
+      "title": "Cuenta fiduciaria"
+    },
+    "bank_operation_required": {
+      "type": "boolean",
+      "default": false,
+      "title": "Requiere operaci\u00f3n bancaria"
+    },
+    "bank_operation_status": {
+      "type": "string",
+      "enum": [
+        "not_required",
+        "pending_user",
+        "completed_by_user"
+      ],
+      "default": "not_required",
+      "title": "Estado operaci\u00f3n bancaria"
+    },
+    "notes": {
+      "type": "string",
+      "title": "Notas"
+    },
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    }
+  },
+  "required": [
+    "type",
+    "amount",
+    "description"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

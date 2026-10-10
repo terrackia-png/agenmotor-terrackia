@@ -10,7 +10,10 @@
         "product",
         "monetization",
         "finding",
-        "task"
+        "task",
+        "fiduciary",
+        "integration",
+        "budget"
       ],
       "title": "Tipo de entidad"
     },

@@ -17,7 +17,8 @@
         "business_discovery",
         "product_lab",
         "monetization",
-        "monitoring"
+        "monitoring",
+        "fiduciary"
       ],
       "default": "research",
       "title": "Tipo de agente"

@@ -1,0 +1,87 @@
+{
+  "name": "BudgetControl",
+  "type": "object",
+  "properties": {
+    "item": {
+      "type": "string",
+      "title": "\u00cdtem"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "infrastructure",
+        "service",
+        "tool",
+        "integration",
+        "other"
+      ],
+      "default": "other",
+      "title": "Categor\u00eda"
+    },
+    "estimated_cost": {
+      "type": "number",
+      "default": 0,
+      "title": "Costo estimado (USD)"
+    },
+    "actual_cost": {
+      "type": "number",
+      "default": 0,
+      "title": "Costo real (USD)"
+    },
+    "is_paid_service": {
+      "type": "boolean",
+      "default": false,
+      "title": "Servicio pago"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected",
+        "active",
+        "cancelled"
+      ],
+      "default": "pending",
+      "title": "Estado"
+    },
+    "approved_by": {
+      "type": "string",
+      "title": "Aprobado por"
+    },
+    "approved_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Aprobado en"
+    },
+    "justification": {
+      "type": "string",
+      "title": "Justificaci\u00f3n"
+    },
+    "notes": {
+      "type": "string",
+      "title": "Notas"
+    }
+  },
+  "required": [
+    "item"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

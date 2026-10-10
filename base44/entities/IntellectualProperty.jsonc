@@ -1,0 +1,101 @@
+{
+  "name": "IntellectualProperty",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "title": "T\u00edtulo"
+    },
+    "ip_type": {
+      "type": "string",
+      "enum": [
+        "software",
+        "design",
+        "document",
+        "trademark",
+        "trade_secret",
+        "dataset",
+        "model"
+      ],
+      "default": "software",
+      "title": "Tipo de PI"
+    },
+    "description": {
+      "type": "string",
+      "title": "Descripci\u00f3n"
+    },
+    "version": {
+      "type": "string",
+      "default": "1.0.0",
+      "title": "Versi\u00f3n"
+    },
+    "author": {
+      "type": "string",
+      "title": "Autor"
+    },
+    "product_id": {
+      "type": "string",
+      "title": "Producto asociado"
+    },
+    "product_name": {
+      "type": "string",
+      "title": "Nombre del producto"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "registered",
+        "versioned",
+        "archived"
+      ],
+      "default": "draft",
+      "title": "Estado"
+    },
+    "access_level": {
+      "type": "string",
+      "enum": [
+        "private",
+        "restricted",
+        "team"
+      ],
+      "default": "private",
+      "title": "Nivel de acceso"
+    },
+    "registration_date": {
+      "type": "string",
+      "format": "date",
+      "title": "Fecha de registro"
+    },
+    "changelog": {
+      "type": "string",
+      "title": "Registro de cambios"
+    },
+    "notes": {
+      "type": "string",
+      "title": "Notas"
+    }
+  },
+  "required": [
+    "title",
+    "ip_type"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { LayoutDashboard, Bot, Search, FileText, Activity, Shield, Rocket, LogOut, Menu, X, Lightbulb, Package, ListTodo, ClipboardCheck, DollarSign } from "lucide-react";
+import { LayoutDashboard, Bot, Search, FileText, Activity, Shield, Rocket, LogOut, Menu, X, Lightbulb, Package, ListTodo, ClipboardCheck, DollarSign, Wallet, PiggyBank, Copyright, Plug, Landmark } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,11 @@ const navItems = [
   { to: "/tasks", label: "Tareas", icon: ListTodo },
   { to: "/findings", label: "Hallazgos", icon: Search },
   { to: "/revenue", label: "Monetización", icon: DollarSign },
+  { to: "/finance", label: "Finanzas", icon: Wallet },
+  { to: "/budget", label: "Presupuesto", icon: PiggyBank },
+  { to: "/ip", label: "Propiedad Intelectual", icon: Copyright },
+  { to: "/integrations", label: "Integraciones", icon: Plug },
+  { to: "/fiduciary", label: "Fiduciario", icon: Landmark },
   { to: "/reports", label: "Reportes", icon: FileText },
   { to: "/executions", label: "Ejecuciones", icon: Activity },
   { to: "/approvals", label: "Aprobaciones", icon: ClipboardCheck },
@@ -73,7 +78,7 @@ export default function FactoryLayout() {
         <div className="px-5 py-6">
           <Brand />
         </div>
-        <div className="flex-1 px-3">
+        <div className="flex-1 px-3 overflow-y-auto">
           <NavLinks />
         </div>
         <div className="px-3 pb-5">

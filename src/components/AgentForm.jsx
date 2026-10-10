@@ -40,6 +40,7 @@ const typeLabels = {
   product_lab: "Laboratorio de productos",
   monetization: "Monetización",
   monitoring: "Monitoreo",
+  fiduciary: "Planificación fiduciaria",
 };
 
 export default function AgentForm({ open, onClose, onSave, agent, saving }) {
