@@ -1,0 +1,89 @@
+{
+  "name": "Task",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "title": "T\u00edtulo"
+    },
+    "description": {
+      "type": "string",
+      "title": "Descripci\u00f3n"
+    },
+    "product_id": {
+      "type": "string",
+      "title": "Producto"
+    },
+    "product_name": {
+      "type": "string",
+      "title": "Nombre del producto"
+    },
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "in_progress",
+        "done",
+        "failed"
+      ],
+      "default": "pending",
+      "title": "Estado"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "medium",
+      "title": "Prioridad"
+    },
+    "estimated_hours": {
+      "type": "number",
+      "title": "Horas estimadas"
+    },
+    "deliverable": {
+      "type": "string",
+      "title": "Entregable"
+    },
+    "error_message": {
+      "type": "string",
+      "title": "Mensaje de error"
+    },
+    "due_date": {
+      "type": "string",
+      "format": "date",
+      "title": "Fecha l\u00edmite"
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

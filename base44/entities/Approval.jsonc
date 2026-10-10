@@ -1,0 +1,93 @@
+{
+  "name": "Approval",
+  "type": "object",
+  "properties": {
+    "entity_type": {
+      "type": "string",
+      "enum": [
+        "agent",
+        "opportunity",
+        "product",
+        "monetization",
+        "finding",
+        "task"
+      ],
+      "title": "Tipo de entidad"
+    },
+    "entity_id": {
+      "type": "string",
+      "title": "ID de entidad"
+    },
+    "entity_name": {
+      "type": "string",
+      "title": "Nombre de entidad"
+    },
+    "request_type": {
+      "type": "string",
+      "title": "Tipo de solicitud"
+    },
+    "description": {
+      "type": "string",
+      "title": "Descripci\u00f3n"
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "default": "medium",
+      "title": "Nivel de riesgo"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected"
+      ],
+      "default": "pending",
+      "title": "Estado"
+    },
+    "requested_by": {
+      "type": "string",
+      "title": "Solicitado por"
+    },
+    "resolved_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Resuelto en"
+    },
+    "resolution_notes": {
+      "type": "string",
+      "title": "Notas de resoluci\u00f3n"
+    }
+  },
+  "required": [
+    "entity_type",
+    "entity_id",
+    "entity_name",
+    "request_type",
+    "description"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

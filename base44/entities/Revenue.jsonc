@@ -1,0 +1,110 @@
+{
+  "name": "Revenue",
+  "type": "object",
+  "properties": {
+    "product_id": {
+      "type": "string",
+      "title": "Producto"
+    },
+    "product_name": {
+      "type": "string",
+      "title": "Nombre del producto"
+    },
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "confirmed",
+        "projected",
+        "cost"
+      ],
+      "default": "projected",
+      "title": "Tipo"
+    },
+    "amount": {
+      "type": "number",
+      "title": "Monto"
+    },
+    "currency": {
+      "type": "string",
+      "default": "USD",
+      "title": "Moneda"
+    },
+    "model": {
+      "type": "string",
+      "title": "Modelo de ingresos"
+    },
+    "period": {
+      "type": "string",
+      "title": "Per\u00edodo"
+    },
+    "description": {
+      "type": "string",
+      "title": "Descripci\u00f3n"
+    },
+    "evidence": {
+      "type": "string",
+      "title": "Evidencia (solo ingresos confirmados)"
+    },
+    "source_url": {
+      "type": "string",
+      "title": "URL de origen"
+    },
+    "platform": {
+      "type": "string",
+      "title": "Plataforma de distribuci\u00f3n"
+    },
+    "platform_fee_pct": {
+      "type": "number",
+      "title": "Comisi\u00f3n de plataforma (%)"
+    },
+    "tax_notes": {
+      "type": "string",
+      "title": "Notas fiscales"
+    },
+    "requires_approval": {
+      "type": "boolean",
+      "default": false,
+      "title": "Requiere aprobaci\u00f3n"
+    },
+    "approval_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected"
+      ],
+      "title": "Estado de aprobaci\u00f3n"
+    }
+  },
+  "required": [
+    "type",
+    "amount",
+    "description"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

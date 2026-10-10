@@ -1,0 +1,117 @@
+{
+  "name": "Product",
+  "type": "object",
+  "properties": {
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    },
+    "opportunity_id": {
+      "type": "string",
+      "title": "Oportunidad origen"
+    },
+    "name": {
+      "type": "string",
+      "title": "Nombre"
+    },
+    "description": {
+      "type": "string",
+      "title": "Descripci\u00f3n"
+    },
+    "product_type": {
+      "type": "string",
+      "enum": [
+        "web_app",
+        "micro_saas",
+        "tool",
+        "knowledge_base",
+        "report",
+        "template",
+        "subscription",
+        "service",
+        "monitor"
+      ],
+      "default": "tool",
+      "title": "Tipo de producto"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "approved",
+        "in_development",
+        "testing",
+        "completed",
+        "paused",
+        "archived"
+      ],
+      "default": "proposed",
+      "title": "Estado"
+    },
+    "deliverables": {
+      "type": "string",
+      "title": "Entregables"
+    },
+    "estimated_cost": {
+      "type": "string",
+      "title": "Costo estimado"
+    },
+    "estimated_time": {
+      "type": "string",
+      "title": "Tiempo estimado"
+    },
+    "completion_criteria": {
+      "type": "string",
+      "title": "Criterios de finalizaci\u00f3n"
+    },
+    "reuse_notes": {
+      "type": "string",
+      "title": "Componentes reutilizables"
+    },
+    "progress": {
+      "type": "number",
+      "default": 0,
+      "title": "Progreso (0-100)"
+    },
+    "requires_approval": {
+      "type": "boolean",
+      "default": false,
+      "title": "Requiere aprobaci\u00f3n"
+    },
+    "approval_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected"
+      ],
+      "title": "Estado de aprobaci\u00f3n"
+    }
+  },
+  "required": [
+    "name",
+    "description"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
