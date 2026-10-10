@@ -1,0 +1,75 @@
+{
+  "name": "ExecutionLog",
+  "type": "object",
+  "properties": {
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "running",
+        "success",
+        "error"
+      ],
+      "default": "running",
+      "title": "Estado"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Inicio"
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Fin"
+    },
+    "findings_generated": {
+      "type": "number",
+      "default": 0,
+      "title": "Hallazgos generados"
+    },
+    "error_message": {
+      "type": "string",
+      "title": "Mensaje de error"
+    },
+    "triggered_by": {
+      "type": "string",
+      "enum": [
+        "manual",
+        "scheduled",
+        "batch"
+      ],
+      "default": "manual",
+      "title": "Disparado por"
+    }
+  },
+  "required": [
+    "agent_id",
+    "status"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

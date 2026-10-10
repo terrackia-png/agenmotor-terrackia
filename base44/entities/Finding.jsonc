@@ -1,0 +1,63 @@
+{
+  "name": "Finding",
+  "type": "object",
+  "properties": {
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    },
+    "title": {
+      "type": "string",
+      "title": "T\u00edtulo"
+    },
+    "summary": {
+      "type": "string",
+      "title": "Resumen"
+    },
+    "source_url": {
+      "type": "string",
+      "title": "URL de origen"
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "info",
+        "warning",
+        "critical"
+      ],
+      "default": "info",
+      "title": "Severidad"
+    },
+    "raw_data": {
+      "type": "string",
+      "title": "Datos crudos"
+    }
+  },
+  "required": [
+    "agent_id",
+    "title",
+    "summary"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
