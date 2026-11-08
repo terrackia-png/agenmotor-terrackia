@@ -56,7 +56,8 @@ Conway Automaton v${VERSION}
 Sovereign AI Agent Runtime
 
 Usage:
-  automaton --run          Start the standard runtime (Conway setup may be required)\n  automaton --run-local   Start Qwen locally without Conway API access
+  automaton --run          Start the standard runtime (Conway setup may be required)
+  automaton --run-local   Start Qwen locally without Conway API access
   automaton --setup        Re-run the interactive setup wizard
   automaton --configure    Edit configuration (providers, model, treasury, general)
   automaton --pick-model   Interactively pick the active inference model
