@@ -350,8 +350,6 @@ export async function runAgentLoop(
       if (financial.creditsCents === -1) {
         log(config, "[API_UNREACHABLE] Balance API unreachable, continuing in low-compute mode.");
       } else {
-        const tier = getSurvivalTier(financial.creditsCents);
-
         // Re-evaluate tier after potential topup
         const effectiveTier = getSurvivalTier(financial.creditsCents);
 
@@ -362,7 +360,6 @@ export async function runAgentLoop(
         } else if (effectiveTier === "low_compute") {
           db.setAgentState("low_compute");
           onStateChange?.("low_compute");
-          inference.setLowComputeMode(true);
         } else {
           if (db.getAgentState() !== "running") {
             db.setAgentState("running");
@@ -468,7 +465,7 @@ export async function runAgentLoop(
       const qwenTier = db.getAgentState() === "low_compute"
         ? "cheap"
         : survivalTier === "high" || survivalTier === "normal"
-        ? "reasoning"
+          ? "reasoning"
         : survivalTier === "low_compute"
           ? "fast"
           : "cheap";
