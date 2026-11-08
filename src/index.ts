@@ -21,6 +21,7 @@ import {
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
 import { AssistantGateway } from "./assistant/gateway.js";
+import { JarvisBridge } from "./orchestration/jarvis-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { loadSkills } from "./skills/loader.js";
@@ -339,7 +340,7 @@ async function run(): Promise<void> {
   // disabled until local Whisper, TTS, or vision endpoints are configured.
   let assistantGateway: AssistantGateway | undefined;
   try {
-    assistantGateway = new AssistantGateway({ inference: unifiedInference, db });
+    assistantGateway = new AssistantGateway({ inference: unifiedInference, db, jarvisBridge: new JarvisBridge({ db: db.raw }) });
     const assistantStatus = await assistantGateway.start();
     logger.info(
       `[${new Date().toISOString()}] Assistant API listening at http://${assistantStatus.host}:${assistantStatus.port}`,
