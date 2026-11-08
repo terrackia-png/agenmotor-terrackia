@@ -28,6 +28,37 @@ This gateway is the local, zero-inference-spend interface for the Terrackia assi
 
 The Qwen3-Coder model used for text reasoning is not a vision model. Image analysis therefore requires a separate local vision-language model and endpoint. The gateway never silently substitutes a paid cloud model.
 
+### Windows: optional local image vision with llama.cpp
+
+The existing Qwen3-Coder server remains the text model on port 8080. Run the vision model as a **separate** local server on port 8091; do not replace the text model.
+
+A supported starting point is the 3B Qwen2.5-VL GGUF published in the llama.cpp multimodal model list. In a second PowerShell window:
+
+```powershell
+& "C:\llama.cpp\build\bin\llama-server.exe" `
+  -hf "ggml-org/Qwen2.5-VL-3B-Instruct-GGUF" `
+  --host 127.0.0.1 --port 8091 -c 8192 -ngl 0
+```
+
+The first launch downloads the model files and can take time. Confirm the server is ready:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8091/health
+$visionModels = Invoke-RestMethod http://127.0.0.1:8091/v1/models
+$visionModels.data | Select-Object id
+```
+
+In the PowerShell window used to start Agenmotor, set the vision endpoint and use the **exact** model ID returned above:
+
+```powershell
+$env:VISION_BASE_URL = "http://127.0.0.1:8091/v1"
+$env:VISION_MODEL = "<exact id returned by /v1/models>"
+```
+
+Restart Agenmotor after setting these variables. Check `GET http://127.0.0.1:8090/health`; `capabilities.visionConfigured` should be `true`. Then send a small JPEG/PNG/WebP image to `POST /v1/vision` with the bearer token if configured.
+
+Keep both servers bound to `127.0.0.1`. If the installed llama.cpp binary does not recognize `-hf` or does not support the selected multimodal model, update/rebuild llama.cpp before proceeding. The Qwen3-Coder model and its port 8080 service are not changed by these steps.
+
 ## Endpoints
 
 - `GET /health`: reports whether optional local speech and vision services are configured.
