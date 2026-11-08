@@ -31,7 +31,7 @@ The Qwen3-Coder model used for text reasoning is not a vision model. Image analy
 ## Endpoints
 
 - `GET /health`: reports whether optional local speech and vision services are configured.
-- `POST /v1/chat`: JSON `{ "messages": [{ "role": "user", "content": "..." }] }`. Replies in the user's latest language.
+- `POST /v1/chat`: JSON `{ "sessionId": "desktop-main", "messages": [{ "role": "user", "content": "..." }] }`. Replies in the user's latest language and reuses the existing Agenmotor memory retrieval/ingestion pipeline for that session.
 - `POST /v1/transcribe`: JSON with `audioBase64`, optional `filename`, `mimeType`, and `language`. Proxies audio to local Whisper.
 - `POST /v1/speech`: JSON `{ "text": "...", "voice": "..." }`. Returns WAV/audio bytes from the local OpenAI-compatible TTS server.
 - `POST /v1/vision`: JSON with `imageBase64`, optional `mimeType` and `prompt`. Uses the configured local vision model.
