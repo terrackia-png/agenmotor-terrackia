@@ -35,6 +35,7 @@ The Qwen3-Coder model used for text reasoning is not a vision model. Image analy
 - `POST /v1/transcribe`: JSON with `audioBase64`, optional `filename`, `mimeType`, and `language`. Proxies audio to local Whisper.
 - `POST /v1/speech`: JSON `{ "text": "...", "voice": "..." }`. Returns WAV/audio bytes from the local OpenAI-compatible TTS server.
 - `POST /v1/vision`: JSON with `imageBase64`, optional `mimeType` and `prompt`. Uses the configured local vision model.
+- `POST /v1/research`: JSON `{ "query": "...", "maxResults": 6 }`. Uses local SearXNG, then Qwen summarizes the returned sources.
 
 When `ASSISTANT_API_TOKEN` is set, send `Authorization: Bearer <token>` on POST requests.
 
