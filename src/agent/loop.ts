@@ -812,6 +812,7 @@ async function getFinancialState(
   }
 
   let creditsCents = _lastKnownCredits;
+  let usdcBalance = _lastKnownUsdc;
 
   try {
     creditsCents = await conway.getCreditsBalance();
