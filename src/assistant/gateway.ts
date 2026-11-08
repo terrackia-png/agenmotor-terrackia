@@ -392,6 +392,7 @@ export class AssistantGateway {
       throw new Error(`TTS_HTTP_${upstreamResponse.status}: ${detail.slice(0, 500)}`);
     }
     const audio = Buffer.from(await upstreamResponse.arrayBuffer());
+    if (audio.length > 25 * 1024 * 1024) throw new Error("TTS_RESPONSE_TOO_LARGE");
     response.writeHead(200, {
       "Content-Type": upstreamResponse.headers.get("content-type") || "audio/wav",
       "Content-Length": audio.length,
