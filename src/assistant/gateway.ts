@@ -385,6 +385,7 @@ export class AssistantGateway {
         response_format: "wav",
       }),
       signal: AbortSignal.timeout(60_000),
+      redirect: "error",
     });
     if (!upstreamResponse.ok) {
       const detail = await upstreamResponse.text();
