@@ -207,17 +207,8 @@ export async function runAgentLoop(
         messaging,
         inference: unifiedInference,
         identity,
-        isWorkerAlive: (address: string) => {
-          if (address.startsWith("local://")) {
-            return workerPool.hasWorker(address);
-          }
-          // Remote workers: check children table
-          const child = db.raw.prepare(
-            "SELECT status FROM children WHERE sandbox_id = ? OR address = ?",
-          ).get(address, address) as { status: string } | undefined;
-          if (!child) return false;
-          return !["failed", "dead", "cleaned_up"].includes(child.status);
-        },
+        isWorkerAlive: (address: string) =>
+          address.startsWith("local://") && workerPool.hasWorker(address),
         config: {
           ...config,
           // Always spawn an in-process worker. No Conway sandbox creation,
