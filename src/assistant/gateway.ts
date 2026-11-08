@@ -339,7 +339,7 @@ export class AssistantGateway {
     if (audio.length === 0 || audio.length > AUDIO_BODY_LIMIT) throw new Error("REQUEST_TOO_LARGE");
 
     const mimeType = typeof body.mimeType === "string" ? body.mimeType : "audio/wav";
-    const filename = typeof body.filename === "string" ? body.filename.slice(0, 120) : "recording.wav";
+    const filename = typeof body.filename === "string" ? body.filename.replace(/[\\/\r\n"]/g, "_").slice(0, 120) : "recording.wav";
     const form = new FormData();
     form.append("file", new Blob([new Uint8Array(audio)], { type: mimeType }), filename);
     form.append("response_format", "json");
@@ -351,6 +351,7 @@ export class AssistantGateway {
       method: "POST",
       body: form,
       signal: AbortSignal.timeout(60_000),
+      redirect: "error",
     });
     const raw = await upstreamResponse.text();
     if (!upstreamResponse.ok) throw new Error(`WHISPER_HTTP_${upstreamResponse.status}: ${raw.slice(0, 500)}`);
@@ -417,6 +418,7 @@ export class AssistantGateway {
       method: "GET",
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(30_000),
+      redirect: "error",
     });
     const raw = await searchResponse.text();
     if (!searchResponse.ok) throw new Error(`SEARXNG_HTTP_${searchResponse.status}: ${raw.slice(0, 500)}`);
@@ -501,6 +503,7 @@ export class AssistantGateway {
         }],
       }),
       signal: AbortSignal.timeout(90_000),
+      redirect: "error",
     });
     const raw = await upstreamResponse.text();
     if (!upstreamResponse.ok) throw new Error(`VISION_HTTP_${upstreamResponse.status}: ${raw.slice(0, 500)}`);
