@@ -243,6 +243,58 @@ export class ProviderRegistry {
     this.emergencyStopCredits = emergencyStopCredits;
   }
 
+  configureQwenLocalOnly(): void {
+    const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+    const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
+    const normalizedBaseUrl = configuredBaseUrl.replace(/\\/+$/, "");
+    const baseUrl = normalizedBaseUrl.endsWith("/v1")
+      ? normalizedBaseUrl
+      : `${normalizedBaseUrl}/v1`;
+
+    let local = this.providers.find((provider) => provider.id === "local");
+    if (!local) {
+      local = {
+        id: "local",
+        name: "Local llama.cpp (Qwen3-Coder)",
+        baseUrl,
+        apiKeyEnvVar: "QWEN_API_KEY",
+        models: [],
+        maxRequestsPerMinute: 100,
+        maxTokensPerMinute: 200000,
+        priority: 0,
+        enabled: true,
+      };
+      this.providers.push(local);
+    }
+
+    local.name = "Local llama.cpp (Qwen3-Coder)";
+    local.baseUrl = baseUrl;
+    local.apiKeyEnvVar = "QWEN_API_KEY";
+    local.priority = 0;
+    local.enabled = true;
+    local.models = (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+      id: modelId,
+      tier,
+      contextWindow: 8192,
+      maxOutputTokens: 4096,
+      costPerInputToken: 0,
+      costPerOutputToken: 0,
+      supportsTools: true,
+      supportsVision: false,
+      supportsStreaming: true,
+    }));
+
+    for (const provider of this.providers) {
+      if (provider.id !== "local") {
+        provider.enabled = false;
+      }
+    }
+
+    this.tierDefaults.reasoning = { preferredProvider: "local", fallbackOrder: [] };
+    this.tierDefaults.fast = { preferredProvider: "local", fallbackOrder: [] };
+    this.tierDefaults.cheap = { preferredProvider: "local", fallbackOrder: [] };
+  }
+
   overrideBaseUrl(providerId: string, baseUrl: string): void {
     const provider = this.providers.find((p) => p.id === providerId);
     if (provider) {
