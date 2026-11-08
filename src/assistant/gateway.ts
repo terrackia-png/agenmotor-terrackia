@@ -312,7 +312,8 @@ export class AssistantGateway {
     };
 
     try {
-      this.db.insertTurn(turn);
+      // Keep assistant chat memory in its own session namespace; do not add
+      // conversational API turns to the agent loop's global turn history.
       new MemoryIngestionPipeline(this.db.raw).ingest(sessionId, turn, turn.toolCalls);
     } catch {
       // Persistence is best-effort; do not lose a valid answer because memory failed.
