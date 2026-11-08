@@ -41,8 +41,10 @@ export function buildAssistantSystemPrompt(): string {
 
 export function isLoopbackUrl(value: string): boolean {
   try {
-    const host = new URL(value).hostname.toLowerCase();
-    return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+    const parsed = new URL(value);
+    const host = parsed.hostname.toLowerCase();
+    return (parsed.protocol === "http:" || parsed.protocol === "https:")
+      && (host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1");
   } catch {
     return false;
   }
@@ -90,14 +92,6 @@ function safeEqual(left: string, right: string): boolean {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
   return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function localServiceUrl(envName: string, fallbackPath: string): URL | null {
-  const raw = process.env[envName];
-  if (!raw) return null;
-  return assertLoopbackUrl(raw, envName).toString().endsWith("/")
-    ? new URL(fallbackPath, raw)
-    : new URL(fallbackPath, `${raw.replace(/\/+$/, "")}/`);
 }
 
 function withPath(base: URL, path: string): URL {
@@ -261,7 +255,7 @@ export class AssistantGateway {
     const mimeType = typeof body.mimeType === "string" ? body.mimeType : "audio/wav";
     const filename = typeof body.filename === "string" ? body.filename.slice(0, 120) : "recording.wav";
     const form = new FormData();
-    form.append("file", new Blob([audio], { type: mimeType }), filename);
+    form.append("file", new Blob([new Uint8Array(audio)], { type: mimeType }), filename);
     form.append("response_format", "json");
     if (typeof body.language === "string" && /^[a-z]{2,3}$/i.test(body.language)) {
       form.append("language", body.language);
