@@ -48,6 +48,7 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { DEFAULT_MEMORY_BUDGET } from "../types.js";
 import { formatMemoryBlock } from "./context.js";
 import { createLogger } from "../observability/logger.js";
+import { isLocalOnlyMode } from "../runtime/local-mode.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
@@ -801,8 +802,11 @@ async function getFinancialState(
   address: string,
   db?: AutomatonDatabase,
 ): Promise<FinancialState> {
+  if (isLocalOnlyMode()) {
+    return { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() };
+  }
+
   let creditsCents = _lastKnownCredits;
-  let usdcBalance = _lastKnownUsdc;
 
   try {
     creditsCents = await conway.getCreditsBalance();
