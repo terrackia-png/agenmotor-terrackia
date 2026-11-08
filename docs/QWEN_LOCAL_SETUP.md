@@ -19,21 +19,15 @@ Invoke-RestMethod http://127.0.0.1:8080/health
 Invoke-RestMethod http://127.0.0.1:8080/v1/models
 ```
 
-Build and verify Agenmotor:
+To start Agenmotor with one command after cloning/updating the repository, run this from the project root:
 
 ```powershell
-pnpm run build
-pnpm run typecheck
-pnpm test
+.\scripts\run-local.ps1
 ```
 
-Start the local-only runtime (no Conway API key, identity registration, remote heartbeat, social relay, or payment calls):
+The script verifies llama.cpp, reads the exact model ID from `/v1/models`, builds Agenmotor, and starts the local-only runtime. It does not start or download the model server; keep llama.cpp running in its own terminal.
 
-```powershell
-node .\dist\index.js --run-local
-```
-
-The equivalent environment switch is `$env:AGENMOTOR_LOCAL_ONLY = "1"` followed by `node .\dist\index.js --run`. The command-line switch is preferred because it is explicit and does not persist beyond that process.
+For manual startup, use `corepack pnpm run build` and then `node .\dist\index.js --run-local`.
 
 `QWEN_MODEL` must exactly match the model ID returned by `/v1/models`. If llama.cpp reports a different ID, set that exact value. Do not upload the GGUF model, API keys, `.env` files, or `node_modules` to GitHub.
 
