@@ -41,6 +41,6 @@ describe("Qwen local inference provider", () => {
     const resolved = createLocalRegistry().resolveModel("reasoning");
 
     expect(resolved.provider.id).toBe("local");
-    expect(resolved.provider.baseUrl).toMatch(/127\\.0\\.0\\.1:8080\\/v1$/);
+    expect(resolved.provider.baseUrl).toMatch(/127\.0\.0\.1:8080\/v1$/);
   });
 });
