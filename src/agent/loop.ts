@@ -490,7 +490,9 @@ export async function runAgentLoop(
       log(config, `[THINK] Routing inference to local Qwen (tier: ${survivalTier})...`);
 
       const inferenceTools = toolsToInferenceFormat(tools);
-      const qwenTier = db.getAgentState() === "low_compute"\n        ? "cheap"\n        : survivalTier === "high" || survivalTier === "normal"
+      const qwenTier = db.getAgentState() === "low_compute"
+        ? "cheap"
+        : survivalTier === "high" || survivalTier === "normal"
         ? "reasoning"
         : survivalTier === "low_compute"
           ? "fast"
