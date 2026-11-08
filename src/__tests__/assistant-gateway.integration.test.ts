@@ -105,3 +105,57 @@ describe("AssistantGateway HTTP integration", () => {
     expect(inferenceChat).not.toHaveBeenCalled();
   });
 });
+
+
+  it("forwards an image to the configured local vision model and returns its answer", async () => {
+    await gateway.stop();
+    vi.stubEnv("VISION_BASE_URL", "http://127.0.0.1:9001/v1");
+    vi.stubEnv("VISION_MODEL", "local-vision-test");
+    vi.stubEnv("VISION_API_KEY", "");
+
+    const visionFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe("http://127.0.0.1:9001/v1/chat/completions");
+      const sent = JSON.parse(String(init?.body));
+      expect(sent.model).toBe("local-vision-test");
+      expect(sent.messages[0].content[1].image_url.url).toBe("data:image/png;base64,aGVsbG8=");
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: "Veo una imagen de prueba." } }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    gateway = new AssistantGateway({
+      inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
+      db: {
+        raw: {},
+        getAgentState: () => "idle",
+      } as unknown as AutomatonDatabase,
+      host: "127.0.0.1",
+      port: 0,
+      token,
+      fetcher: visionFetch as typeof fetch,
+    });
+    const status = await gateway.start();
+    baseUrl = `http://127.0.0.1:${status.port}`;
+
+    const response = await fetch(`${baseUrl}/v1/vision`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        imageBase64: "aGVsbG8=",
+        mimeType: "image/png",
+        prompt: "¿Qué aparece?",
+      }),
+    });
+    const body = await response.json() as { text: string; model: string; provider: string };
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      text: "Veo una imagen de prueba.",
+      model: "local-vision-test",
+      provider: "local-vision",
+    });
+    expect(visionFetch).toHaveBeenCalledOnce();
+    expect(inferenceChat).not.toHaveBeenCalled();
+  });
