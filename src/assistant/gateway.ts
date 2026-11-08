@@ -229,7 +229,9 @@ export class AssistantGateway {
     }
 
     try {
-      if (method === "GET" && pathname === "/v1/tasks") {
+      if (method === "GET" && pathname === "/v1/goals") {
+        this.listGoals(response);
+      } else if (method === "GET" && pathname === "/v1/tasks") {
         this.listTasks(response);
       } else if (method === "GET" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+$/.test(pathname)) {
         this.getTask(response, pathname.split("/").pop()!);
@@ -274,6 +276,14 @@ export class AssistantGateway {
       throw new Error("JARVIS_NOT_CONFIGURED");
     }
     return this.jarvisBridge;
+  }
+
+  private listGoals(response: ServerResponse): void {
+    this.requireJarvisBridge();
+    const rows = this.db.raw.prepare(
+      "SELECT id, title, description, status, created_at AS createdAt, deadline FROM goals WHERE status = 'active' ORDER BY created_at DESC LIMIT 100",
+    ).all();
+    writeJson(response, 200, { goals: rows });
   }
 
   private listTasks(response: ServerResponse): void {
