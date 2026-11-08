@@ -246,7 +246,7 @@ export class ProviderRegistry {
   configureQwenLocalOnly(): void {
     const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
     const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
-    const normalizedBaseUrl = configuredBaseUrl.replace(/\\/+$/, "");
+    const normalizedBaseUrl = configuredBaseUrl.replace(/\/+$/, "");
     const baseUrl = normalizedBaseUrl.endsWith("/v1")
       ? normalizedBaseUrl
       : `${normalizedBaseUrl}/v1`;
