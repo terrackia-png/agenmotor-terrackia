@@ -90,9 +90,14 @@ export async function runAgentLoop(
   const { identity, config, db, conway, unifiedInference, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
     options;
 
+  const localOnly = isLocalOnlyMode();
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
-  const tools = [...builtinTools, ...installedTools];
+  const allTools = [...builtinTools, ...installedTools];
+  // Local-only runtime must not expose Conway control-plane, payment, or replication tools.
+  const tools = localOnly
+    ? allTools.filter((tool) => !["financial", "conway", "replication"].includes(tool.category))
+    : allTools;
   // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
   const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const qwenToolInference: InferenceClient = {
