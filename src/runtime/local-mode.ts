@@ -8,3 +8,12 @@ export function isLocalOnlyMode(env: NodeJS.ProcessEnv = process.env): boolean {
   const value = env.AGENMOTOR_LOCAL_ONLY?.trim().toLowerCase();
   return value === "1" || value === "true" || value === "yes";
 }
+
+/**
+ * Worker/orchestrator execution is deliberately held during local-only Phase 1.
+ * Phase 2 requires an explicit opt-in after JARVIS task approval is verified.
+ * The standard runtime keeps its existing behavior.
+ */
+export function isWorkerExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !isLocalOnlyMode(env) || env.AGENMOTOR_WORKERS_ENABLED?.trim() === "1";
+}
