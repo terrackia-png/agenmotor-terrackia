@@ -10,7 +10,7 @@ describe("AssistantGateway HTTP integration", () => {
   const token = "integration-test-secret";
 
   beforeEach(async () => {
-    inferenceChat = vi.fn(async () => ({
+    inferenceChat = vi.fn(async (_params: any) => ({
       content: "Hola. Soy JARVIS.",
       usage: { inputTokens: 8, outputTokens: 6, totalTokens: 14 },
       metadata: { modelId: "qwen-test", providerId: "local" },
