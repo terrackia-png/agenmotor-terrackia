@@ -175,9 +175,41 @@ export class AssistantGateway {
     return header.startsWith("Bearer ") && safeEqual(header.slice(7), this.token);
   }
 
+  private applyCors(request: IncomingMessage, response: ServerResponse): boolean {
+    const origin = request.headers.origin;
+    if (!origin) return true;
+    const defaults = [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://localhost:5173",
+      "http://127.0.0.1:5173",
+    ];
+    const allowed = (process.env.ASSISTANT_ALLOWED_ORIGINS || defaults.join(","))
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (!allowed.includes(origin)) return false;
+    response.setHeader("Access-Control-Allow-Origin", origin);
+    response.setHeader("Vary", "Origin");
+    response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    response.setHeader("Access-Control-Max-Age", "600");
+    return true;
+  }
+
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const method = request.method || "GET";
     const pathname = new URL(request.url || "/", "http://127.0.0.1").pathname;
+
+    if (!this.applyCors(request, response)) {
+      writeJson(response, 403, { error: "ORIGIN_NOT_ALLOWED" });
+      return;
+    }
+    if (method === "OPTIONS") {
+      response.writeHead(204);
+      response.end();
+      return;
+    }
 
     if (method === "GET" && pathname === "/health") {
       writeJson(response, 200, { status: "ok", capabilities: this.status() });
