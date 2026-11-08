@@ -101,10 +101,43 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
       title: "Tarea para Aprobar"
     });
 
-    const approveRes = bridge.approveTask(res.taskId, MOCK_TOKEN);
+    const approveRes = bridge.approveTask(res.taskId, res.approvalToken!);
     expect(approveRes.status).toBe("accepted");
 
     const taskInDb = db.prepare("SELECT status FROM task_graph WHERE id = ?").get(res.taskId);
     expect(taskInDb.status).toBe("pending");
+
+    const tokenInDb = db.prepare("SELECT consumed_at FROM jarvis_approval_tokens WHERE task_id = ?").get(res.taskId);
+    expect(tokenInDb.consumed_at).not.toBeNull();
+    expect(() => bridge.approveTask(res.taskId, res.approvalToken!))
+      .toThrow("JARVIS_TASK_NOT_AWAITING_APPROVAL");
+  });
+
+  it("debe impedir que el token de una tarea apruebe otra tarea", async () => {
+    const first = await bridge.submitTask({
+      token: MOCK_TOKEN,
+      goalId: "goal_001",
+      title: "Primera tarea"
+    });
+    const second = await bridge.submitTask({
+      token: MOCK_TOKEN,
+      goalId: "goal_001",
+      title: "Segunda tarea"
+    });
+
+    expect(() => bridge.approveTask(second.taskId, first.approvalToken!))
+      .toThrow("JARVIS_APPROVAL_TOKEN_INVALID");
+  });
+
+  it("debe rechazar tokens de aprobación vencidos", async () => {
+    const res = await bridge.submitTask({
+      token: MOCK_TOKEN,
+      goalId: "goal_001",
+      title: "Tarea con aprobación vencida"
+    });
+    db.prepare("UPDATE jarvis_approval_tokens SET expires_at = 0 WHERE task_id = ?").run(res.taskId);
+
+    expect(() => bridge.approveTask(res.taskId, res.approvalToken!))
+      .toThrow("JARVIS_APPROVAL_TOKEN_EXPIRED");
   });
 });
