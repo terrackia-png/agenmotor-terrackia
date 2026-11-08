@@ -179,6 +179,9 @@ describe("AssistantGateway HTTP integration", () => {
     const status = await gateway.start();
     baseUrl = `http://127.0.0.1:${status.port}`;
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+    const goals = await fetch(`${baseUrl}/v1/goals`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(goals.status).toBe(200);
+    expect((await goals.json() as { goals: Array<{ id: string }> }).goals[0].id).toBe("goal-http");
     const created = await fetch(`${baseUrl}/v1/tasks`, {
       method: "POST", headers,
       body: JSON.stringify({ goalId: "goal-http", title: "Preparar informe", agentRole: "analyst" }),
