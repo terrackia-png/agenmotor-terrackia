@@ -352,12 +352,18 @@ async function run(): Promise<void> {
     logger.warn(`[${new Date().toISOString()}] Skills loading failed: ${err.message}`);
   }
 
-  // Initialize state repo (git)
-  try {
-    await initStateRepo(conway);
-    logger.info(`[${new Date().toISOString()}] State repo initialized.`);
-  } catch (err: any) {
-    logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+  // State versioning currently uses shell commands designed for the remote
+  // sandbox. Skip it in local-only mode rather than invoking an incompatible
+  // shell on Windows or touching files outside the local runtime workflow.
+  if (!localOnly) {
+    try {
+      await initStateRepo(conway);
+      logger.info(`[${new Date().toISOString()}] State repo initialized.`);
+    } catch (err: any) {
+      logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+    }
+  } else {
+    logger.info("Local-only mode: remote-sandbox state versioning is disabled.");
   }
 
   // Start the local assistant API. Optional speech/vision adapters remain
