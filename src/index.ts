@@ -7,12 +7,12 @@
  * the heartbeat daemon + agent loop.
  */
 
+import path from "node:path";
 import { getWallet, getAutomatonDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
 import { loadConfig, resolvePath } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
-import { createInferenceClient } from "./conway/inference.js";
 import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
 import {
   loadHeartbeatConfig,
@@ -20,7 +20,9 @@ import {
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
-import { ModelRegistry } from "./inference/registry.js";
+import { AssistantGateway } from "./assistant/gateway.js";
+import { ProviderRegistry } from "./inference/provider-registry.js";
+import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
 import { createSocialClient } from "./social/client.js";
@@ -192,6 +194,17 @@ async function run(): Promise<void> {
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
 
+  // One Qwen-only inference client is shared by the main agent, orchestrator,
+  // local workers, and the conversational assistant API.
+  const providerConfigPath = path.join(
+    process.env.HOME || process.cwd(),
+    ".automaton",
+    "inference-providers.json",
+  );
+  const providerRegistry = ProviderRegistry.fromConfig(providerConfigPath);
+  providerRegistry.configureQwenLocalOnly();
+  const unifiedInference = new UnifiedInferenceClient(providerRegistry);
+
   // Persist createdAt: only set if not already stored (never overwrite)
   const existingCreatedAt = db.getIdentity("createdAt");
   const createdAt = existingCreatedAt || new Date().toISOString();
@@ -258,29 +271,6 @@ async function run(): Promise<void> {
     }
   }
 
-  // Resolve Ollama base URL: env var takes precedence over config
-  const ollamaBaseUrl = process.env.OLLAMA_BASE_URL || config.ollamaBaseUrl;
-
-  // Create inference client — pass a live registry lookup so model names like
-  // "gpt-oss:120b" route to Ollama based on their registered provider, not heuristics.
-  const modelRegistry = new ModelRegistry(db.raw);
-  modelRegistry.initialize();
-  const inference = createInferenceClient({
-    apiUrl: config.conwayApiUrl,
-    apiKey,
-    defaultModel: config.inferenceModel,
-    maxTokens: config.maxTokensPerTurn,
-    lowComputeModel: config.modelStrategy?.lowComputeModel || "gpt-5-mini",
-    openaiApiKey: config.openaiApiKey,
-    anthropicApiKey: config.anthropicApiKey,
-    ollamaBaseUrl,
-    getModelProvider: (modelId) => modelRegistry.get(modelId)?.provider,
-  });
-
-  if (ollamaBaseUrl) {
-    logger.info(`[${new Date().toISOString()}] Ollama backend: ${ollamaBaseUrl}`);
-  }
-
   // Create social client
   let social: SocialClientInterface | undefined;
   if (config.socialRelayUrl) {
@@ -317,6 +307,22 @@ async function run(): Promise<void> {
     logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
   }
 
+  // Start the local assistant API. Optional speech/vision adapters remain
+  // disabled until local Whisper, TTS, or vision endpoints are configured.
+  let assistantGateway: AssistantGateway | undefined;
+  try {
+    assistantGateway = new AssistantGateway({ inference: unifiedInference });
+    const assistantStatus = await assistantGateway.start();
+    logger.info(
+      `[${new Date().toISOString()}] Assistant API listening at http://${assistantStatus.host}:${assistantStatus.port}`,
+    );
+  } catch (error) {
+    logger.warn(
+      `Assistant API could not start: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    assistantGateway = undefined;
+  }
+
   // Start heartbeat daemon (Phase 1.1: DurableScheduler)
   const heartbeat = createHeartbeatDaemon({
     identity,
@@ -341,8 +347,16 @@ async function run(): Promise<void> {
     logger.info(`[${new Date().toISOString()}] Shutting down...`);
     heartbeat.stop();
     db.setAgentState("sleeping");
-    db.close();
-    process.exit(0);
+    void (async () => {
+      try {
+        await assistantGateway?.stop();
+      } catch (error) {
+        logger.warn(`Assistant API shutdown warning: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        db.close();
+        process.exit(0);
+      }
+    })();
   };
 
   process.on("SIGTERM", shutdown);
@@ -367,12 +381,11 @@ async function run(): Promise<void> {
         config,
         db,
         conway,
-        inference,
+        unifiedInference,
         social,
         skills,
         policyEngine,
         spendTracker,
-        ollamaBaseUrl,
         onStateChange: (state: AgentState) => {
           logger.info(`[${new Date().toISOString()}] State: ${state}`);
         },
