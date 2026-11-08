@@ -123,7 +123,7 @@ export class AssistantGateway {
     this.db = options.db;
     this.host = options.host || process.env.ASSISTANT_API_HOST || "127.0.0.1";
     this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
-    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN;
+    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
     this.fetcher = options.fetcher || fetch;
     this.jarvisBridge = options.jarvisBridge;
 
