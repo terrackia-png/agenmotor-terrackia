@@ -35,6 +35,7 @@ import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
 import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
+import { isLocalOnlyMode } from "./runtime/local-mode.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -119,6 +120,12 @@ Environment:
     process.exit(0);
   }
 
+  if (args.includes("--run-local")) {
+    process.env.AGENMOTOR_LOCAL_ONLY = "1";
+    await run();
+    return;
+  }
+
   if (args.includes("--run")) {
     await run();
     return;
@@ -182,9 +189,16 @@ async function run(): Promise<void> {
     config = await runSetupWizard();
   }
 
-  // Load wallet
+  // Local-only mode is explicit and never provisions or registers anything with Conway.
+  const localOnly = isLocalOnlyMode();
+  if (localOnly) {
+    config = { ...config, sandboxId: "", socialRelayUrl: undefined };
+    logger.info("LOCAL-ONLY MODE: Qwen inference only; Conway registration, cloud services, social relay, and payments are disabled.");
+  }
+
+  // Load wallet (local identity only; no transaction is signed in local-only mode).
   const { account } = await getWallet();
-  const apiKey = config.conwayApiKey || loadApiKeyFromConfig();
+  const apiKey = localOnly ? "local-only" : (config.conwayApiKey || loadApiKeyFromConfig());
   if (!apiKey) {
     logger.error("No API key found. Run: automaton --provision");
     process.exit(1);
@@ -241,9 +255,9 @@ async function run(): Promise<void> {
     sandboxId: config.sandboxId,
   });
 
-  // Register automaton identity (one-time, immutable)
+  // Remote identity registration is never attempted in local-only mode.
   const registrationState = db.getIdentity("conwayRegistrationStatus");
-  if (registrationState !== "registered") {
+  if (!localOnly && registrationState !== "registered") {
     try {
       const genesisPromptHash = config.genesisPrompt
         ? keccak256(toHex(config.genesisPrompt))
@@ -273,7 +287,7 @@ async function run(): Promise<void> {
 
   // Create social client
   let social: SocialClientInterface | undefined;
-  if (config.socialRelayUrl) {
+  if (!localOnly && config.socialRelayUrl) {
     social = createSocialClient(config.socialRelayUrl, account);
     logger.info(`[${new Date().toISOString()}] Social relay: ${config.socialRelayUrl}`);
   }
@@ -287,7 +301,7 @@ async function run(): Promise<void> {
   // Load and sync heartbeat config
   const heartbeatConfigPath = resolvePath(config.heartbeatConfigPath);
   const heartbeatConfig = loadHeartbeatConfig(heartbeatConfigPath);
-  syncHeartbeatToDb(heartbeatConfig, db);
+  if (!localOnly) syncHeartbeatToDb(heartbeatConfig, db);
 
   // Load skills
   const skillsDir = config.skillsDir || "~/.automaton/skills";
@@ -339,8 +353,12 @@ async function run(): Promise<void> {
     },
   });
 
-  heartbeat.start();
-  logger.info(`[${new Date().toISOString()}] Heartbeat daemon started.`);
+  if (!localOnly) {
+    heartbeat.start();
+    logger.info(`[${new Date().toISOString()}] Heartbeat daemon started.`);
+  } else {
+    logger.info("Local-only mode: remote heartbeat tasks are disabled.");
+  }
 
   // Handle graceful shutdown
   const shutdown = () => {
