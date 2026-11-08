@@ -19,19 +19,27 @@ Invoke-RestMethod http://127.0.0.1:8080/health
 Invoke-RestMethod http://127.0.0.1:8080/v1/models
 ```
 
-In the PowerShell terminal used to start Agenmotor:
+Build and verify Agenmotor:
 
 ```powershell
-$env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
-$env:QWEN_MODEL = "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
 pnpm run build
 pnpm run typecheck
 pnpm test
 ```
 
+Start the local-only runtime (no Conway API key, identity registration, remote heartbeat, social relay, or payment calls):
+
+```powershell
+node .\dist\index.js --run-local
+```
+
+The equivalent environment switch is `$env:AGENMOTOR_LOCAL_ONLY = "1"` followed by `node .\dist\index.js --run`. The command-line switch is preferred because it is explicit and does not persist beyond that process.
+
 `QWEN_MODEL` must exactly match the model ID returned by `/v1/models`. If llama.cpp reports a different ID, set that exact value. Do not upload the GGUF model, API keys, `.env` files, or `node_modules` to GitHub.
 
 ## Safety boundaries
+
+- Use `--run-local` to opt into local-only mode. Plain `--run` retains the existing standard startup behavior.
 
 - Cloud inference providers are disabled in the default provider registry.
 - Local workers run in-process and use the same Qwen inference client.
