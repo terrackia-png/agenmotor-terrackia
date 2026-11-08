@@ -113,6 +113,7 @@ export async function runAgentLoop(
     "inference-providers.json",
   );
   const providerRegistry = ProviderRegistry.fromConfig(providersPath);
+  providerRegistry.configureQwenLocalOnly();
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
 
   // Optional orchestration bootstrap (requires V9 goals/task tables)
