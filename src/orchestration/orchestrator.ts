@@ -46,7 +46,6 @@ const logger = createLogger("orchestration.orchestrator");
 
 const ORCHESTRATOR_STATE_KEY = "orchestrator.state";
 const ORCHESTRATOR_TODO_KEY = "orchestrator.todo_md";
-const DEFAULT_TASK_FUNDING_CENTS = 25;
 const DEFAULT_MAX_REPLANS = 3;
 
 type ExecutionPhase =
@@ -874,7 +873,7 @@ export class Orchestrator {
     const rows = this.params.db.prepare(
       `SELECT name, address, status
        FROM children
-       WHERE status IN ('running', 'healthy')
+       WHERE status IN ('running', 'healthy') AND address LIKE 'local://%'
        ORDER BY created_at ASC`,
     ).all() as { name: string; address: string; status: string }[];
 
