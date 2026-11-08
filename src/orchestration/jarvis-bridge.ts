@@ -76,7 +76,9 @@ export class JarvisBridge {
 
   private validateToken(token: string): void {
     const expectedToken = process.env[this.secureTokenEnvVar];
-    if (!expectedToken || !token || token !== expectedToken) {
+    const provided = Buffer.from(token || "", "utf8");
+    const expected = Buffer.from(expectedToken || "", "utf8");
+    if (!expectedToken || provided.length !== expected.length || provided.length === 0 || !timingSafeEqual(provided, expected)) {
       throw new Error("JARVIS_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
     }
   }
@@ -145,7 +147,7 @@ export class JarvisBridge {
       taskId,
       status: "awaiting_approval",
       approvalToken,
-      message: "Tarea validada y guardada. La aprobación requiere el token de un solo uso, válido durante 15 minutos.",
+      message: `Tarea validada y guardada. La aprobación requiere el token de un solo uso, válido durante ${Math.ceil(this.approvalTokenTtlMs / 60000)} minutos.`,
     };
   }
 
