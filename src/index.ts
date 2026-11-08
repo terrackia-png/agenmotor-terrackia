@@ -10,7 +10,7 @@
 import path from "node:path";
 import { getWallet, getAutomatonDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
-import { loadConfig, resolvePath } from "./config.js";
+import { loadConfig, resolvePath, createConfig, saveConfig } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
 import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
@@ -183,15 +183,28 @@ Version:    ${config.version}
 async function run(): Promise<void> {
   logger.info(`[${new Date().toISOString()}] Conway Automaton v${VERSION} starting...`);
 
-  // Load config — first run triggers interactive setup wizard
+  // Local-only mode is explicit and must be detected before first-run setup.
+  const localOnly = isLocalOnlyMode();
+
+  // Load config — local-only first run creates a local profile without Conway provisioning.
   let config = loadConfig();
-  if (!config) {
+  if (!config && localOnly) {
+    const { account } = await getWallet();
+    config = createConfig({
+      name: process.env.AGENMOTOR_NAME?.trim() || "Agenmotor Local",
+      genesisPrompt: "You are Agenmotor, a local-first AI agent powered by Qwen. Respect human approval, never move money, never publish externally, and never access remote services in local-only mode.",
+      creatorAddress: account.address,
+      registeredWithConway: false,
+      sandboxId: "",
+      walletAddress: account.address,
+      apiKey: "",
+    });
+    saveConfig(config);
+    logger.info("Created a local Agenmotor profile; no Conway setup or API key was used.");
+  } else if (!config) {
     const { runSetupWizard } = await import("./setup/wizard.js");
     config = await runSetupWizard();
   }
-
-  // Local-only mode is explicit and never provisions or registers anything with Conway.
-  const localOnly = isLocalOnlyMode();
   if (localOnly) {
     config = { ...config, sandboxId: "", socialRelayUrl: undefined };
     logger.info("LOCAL-ONLY MODE: Qwen inference only; Conway registration, cloud services, social relay, and payments are disabled.");
