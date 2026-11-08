@@ -55,16 +55,16 @@ const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
-    preferredProvider: "openai",
-    fallbackOrder: ["groq", "together"],
+    preferredProvider: "local",
+    fallbackOrder: [],
   },
   fast: {
-    preferredProvider: "groq",
-    fallbackOrder: ["openai", "together", "local"],
+    preferredProvider: "local",
+    fallbackOrder: [],
   },
   cheap: {
-    preferredProvider: "groq",
-    fallbackOrder: ["together", "local", "openai"],
+    preferredProvider: "local",
+    fallbackOrder: [],
   },
 };
 
@@ -112,7 +112,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 500,
     maxTokensPerMinute: 2_000_000,
     priority: 1,
-    enabled: true,
+    enabled: false,
   },
   {
     id: "groq",
@@ -157,7 +157,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 14400,
     maxTokensPerMinute: 500000,
     priority: 2,
-    enabled: true,
+    enabled: false,
   },
   {
     id: "together",
@@ -206,37 +206,18 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
   },
   {
     id: "local",
-    name: "Local (Ollama/vLLM)",
-    baseUrl: "http://localhost:11434/v1",
-    apiKeyEnvVar: "LOCAL_API_KEY",
+    name: "Local llama.cpp (Qwen3-Coder)",
+    baseUrl: process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1",
+    apiKeyEnvVar: "QWEN_API_KEY",
     models: [
-      {
-        id: "llama3.3:70b",
-        tier: "fast",
-        contextWindow: 131072,
-        maxOutputTokens: 8192,
-        costPerInputToken: 0,
-        costPerOutputToken: 0,
-        supportsTools: true,
-        supportsVision: false,
-        supportsStreaming: true,
-      },
-      {
-        id: "llama3.1:8b",
-        tier: "cheap",
-        contextWindow: 131072,
-        maxOutputTokens: 4096,
-        costPerInputToken: 0,
-        costPerOutputToken: 0,
-        supportsTools: true,
-        supportsVision: false,
-        supportsStreaming: true,
-      },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "reasoning", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "fast", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "cheap", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
     ],
     maxRequestsPerMinute: 100,
     maxTokensPerMinute: 200000,
-    priority: 10,
-    enabled: false,
+    priority: 1,
+    enabled: true,
   },
 ];
 
