@@ -187,22 +187,22 @@ export async function runAgentLoop(
         unifiedInference,
       );
 
-      // Adapter: wrap the main agent's working inference client so local
-      // workers can use it. The main InferenceClient talks to Conway Compute
-      // (which always works), unlike the UnifiedInferenceClient which needs
-      // a direct OpenAI key.
+      // Workers share the same provider registry as the orchestrator.
+      // Default local provider is Qwen served by llama.cpp; cloud providers
+      // are disabled in the default registry to preserve zero-spend operation.
       const workerInference = {
-        chat: async (params: { messages: any[]; tools?: any[]; maxTokens?: number; temperature?: number }) => {
-          const response = await inference.chat(
-            params.messages,
-            {
-              tools: params.tools,
-              maxTokens: params.maxTokens,
-              temperature: params.temperature,
-            },
-          );
+        chat: async (params: { tier?: string; messages: any[]; tools?: any[]; maxTokens?: number; temperature?: number; toolChoice?: any }) => {
+          const tier = params.tier === "reasoning" || params.tier === "cheap" ? params.tier : "fast";
+          const response = await unifiedInference.chat({
+            tier,
+            messages: params.messages,
+            tools: params.tools,
+            maxTokens: params.maxTokens,
+            temperature: params.temperature,
+            toolChoice: params.toolChoice,
+          });
           return {
-            content: response.message?.content ?? "",
+            content: response.content ?? "",
             toolCalls: response.toolCalls,
           };
         },
