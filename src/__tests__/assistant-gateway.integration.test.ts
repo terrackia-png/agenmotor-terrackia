@@ -33,6 +33,7 @@ describe("AssistantGateway HTTP integration", () => {
 
   afterEach(async () => {
     await gateway.stop();
+    vi.unstubAllEnvs();
   });
 
   it("binds an ephemeral local port and reports the active address", async () => {
