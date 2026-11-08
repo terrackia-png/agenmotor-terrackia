@@ -360,15 +360,10 @@ RULES:
         },
         execute: async (args) => {
           try {
-            const content = await this.config.conway.readFile(args.path as string);
+            const content = await localReadFile(args.path as string);
             return content.slice(0, 10_000) || "(empty file)";
-          } catch {
-            try {
-              const content = await localReadFile(args.path as string);
-              return content.slice(0, 10_000) || "(empty file)";
-            } catch (error) {
-              return `read error: ${error instanceof Error ? error.message : String(error)}`;
-            }
+          } catch (error) {
+            return `read error: ${error instanceof Error ? error.message : String(error)}`;
           }
         },
       },

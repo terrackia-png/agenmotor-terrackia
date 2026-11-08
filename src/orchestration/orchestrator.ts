@@ -46,7 +46,6 @@ const logger = createLogger("orchestration.orchestrator");
 
 const ORCHESTRATOR_STATE_KEY = "orchestrator.state";
 const ORCHESTRATOR_TODO_KEY = "orchestrator.todo_md";
-const DEFAULT_TASK_FUNDING_CENTS = 25;
 const DEFAULT_MAX_REPLANS = 3;
 
 type ExecutionPhase =
@@ -204,7 +203,7 @@ export class Orchestrator {
 
     const requestedRole = task.agentRole?.trim() || "generalist";
 
-    const idleAgents = this.params.agentTracker.getIdle();
+    const idleAgents = this.params.agentTracker.getIdle().filter((agent) => agent.address.startsWith("local://"));
     const directRoleMatch = idleAgents.find((agent) => agent.role === requestedRole);
     if (directRoleMatch) {
       return {
@@ -214,7 +213,8 @@ export class Orchestrator {
       };
     }
 
-    const bestIdle = this.params.agentTracker.getBestForTask(requestedRole);
+    const bestIdle = idleAgents.find((agent) => agent.role === requestedRole)
+      ?? idleAgents[0];
     if (bestIdle) {
       return {
         agentAddress: bestIdle.address,
@@ -255,19 +255,9 @@ export class Orchestrator {
     throw new Error(`No available agent for task ${task.id}`);
   }
 
-  async fundAgentForTask(addr: string, task: TaskNode): Promise<void> {
-    const estimated = Math.max(0, task.metadata.estimatedCostCents);
-    const configuredDefault = Number(this.params.config?.defaultTaskFundingCents ?? DEFAULT_TASK_FUNDING_CENTS);
-    const amountCents = Math.max(estimated, Number.isFinite(configuredDefault) ? configuredDefault : 0);
-
-    if (amountCents <= 0) {
-      return;
-    }
-
-    const result = await this.params.funding.fundChild(addr, amountCents);
-    if (!result.success) {
-      throw new Error(`Funding transfer failed for ${addr}`);
-    }
+  async fundAgentForTask(_addr: string, _task: TaskNode): Promise<void> {
+    // Zero-Spend guard: task execution must never transfer funds automatically.
+    throw new Error("External agent funding is disabled; use an in-process local worker.");
   }
 
   async collectResults(): Promise<TaskResult[]> {
@@ -883,7 +873,7 @@ export class Orchestrator {
     const rows = this.params.db.prepare(
       `SELECT name, address, status
        FROM children
-       WHERE status IN ('running', 'healthy')
+       WHERE status IN ('running', 'healthy') AND address LIKE 'local://%'
        ORDER BY created_at ASC`,
     ).all() as { name: string; address: string; status: string }[];
 
@@ -930,21 +920,8 @@ export class Orchestrator {
   }
 
   private async recallAgentCredits(): Promise<void> {
-    const children = this.params.db.prepare(
-      `SELECT address FROM children WHERE status IN ('running', 'healthy')`,
-    ).all() as { address: string }[];
-
-    for (const child of children) {
-      try {
-        await this.params.funding.recallCredits(child.address);
-      } catch (error) {
-        const err = normalizeError(error);
-        logger.warn("Failed to recall credits", {
-          address: child.address,
-          error: err.message,
-        });
-      }
-    }
+    // Zero-Spend guard: never initiate external credit movements automatically.
+    logger.info("Automatic credit recall disabled by Zero-Spend policy.");
   }
 
   private persistTodo(): void {
