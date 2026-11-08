@@ -1,10 +1,12 @@
 import type { Database } from "better-sqlite3";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { FunnelAnalyst } from "./funnel-analyst.js";
 import { ulid } from "ulid";
 
 export interface JarvisBridgeConfig {
   db: Database;
   secureTokenEnvVar?: string;
+  approvalTokenTtlMs?: number;
 }
 
 export interface JarvisTaskRequest {
@@ -15,7 +17,8 @@ export interface JarvisTaskRequest {
   metadata?: {
     stage?: string;
     evidence?: string;
-    [key: string]: any;
+    description?: string;
+    [key: string]: unknown;
   };
 }
 
@@ -25,35 +28,67 @@ export interface JarvisTaskResponse {
   taskId: string;
   status: JarvisTaskStatus;
   message: string;
+  /** Returned once by submitTask. Store securely; it expires and can approve only this task once. */
+  approvalToken?: string;
+}
+
+interface ApprovalTokenRow {
+  token_hash: string;
+  expires_at: number;
+  consumed_at: number | null;
+}
+
+const DEFAULT_APPROVAL_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+function constantTimeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left, "hex");
+  const b = Buffer.from(right, "hex");
+  return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
 }
 
 export class JarvisBridge {
   private db: Database;
   private secureTokenEnvVar: string;
+  private approvalTokenTtlMs: number;
 
   constructor(config: JarvisBridgeConfig) {
     this.db = config.db;
     this.secureTokenEnvVar = config.secureTokenEnvVar || "JARVIS_SECURE_TOKEN";
+    this.approvalTokenTtlMs = config.approvalTokenTtlMs ?? DEFAULT_APPROVAL_TOKEN_TTL_MS;
+    if (!Number.isSafeInteger(this.approvalTokenTtlMs) || this.approvalTokenTtlMs < 1000) {
+      throw new Error("JARVIS_INVALID_APPROVAL_TOKEN_TTL");
+    }
+
+    // Persist only a cryptographic hash. The raw approval token is returned once.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS jarvis_approval_tokens (
+        task_id TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        consumed_at INTEGER
+      )
+    `);
   }
 
   private validateToken(token: string): void {
     const expectedToken = process.env[this.secureTokenEnvVar];
-    if (!expectedToken || token !== expectedToken) {
+    if (!expectedToken || !token || token !== expectedToken) {
       throw new Error("JARVIS_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
     }
   }
 
   private checkGoalExists(goalId: string): void {
-    const goal = this.db
-      .prepare("SELECT id FROM goals WHERE id = ?")
-      .get(goalId);
+    const goal = this.db.prepare("SELECT id FROM goals WHERE id = ?").get(goalId);
     if (!goal) {
       throw new Error(`JARVIS_GOAL_NOT_FOUND: El objetivo '${goalId}' no existe en la base de datos.`);
     }
   }
 
   private checkDuplicate(goalId: string, title: string): void {
-    // Detección de duplicación simple mediante título y meta
     const duplicate = this.db
       .prepare("SELECT id FROM task_graph WHERE goal_id = ? AND title = ? AND status != 'failed'")
       .get(goalId, title);
@@ -63,19 +98,12 @@ export class JarvisBridge {
   }
 
   public async submitTask(request: JarvisTaskRequest): Promise<JarvisTaskResponse> {
-    // 1. Validar Autorización
     this.validateToken(request.token);
-
-    // 2. Verificar existencia del Goal
     this.checkGoalExists(request.goalId);
-
-    // 3. Comprobar Idempotencia
     this.checkDuplicate(request.goalId, request.title);
 
     const stage = request.metadata?.stage || "";
     const evidence = request.metadata?.evidence || "";
-
-    // 4. Control de calidad semántica utilizando el FunnelAnalyst real del motor
     if (request.title.toLowerCase().includes("funnel") || request.title.toLowerCase().includes("embudo")) {
       const validationResult = FunnelAnalyst.validateTransition(stage, evidence);
       if (!validationResult.valid) {
@@ -83,11 +111,11 @@ export class JarvisBridge {
       }
     }
 
-    // Generación de ID único y persistencia segura
     const taskId = `task_${ulid()}`;
-    const status: JarvisTaskStatus = "awaiting_approval"; 
+    const approvalToken = randomBytes(32).toString("hex");
+    const tokenHash = hashToken(approvalToken);
+    const expiresAt = Date.now() + this.approvalTokenTtlMs;
 
-    // Inserción transaccional directa compatible con better-sqlite3
     const transaction = this.db.transaction(() => {
       this.db.prepare(`
         INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at)
@@ -97,50 +125,72 @@ export class JarvisBridge {
         request.goalId,
         request.title,
         request.metadata?.description || request.title,
-        request.agentRole || "generalist"
+        request.agentRole || "generalist",
       );
+
+      this.db.prepare(`
+        INSERT INTO jarvis_approval_tokens (task_id, token_hash, expires_at, consumed_at)
+        VALUES (?, ?, ?, NULL)
+      `).run(taskId, tokenHash, expiresAt);
     });
 
     try {
       transaction();
-    } catch (sqliteError: any) {
-      throw new Error(`JARVIS_SQLITE_ERROR: Fallo al guardar en base de datos. ${sqliteError.message}`);
+    } catch (sqliteError) {
+      const detail = sqliteError instanceof Error ? sqliteError.message : String(sqliteError);
+      throw new Error(`JARVIS_SQLITE_ERROR: Fallo al guardar en base de datos. ${detail}`);
     }
 
     return {
       taskId,
-      status,
-      message: "Evidencia validada y tarea guardada de manera exitosa en la cola de ejecución del orquestador."
+      status: "awaiting_approval",
+      approvalToken,
+      message: "Tarea validada y guardada. La aprobación requiere el token de un solo uso, válido durante 15 minutos.",
     };
   }
 
-  public approveTask(taskId: string, token: string): JarvisTaskResponse {
-    this.validateToken(token);
+  public approveTask(taskId: string, approvalToken: string): JarvisTaskResponse {
+    if (!approvalToken || !/^[a-f0-9]{64}$/i.test(approvalToken)) {
+      throw new Error("JARVIS_APPROVAL_TOKEN_INVALID");
+    }
 
+    const now = Date.now();
     const transaction = this.db.transaction(() => {
       const task = this.db
         .prepare("SELECT status FROM task_graph WHERE id = ?")
         .get(taskId) as { status: string } | undefined;
-
-      if (!task) {
-        throw new Error(`JARVIS_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
-      }
-
+      if (!task) throw new Error(`JARVIS_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
       if (task.status !== "awaiting_approval") {
         throw new Error(`JARVIS_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede ser aprobada.`);
       }
 
-      this.db
-        .prepare("UPDATE task_graph SET status = 'pending' WHERE id = ?")
-        .run(taskId);
+      const record = this.db
+        .prepare("SELECT token_hash, expires_at, consumed_at FROM jarvis_approval_tokens WHERE task_id = ?")
+        .get(taskId) as ApprovalTokenRow | undefined;
+      if (!record || !constantTimeEqual(record.token_hash, hashToken(approvalToken))) {
+        throw new Error("JARVIS_APPROVAL_TOKEN_INVALID");
+      }
+      if (record.consumed_at !== null) throw new Error("JARVIS_APPROVAL_TOKEN_USED");
+      if (record.expires_at <= now) throw new Error("JARVIS_APPROVAL_TOKEN_EXPIRED");
+
+      const consumed = this.db.prepare(`
+        UPDATE jarvis_approval_tokens SET consumed_at = ?
+        WHERE task_id = ? AND consumed_at IS NULL AND expires_at > ?
+      `).run(now, taskId, now);
+      if (consumed.changes !== 1) throw new Error("JARVIS_APPROVAL_TOKEN_USED");
+
+      const updated = this.db.prepare(`
+        UPDATE task_graph SET status = 'pending'
+        WHERE id = ? AND status = 'awaiting_approval'
+      `).run(taskId);
+      if (updated.changes !== 1) throw new Error("JARVIS_TASK_NOT_AWAITING_APPROVAL");
     });
 
     transaction();
-
     return {
       taskId,
       status: "accepted",
-      message: "Tarea aprobada con éxito y movida a la cola de ejecución."
+      message: "Aprobación de un solo uso consumida. Tarea movida a la cola de ejecución.",
     };
   }
 }
