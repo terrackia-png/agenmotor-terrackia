@@ -95,15 +95,6 @@ export async function runAgentLoop(
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
   const tools = [...builtinTools, ...installedTools];
-  const toolContext: ToolContext = {
-    identity,
-    config,
-    db,
-    conway,
-    inference,
-    social,
-  };
-
   // One inference engine for the main agent, orchestrator, and local workers.
   // The default registry selects local Qwen via llama.cpp and has no paid
   // provider fallback, keeping inference at zero external spend.
@@ -115,6 +106,42 @@ export async function runAgentLoop(
   const providerRegistry = ProviderRegistry.fromConfig(providersPath);
   providerRegistry.configureQwenLocalOnly();
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
+  const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+  const qwenToolInference: InferenceClient = {
+    chat: async (messages, options) => {
+      const result = await unifiedInference.chat({
+        tier: "fast",
+        messages,
+        tools: options?.tools,
+        maxTokens: options?.maxTokens,
+        temperature: options?.temperature,
+      });
+      return {
+        id: ulid(),
+        model: result.metadata.modelId,
+        message: { role: "assistant", content: result.content },
+        toolCalls: result.toolCalls as any,
+        usage: {
+          promptTokens: result.usage.inputTokens,
+          completionTokens: result.usage.outputTokens,
+          totalTokens: result.usage.totalTokens,
+        },
+        finishReason: "stop",
+      };
+    },
+    setLowComputeMode: (_enabled: boolean) => {
+      // The main loop selects the local Qwen tier from agent state and credits.
+    },
+    getDefaultModel: () => qwenModelId,
+  };
+  const toolContext: ToolContext = {
+    identity,
+    config,
+    db,
+    conway,
+    inference: qwenToolInference,
+    social,
+  };
 
   // Optional orchestration bootstrap (requires V9 goals/task tables)
   let planModeController: PlanModeController | undefined;
@@ -463,7 +490,7 @@ export async function runAgentLoop(
       log(config, `[THINK] Routing inference to local Qwen (tier: ${survivalTier})...`);
 
       const inferenceTools = toolsToInferenceFormat(tools);
-      const qwenTier = survivalTier === "high" || survivalTier === "normal"
+      const qwenTier = db.getAgentState() === "low_compute"\n        ? "cheap"\n        : survivalTier === "high" || survivalTier === "normal"
         ? "reasoning"
         : survivalTier === "low_compute"
           ? "fast"
