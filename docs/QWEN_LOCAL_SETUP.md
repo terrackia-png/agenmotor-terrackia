@@ -41,3 +41,15 @@ For manual startup, use `corepack pnpm run build` and then `node .\dist\index.js
 - Automatic agent funding and credit recall are blocked.
 - Tool permissions and human approval checks remain in the existing execution path; inference does not grant additional tool permissions.
 - The llama.cpp endpoint is local to the machine running Agenmotor. A Colab runtime cannot reach a Windows `127.0.0.1` endpoint.
+
+
+## Phase 1 execution hold
+
+In `--run-local` mode, JARVIS task creation, listing, approval, and rejection are
+available without starting workers. Approved tasks stay in `pending` and the
+orchestrator records `workers_disabled` until Phase 2 is explicitly enabled.
+
+Do not set `AGENMOTOR_WORKERS_ENABLED=1` during Phase 1. After the JARVIS task
+and approval flow has been verified end to end, Phase 2 can be enabled explicitly
+with `AGENMOTOR_WORKERS_ENABLED=1`. The standard non-local runtime behavior is
+unchanged.
