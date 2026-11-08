@@ -1,0 +1,363 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { timingSafeEqual } from "node:crypto";
+import type { ChatMessage } from "../types.js";
+import type { UnifiedInferenceClient } from "../inference/inference-client.js";
+
+const JSON_BODY_LIMIT = 28 * 1024 * 1024;
+const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
+const CHAT_MESSAGE_LIMIT = 40;
+const TEXT_LIMIT = 12_000;
+
+export interface AssistantGatewayOptions {
+  inference: UnifiedInferenceClient;
+  host?: string;
+  port?: number;
+  token?: string;
+  fetcher?: typeof fetch;
+}
+
+interface JsonBody {
+  [key: string]: unknown;
+}
+
+export interface AssistantGatewayStatus {
+  host: string;
+  port: number;
+  localOnly: boolean;
+  speechRecognitionConfigured: boolean;
+  speechSynthesisConfigured: boolean;
+  visionConfigured: boolean;
+}
+
+export function buildAssistantSystemPrompt(): string {
+  return [
+    "You are the conversational assistant for the Terrackia system.",
+    "Respond in the same language as the user's latest message unless the user asks for another language.",
+    "Be clear, useful, calm, and honest. Never claim to have executed an action unless a connected tool confirms it.",
+    "This chat endpoint is conversational only. It cannot execute operating-system commands, move money, publish content, or approve tasks.",
+    "Respect privacy and human approval requirements.",
+  ].join("\n");
+}
+
+export function isLoopbackUrl(value: string): boolean {
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
+function assertLoopbackUrl(value: string, name: string): URL {
+  const parsed = new URL(value);
+  if (!isLoopbackUrl(value) || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+    throw new Error(`${name} must point to a local HTTP service (localhost/127.0.0.1/::1).`);
+  }
+  return parsed;
+}
+
+function isLoopbackHost(host: string): boolean {
+  const normalized = host.toLowerCase();
+  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "::1";
+}
+
+function writeJson(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end(JSON.stringify(body));
+}
+
+async function readJson(request: IncomingMessage, limit = JSON_BODY_LIMIT): Promise<JsonBody> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > limit) throw new Error("REQUEST_TOO_LARGE");
+    chunks.push(buffer);
+  }
+  const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("INVALID_JSON_OBJECT");
+  }
+  return parsed as JsonBody;
+}
+
+function safeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function localServiceUrl(envName: string, fallbackPath: string): URL | null {
+  const raw = process.env[envName];
+  if (!raw) return null;
+  return assertLoopbackUrl(raw, envName).toString().endsWith("/")
+    ? new URL(fallbackPath, raw)
+    : new URL(fallbackPath, `${raw.replace(/\/+$/, "")}/`);
+}
+
+function withPath(base: URL, path: string): URL {
+  const normalized = base.toString().replace(/\/+$/, "");
+  return new URL(path.replace(/^\/+/, ""), `${normalized}/`);
+}
+
+export class AssistantGateway {
+  private readonly inference: UnifiedInferenceClient;
+  private readonly host: string;
+  private readonly port: number;
+  private readonly token?: string;
+  private readonly fetcher: typeof fetch;
+  private server?: Server;
+
+  constructor(options: AssistantGatewayOptions) {
+    this.inference = options.inference;
+    this.host = options.host || process.env.ASSISTANT_API_HOST || "127.0.0.1";
+    this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
+    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN;
+    this.fetcher = options.fetcher || fetch;
+
+    if (!Number.isInteger(this.port) || this.port < 1 || this.port > 65535) {
+      throw new Error("ASSISTANT_API_PORT must be an integer between 1 and 65535.");
+    }
+    if (!isLoopbackHost(this.host) && !this.token) {
+      throw new Error("ASSISTANT_API_TOKEN is required when ASSISTANT_API_HOST is not loopback.");
+    }
+  }
+
+  async start(): Promise<AssistantGatewayStatus> {
+    if (this.server) throw new Error("Assistant gateway is already running.");
+    this.server = createServer((request, response) => {
+      void this.handle(request, response);
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      this.server!.once("error", reject);
+      this.server!.listen(this.port, this.host, () => {
+        this.server!.removeListener("error", reject);
+        resolve();
+      });
+    });
+
+    const address = this.server.address();
+    const boundPort = address && typeof address === "object" ? address.port : this.port;
+    return this.status(boundPort);
+  }
+
+  async stop(): Promise<void> {
+    if (!this.server) return;
+    const server = this.server;
+    this.server = undefined;
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  }
+
+  status(port = this.port): AssistantGatewayStatus {
+    return {
+      host: this.host,
+      port,
+      localOnly: isLoopbackHost(this.host),
+      speechRecognitionConfigured: Boolean(process.env.WHISPER_BASE_URL),
+      speechSynthesisConfigured: Boolean(process.env.TTS_BASE_URL),
+      visionConfigured: Boolean(process.env.VISION_BASE_URL && process.env.VISION_MODEL),
+    };
+  }
+
+  private authorized(request: IncomingMessage): boolean {
+    if (!this.token) return isLoopbackHost(this.host);
+    const header = request.headers.authorization || "";
+    return header.startsWith("Bearer ") && safeEqual(header.slice(7), this.token);
+  }
+
+  private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const method = request.method || "GET";
+    const pathname = new URL(request.url || "/", "http://127.0.0.1").pathname;
+
+    if (method === "GET" && pathname === "/health") {
+      writeJson(response, 200, { status: "ok", capabilities: this.status() });
+      return;
+    }
+
+    if (!this.authorized(request)) {
+      writeJson(response, 401, { error: "UNAUTHORIZED" });
+      return;
+    }
+
+    if (method !== "POST") {
+      writeJson(response, 405, { error: "METHOD_NOT_ALLOWED" });
+      return;
+    }
+
+    try {
+      if (pathname === "/v1/chat") {
+        await this.chat(request, response);
+      } else if (pathname === "/v1/transcribe") {
+        await this.transcribe(request, response);
+      } else if (pathname === "/v1/speech") {
+        await this.speech(request, response);
+      } else if (pathname === "/v1/vision") {
+        await this.vision(request, response);
+      } else {
+        writeJson(response, 404, { error: "NOT_FOUND" });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const status = message === "REQUEST_TOO_LARGE" ? 413
+        : message.startsWith("CAPABILITY_NOT_CONFIGURED") ? 503
+        : message.startsWith("INVALID_") ? 400
+        : 502;
+      writeJson(response, status, { error: message });
+    }
+  }
+
+  private async chat(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const body = await readJson(request);
+    if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > CHAT_MESSAGE_LIMIT) {
+      throw new Error("INVALID_MESSAGES");
+    }
+
+    const messages: ChatMessage[] = [{ role: "system", content: buildAssistantSystemPrompt() }];
+    for (const item of body.messages) {
+      if (!item || typeof item !== "object") throw new Error("INVALID_MESSAGE");
+      const message = item as Record<string, unknown>;
+      if (message.role !== "user" && message.role !== "assistant") throw new Error("INVALID_MESSAGE_ROLE");
+      if (typeof message.content !== "string" || !message.content.trim() || message.content.length > TEXT_LIMIT) {
+        throw new Error("INVALID_MESSAGE_CONTENT");
+      }
+      messages.push({ role: message.role, content: message.content });
+    }
+
+    const result = await this.inference.chat({
+      tier: "reasoning",
+      messages,
+      maxTokens: Math.min(Math.max(Number(body.maxTokens) || 1200, 1), 4096),
+      temperature: typeof body.temperature === "number"
+        ? Math.min(Math.max(body.temperature, 0), 1.2)
+        : 0.4,
+    });
+
+    writeJson(response, 200, {
+      text: result.content,
+      model: result.metadata.modelId,
+      provider: result.metadata.providerId,
+      usage: result.usage,
+      languageMode: "automatic",
+    });
+  }
+
+  private async transcribe(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const base = process.env.WHISPER_BASE_URL;
+    if (!base) throw new Error("CAPABILITY_NOT_CONFIGURED: set WHISPER_BASE_URL to a local Whisper-compatible server.");
+    const upstream = assertLoopbackUrl(base, "WHISPER_BASE_URL");
+    const body = await readJson(request);
+    if (typeof body.audioBase64 !== "string" || !body.audioBase64.trim()) throw new Error("INVALID_AUDIO");
+    const audio = Buffer.from(body.audioBase64, "base64");
+    if (audio.length === 0 || audio.length > AUDIO_BODY_LIMIT) throw new Error("REQUEST_TOO_LARGE");
+
+    const mimeType = typeof body.mimeType === "string" ? body.mimeType : "audio/wav";
+    const filename = typeof body.filename === "string" ? body.filename.slice(0, 120) : "recording.wav";
+    const form = new FormData();
+    form.append("file", new Blob([audio], { type: mimeType }), filename);
+    form.append("response_format", "json");
+    if (typeof body.language === "string" && /^[a-z]{2,3}$/i.test(body.language)) {
+      form.append("language", body.language);
+    }
+
+    const upstreamResponse = await this.fetcher(withPath(upstream, process.env.WHISPER_TRANSCRIBE_PATH || "/inference"), {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(60_000),
+    });
+    const raw = await upstreamResponse.text();
+    if (!upstreamResponse.ok) throw new Error(`WHISPER_HTTP_${upstreamResponse.status}: ${raw.slice(0, 500)}`);
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); } catch { parsed = { text: raw }; }
+    const text = parsed && typeof parsed === "object" && "text" in parsed
+      ? String((parsed as { text: unknown }).text)
+      : raw;
+    writeJson(response, 200, { text, language: body.language || "auto" });
+  }
+
+  private async speech(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const base = process.env.TTS_BASE_URL;
+    if (!base) throw new Error("CAPABILITY_NOT_CONFIGURED: set TTS_BASE_URL to a local OpenAI-compatible speech server.");
+    const upstream = assertLoopbackUrl(base, "TTS_BASE_URL");
+    const body = await readJson(request);
+    if (typeof body.text !== "string" || !body.text.trim() || body.text.length > TEXT_LIMIT) {
+      throw new Error("INVALID_SPEECH_TEXT");
+    }
+
+    const endpoint = withPath(upstream, upstream.pathname.replace(/\/$/, "").endsWith("/v1")
+      ? "audio/speech"
+      : "v1/audio/speech");
+    const upstreamResponse = await this.fetcher(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.TTS_MODEL || "local-tts",
+        input: body.text,
+        voice: typeof body.voice === "string" ? body.voice : (process.env.TTS_VOICE || "default"),
+        response_format: "wav",
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!upstreamResponse.ok) {
+      const detail = await upstreamResponse.text();
+      throw new Error(`TTS_HTTP_${upstreamResponse.status}: ${detail.slice(0, 500)}`);
+    }
+    const audio = Buffer.from(await upstreamResponse.arrayBuffer());
+    response.writeHead(200, {
+      "Content-Type": upstreamResponse.headers.get("content-type") || "audio/wav",
+      "Content-Length": audio.length,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    response.end(audio);
+  }
+
+  private async vision(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const base = process.env.VISION_BASE_URL;
+    const model = process.env.VISION_MODEL;
+    if (!base || !model) throw new Error("CAPABILITY_NOT_CONFIGURED: set VISION_BASE_URL and VISION_MODEL to a local vision model server.");
+    const upstream = assertLoopbackUrl(base, "VISION_BASE_URL");
+    const body = await readJson(request);
+    if (typeof body.imageBase64 !== "string" || !body.imageBase64.trim()) throw new Error("INVALID_IMAGE");
+    const mimeType = typeof body.mimeType === "string" ? body.mimeType : "image/jpeg";
+    if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) throw new Error("INVALID_IMAGE_MIME_TYPE");
+    if (body.imageBase64.length > 20 * 1024 * 1024) throw new Error("REQUEST_TOO_LARGE");
+    const prompt = typeof body.prompt === "string" && body.prompt.trim()
+      ? body.prompt.slice(0, TEXT_LIMIT)
+      : "Describe this image accurately. Distinguish visible facts from uncertainty.";
+
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (process.env.VISION_API_KEY) headers.Authorization = `Bearer ${process.env.VISION_API_KEY}`;
+    const upstreamResponse = await this.fetcher(withPath(upstream, upstream.pathname.replace(/\/$/, "").endsWith("/v1")
+      ? "chat/completions"
+      : "v1/chat/completions"), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        max_tokens: 1200,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "text", text: prompt },
+            { type: "image_url", image_url: { url: `data:${mimeType};base64,${body.imageBase64}` } },
+          ],
+        }],
+      }),
+      signal: AbortSignal.timeout(90_000),
+    });
+    const raw = await upstreamResponse.text();
+    if (!upstreamResponse.ok) throw new Error(`VISION_HTTP_${upstreamResponse.status}: ${raw.slice(0, 500)}`);
+    const parsed = JSON.parse(raw) as { choices?: Array<{ message?: { content?: string } }> };
+    const text = parsed.choices?.[0]?.message?.content;
+    if (!text) throw new Error("VISION_EMPTY_RESPONSE");
+    writeJson(response, 200, { text, model, provider: "local-vision" });
+  }
+}
