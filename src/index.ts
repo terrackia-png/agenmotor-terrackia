@@ -311,7 +311,7 @@ async function run(): Promise<void> {
   // disabled until local Whisper, TTS, or vision endpoints are configured.
   let assistantGateway: AssistantGateway | undefined;
   try {
-    assistantGateway = new AssistantGateway({ inference: unifiedInference });
+    assistantGateway = new AssistantGateway({ inference: unifiedInference, db });
     const assistantStatus = await assistantGateway.start();
     logger.info(
       `[${new Date().toISOString()}] Assistant API listening at http://${assistantStatus.host}:${assistantStatus.port}`,
