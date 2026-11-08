@@ -472,6 +472,13 @@ export class ProviderRegistry {
   }
 
   private assertEmergencyPolicy(): void {
+    // Local-only inference has no external compute spend and must remain
+    // available even when Conway credits are low or exhausted.
+    const enabledProviders = this.providers.filter((provider) => provider.enabled);
+    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local")) {
+      return;
+    }
+
     const rawCredits = process.env.AUTOMATON_CREDITS_BALANCE;
     if (!rawCredits) {
       return;
