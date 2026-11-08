@@ -152,32 +152,6 @@ async function showStatus(): Promise<void> {
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
 
-  // Local-only JARVIS gets a persistent random API secret on first startup.
-  // The secret stays on this machine and is never sent to Conway or committed.
-  if (localOnly && !process.env.JARVIS_SECURE_TOKEN) {
-    const secretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
-    fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: 0o700 });
-    let secureToken: string;
-    if (fs.existsSync(secretPath)) {
-      secureToken = fs.readFileSync(secretPath, "utf8").trim();
-      if (!/^[a-f0-9]{64}$/i.test(secureToken)) {
-        throw new Error("Invalid local JARVIS token file. Remove it and restart to regenerate.");
-      }
-    } else {
-      secureToken = randomBytes(32).toString("hex");
-      fs.writeFileSync(secretPath, secureToken + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
-    }
-    process.env.JARVIS_SECURE_TOKEN = secureToken;
-    logger.info(`JARVIS API token initialized locally at ${secretPath}; use its contents as the gateway Bearer token.`);
-  }
-
-  // A fresh local database needs an active goal before JARVIS can enqueue tasks.
-  if (localOnly && db.raw.prepare("SELECT id FROM goals WHERE status = 'active' LIMIT 1").get() === undefined) {
-    db.raw.prepare(
-      "INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, 'active', datetime('now'))",
-    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de JARVIS.");
-  }
-
   const state = db.getAgentState();
   const turnCount = db.getTurnCount();
   const tools = db.getInstalledTools();
@@ -250,6 +224,32 @@ async function run(): Promise<void> {
   // Initialize database
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
+
+  // Local-only JARVIS gets a persistent random API secret on first startup.
+  // The secret stays on this machine and is never sent to Conway or committed.
+  if (localOnly && !process.env.JARVIS_SECURE_TOKEN) {
+    const secretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
+    fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: 0o700 });
+    let secureToken: string;
+    if (fs.existsSync(secretPath)) {
+      secureToken = fs.readFileSync(secretPath, "utf8").trim();
+      if (!/^[a-f0-9]{64}$/i.test(secureToken)) {
+        throw new Error("Invalid local JARVIS token file. Remove it and restart to regenerate.");
+      }
+    } else {
+      secureToken = randomBytes(32).toString("hex");
+      fs.writeFileSync(secretPath, secureToken + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
+    }
+    process.env.JARVIS_SECURE_TOKEN = secureToken;
+    logger.info(`JARVIS API token initialized locally at ${secretPath}; use its contents as the gateway Bearer token.`);
+  }
+
+  // A fresh local database needs an active goal before JARVIS can enqueue tasks.
+  if (localOnly && db.raw.prepare("SELECT id FROM goals WHERE status = 'active' LIMIT 1").get() === undefined) {
+    db.raw.prepare(
+      "INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, 'active', datetime('now'))",
+    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de JARVIS.");
+  }
 
   // One Qwen-only inference client is shared by the main agent, orchestrator,
   // local workers, and the conversational assistant API.
