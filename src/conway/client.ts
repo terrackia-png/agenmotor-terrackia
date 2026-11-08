@@ -9,6 +9,7 @@
 import { execSync } from "child_process";
 import fs from "fs";
 import nodePath from "path";
+import os from "node:os";
 import type {
   ConwayClient,
   ExecResult,
@@ -113,7 +114,7 @@ export function createConwayClient(options: ConwayClientOptions): ConwayClient {
         timeout: timeout || 30_000,
         encoding: "utf-8",
         maxBuffer: 10 * 1024 * 1024,
-        cwd: process.env.HOME || "/root",
+        cwd: process.env.HOME || os.homedir(),
       });
       return { stdout: stdout || "", stderr: "", exitCode: 0 };
     } catch (err: any) {
