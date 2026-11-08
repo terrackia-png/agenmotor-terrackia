@@ -5,7 +5,6 @@
  * This is the automaton's consciousness. When this runs, it is alive.
  */
 
-import path from "node:path";
 import type {
   AutomatonIdentity,
   AutomatonConfig,
@@ -59,7 +58,6 @@ import { ContextManager, createTokenCounter } from "../memory/context-manager.js
 import { CompressionEngine } from "../memory/compression-engine.js";
 import { EventStream } from "../memory/event-stream.js";
 import { KnowledgeStore } from "../memory/knowledge-store.js";
-import { ProviderRegistry } from "../inference/provider-registry.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 
 const logger = createLogger("loop");
@@ -72,14 +70,13 @@ export interface AgentLoopOptions {
   config: AutomatonConfig;
   db: AutomatonDatabase;
   conway: ConwayClient;
-  inference: InferenceClient;
+  unifiedInference: UnifiedInferenceClient;
   social?: SocialClientInterface;
   skills?: Skill[];
   policyEngine?: PolicyEngine;
   spendTracker?: SpendTrackerInterface;
   onStateChange?: (state: AgentState) => void;
   onTurnComplete?: (turn: AgentTurn) => void;
-  ollamaBaseUrl?: string;
 }
 
 /**
@@ -89,23 +86,13 @@ export interface AgentLoopOptions {
 export async function runAgentLoop(
   options: AgentLoopOptions,
 ): Promise<void> {
-  const { identity, config, db, conway, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
+  const { identity, config, db, conway, unifiedInference, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
     options;
 
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
   const tools = [...builtinTools, ...installedTools];
-  // One inference engine for the main agent, orchestrator, and local workers.
-  // The default registry selects local Qwen via llama.cpp and has no paid
-  // provider fallback, keeping inference at zero external spend.
-  const providersPath = path.join(
-    process.env.HOME || process.cwd(),
-    ".automaton",
-    "inference-providers.json",
-  );
-  const providerRegistry = ProviderRegistry.fromConfig(providersPath);
-  providerRegistry.configureQwenLocalOnly();
-  const unifiedInference = new UnifiedInferenceClient(providerRegistry);
+  // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
   const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const qwenToolInference: InferenceClient = {
     chat: async (messages, options) => {
