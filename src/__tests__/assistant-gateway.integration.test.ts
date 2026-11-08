@@ -160,3 +160,72 @@ describe("AssistantGateway HTTP integration", () => {
     expect(visionFetch).toHaveBeenCalledOnce();
     expect(inferenceChat).not.toHaveBeenCalled();
   });
+
+  it("exposes task creation and status only behind the authenticated gateway and holds tasks for approval", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { MIGRATION_V9 } = await import("../state/schema.js");
+    const raw = new Database(":memory:");
+    raw.exec(MIGRATION_V9);
+    raw.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, ?, datetime('now'))")
+      .run("goal-http", "Goal", "Description", "active");
+    vi.stubEnv("JARVIS_SECURE_TOKEN", "jarvis-test-secret");
+    await gateway.stop();
+    gateway = new AssistantGateway({
+      inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
+      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      host: "127.0.0.1", port: 0, token,
+      jarvisBridge: new (await import("../orchestration/jarvis-bridge.js")).JarvisBridge({ db: raw }),
+    });
+    const status = await gateway.start();
+    baseUrl = `http://127.0.0.1:${status.port}`;
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+    const created = await fetch(`${baseUrl}/v1/tasks`, {
+      method: "POST", headers,
+      body: JSON.stringify({ goalId: "goal-http", title: "Preparar informe", agentRole: "analyst" }),
+    });
+    const task = await created.json() as { taskId: string; status: string; approvalToken: string };
+    expect(created.status).toBe(202);
+    expect(task.status).toBe("awaiting_approval");
+    expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("awaiting_approval");
+
+    const listed = await fetch(`${baseUrl}/v1/tasks`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(listed.status).toBe(200);
+    expect((await listed.json() as { tasks: unknown[] }).tasks).toHaveLength(1);
+
+    const approved = await fetch(`${baseUrl}/v1/tasks/${task.taskId}/approve`, {
+      method: "POST", headers, body: JSON.stringify({ approvalToken: task.approvalToken }),
+    });
+    expect(approved.status).toBe(200);
+    expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("pending");
+    raw.close();
+  });
+
+  it("allows a human to reject a task using its one-time approval token", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { MIGRATION_V9 } = await import("../state/schema.js");
+    const raw = new Database(":memory:");
+    raw.exec(MIGRATION_V9);
+    raw.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, ?, datetime('now'))")
+      .run("goal-reject", "Goal", "Description", "active");
+    vi.stubEnv("JARVIS_SECURE_TOKEN", "jarvis-test-secret");
+    await gateway.stop();
+    gateway = new AssistantGateway({
+      inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
+      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      host: "127.0.0.1", port: 0, token,
+      jarvisBridge: new (await import("../orchestration/jarvis-bridge.js")).JarvisBridge({ db: raw }),
+    });
+    const status = await gateway.start();
+    baseUrl = `http://127.0.0.1:${status.port}`;
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+    const created = await fetch(`${baseUrl}/v1/tasks`, {
+      method: "POST", headers, body: JSON.stringify({ goalId: "goal-reject", title: "No ejecutar" }),
+    });
+    const task = await created.json() as { taskId: string; approvalToken: string };
+    const rejected = await fetch(`${baseUrl}/v1/tasks/${task.taskId}/reject`, {
+      method: "POST", headers, body: JSON.stringify({ approvalToken: task.approvalToken }),
+    });
+    expect(rejected.status).toBe(200);
+    expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("cancelled");
+    raw.close();
+  });
