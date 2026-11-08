@@ -253,11 +253,7 @@ async function run(): Promise<void> {
 
   // One Qwen-only inference client is shared by the main agent, orchestrator,
   // local workers, and the conversational assistant API.
-  const providerConfigPath = path.join(
-    process.env.HOME || process.cwd(),
-    ".automaton",
-    "inference-providers.json",
-  );
+  const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
   const providerRegistry = ProviderRegistry.fromConfig(providerConfigPath);
   providerRegistry.configureQwenLocalOnly();
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
