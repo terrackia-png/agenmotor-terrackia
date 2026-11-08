@@ -46,9 +46,6 @@ import {
 } from "../state/database.js";
 import type { InboxMessageRow } from "../state/database.js";
 import { ulid } from "ulid";
-import { ModelRegistry } from "../inference/registry.js";
-import { InferenceBudgetTracker } from "../inference/budget.js";
-import { InferenceRouter } from "../inference/router.js";
 import { MemoryRetriever } from "../memory/retrieval.js";
 import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { DEFAULT_MEMORY_BUDGET } from "../types.js";
@@ -109,21 +106,16 @@ export async function runAgentLoop(
     social,
   };
 
-  // Initialize inference router (Phase 2.3)
-  const modelStrategyConfig: ModelStrategyConfig = {
-    ...DEFAULT_MODEL_STRATEGY_CONFIG,
-    ...(config.modelStrategy ?? {}),
-  };
-  const modelRegistry = new ModelRegistry(db.raw);
-  modelRegistry.initialize();
-
-  // Discover Ollama models if configured
-  if (ollamaBaseUrl) {
-    const { discoverOllamaModels } = await import("../ollama/discover.js");
-    await discoverOllamaModels(ollamaBaseUrl, db.raw);
-  }
-  const budgetTracker = new InferenceBudgetTracker(db.raw, modelStrategyConfig);
-  const inferenceRouter = new InferenceRouter(db.raw, modelRegistry, budgetTracker);
+  // One inference engine for the main agent, orchestrator, and local workers.
+  // The default registry selects local Qwen via llama.cpp and has no paid
+  // provider fallback, keeping inference at zero external spend.
+  const providersPath = path.join(
+    process.env.HOME || process.cwd(),
+    ".automaton",
+    "inference-providers.json",
+  );
+  const providerRegistry = ProviderRegistry.fromConfig(providersPath);
+  const unifiedInference = new UnifiedInferenceClient(providerRegistry);
 
   // Optional orchestration bootstrap (requires V9 goals/task tables)
   let planModeController: PlanModeController | undefined;
@@ -158,20 +150,7 @@ export async function runAgentLoop(
         process.env.OPENAI_BASE_URL = `${config.conwayApiUrl}/v1`;
       }
 
-      const providersPath = path.join(
-        process.env.HOME || process.cwd(),
-        ".automaton",
-        "inference-providers.json",
-      );
-      const registry = ProviderRegistry.fromConfig(providersPath);
-
-      // If OPENAI_BASE_URL was set (Conway fallback), update the default
-      // provider's baseUrl so the OpenAI client points to Conway Compute.
-      if (process.env.OPENAI_BASE_URL) {
-        registry.overrideBaseUrl("openai", process.env.OPENAI_BASE_URL);
-      }
-
-      const unifiedInference = new UnifiedInferenceClient(registry);
+      // unifiedInference is initialized once above and shared by all agent roles.
       const agentTracker = new SimpleAgentTracker(db);
       const funding = new SimpleFundingProtocol(conway, identity, db);
       const messaging = new ColonyMessaging(
@@ -570,17 +549,28 @@ export async function runAgentLoop(
       log(config, `[THINK] Routing inference (tier: ${survivalTier}, model: ${inference.getDefaultModel()})...`);
 
       const inferenceTools = toolsToInferenceFormat(tools);
-      const routerResult = await inferenceRouter.route(
-        {
-          messages: messages,
-          taskType: "agent_turn",
-          tier: survivalTier,
-          sessionId: db.getKV("session_id") || "default",
-          turnId: ulid(),
-          tools: inferenceTools,
-        },
-        (msgs, opts) => inference.chat(msgs, { ...opts, tools: inferenceTools }),
-      );
+      const qwenTier = survivalTier === "high" || survivalTier === "normal"
+        ? "reasoning"
+        : survivalTier === "low_compute"
+          ? "fast"
+          : "cheap";
+      const qwenResponse = await unifiedInference.chat({
+        tier: qwenTier,
+        messages,
+        tools: inferenceTools,
+        maxTokens: config.maxTokensPerTurn,
+      });
+      const routerResult = {
+        content: qwenResponse.content,
+        model: qwenResponse.metadata.modelId,
+        provider: qwenResponse.metadata.providerId,
+        inputTokens: qwenResponse.usage.inputTokens,
+        outputTokens: qwenResponse.usage.outputTokens,
+        costCents: 0,
+        latencyMs: qwenResponse.metadata.latencyMs,
+        toolCalls: qwenResponse.toolCalls,
+        finishReason: "stop",
+      };
 
       // Build a compatible response for the rest of the loop
       const response = {
