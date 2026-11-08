@@ -1,6 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import type { ChatMessage } from "../types.js";
+import type { AgentTurn, AutomatonDatabase, ChatMessage } from "../types.js";
+import { DEFAULT_MEMORY_BUDGET } from "../types.js";
+import { MemoryRetriever } from "../memory/retrieval.js";
+import { MemoryIngestionPipeline } from "../memory/ingestion.js";
+import { formatMemoryBlock } from "../agent/context.js";
+import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
@@ -10,6 +15,7 @@ const TEXT_LIMIT = 12_000;
 
 export interface AssistantGatewayOptions {
   inference: UnifiedInferenceClient;
+  db: AutomatonDatabase;
   host?: string;
   port?: number;
   token?: string;
@@ -101,6 +107,7 @@ function withPath(base: URL, path: string): URL {
 
 export class AssistantGateway {
   private readonly inference: UnifiedInferenceClient;
+  private readonly db: AutomatonDatabase;
   private readonly host: string;
   private readonly port: number;
   private readonly token?: string;
@@ -109,6 +116,7 @@ export class AssistantGateway {
 
   constructor(options: AssistantGatewayOptions) {
     this.inference = options.inference;
+    this.db = options.db;
     this.host = options.host || process.env.ASSISTANT_API_HOST || "127.0.0.1";
     this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
     this.token = options.token ?? process.env.ASSISTANT_API_TOKEN;
@@ -215,6 +223,7 @@ export class AssistantGateway {
     }
 
     const messages: ChatMessage[] = [{ role: "system", content: buildAssistantSystemPrompt() }];
+    let latestUserMessage = "";
     for (const item of body.messages) {
       if (!item || typeof item !== "object") throw new Error("INVALID_MESSAGE");
       const message = item as Record<string, unknown>;
@@ -223,6 +232,22 @@ export class AssistantGateway {
         throw new Error("INVALID_MESSAGE_CONTENT");
       }
       messages.push({ role: message.role, content: message.content });
+      if (message.role === "user") latestUserMessage = message.content;
+    }
+
+    const sessionId = typeof body.sessionId === "string" && /^[a-zA-Z0-9._:-]{1,128}$/.test(body.sessionId)
+      ? body.sessionId
+      : "assistant-default";
+
+    // Reuse Agenmotor's persistent memory pipeline for each assistant session.
+    try {
+      const memories = new MemoryRetriever(this.db.raw, DEFAULT_MEMORY_BUDGET)
+        .retrieve(sessionId, latestUserMessage);
+      if (memories.totalTokens > 0) {
+        messages.splice(1, 0, { role: "system", content: formatMemoryBlock(memories) });
+      }
+    } catch {
+      // A memory lookup failure must not make conversational assistance unavailable.
     }
 
     const result = await this.inference.chat({
@@ -234,11 +259,35 @@ export class AssistantGateway {
         : 0.4,
     });
 
+    const turn: AgentTurn = {
+      id: ulid(),
+      timestamp: new Date().toISOString(),
+      state: this.db.getAgentState(),
+      input: latestUserMessage,
+      inputSource: "creator",
+      thinking: result.content || "",
+      toolCalls: [],
+      tokenUsage: {
+        promptTokens: result.usage.inputTokens,
+        completionTokens: result.usage.outputTokens,
+        totalTokens: result.usage.totalTokens,
+      },
+      costCents: 0,
+    };
+
+    try {
+      this.db.insertTurn(turn);
+      new MemoryIngestionPipeline(this.db.raw).ingest(sessionId, turn, turn.toolCalls);
+    } catch {
+      // Persistence is best-effort; do not lose a valid answer because memory failed.
+    }
+
     writeJson(response, 200, {
       text: result.content,
       model: result.metadata.modelId,
       provider: result.metadata.providerId,
       usage: result.usage,
+      sessionId,
       languageMode: "automatic",
     });
   }
