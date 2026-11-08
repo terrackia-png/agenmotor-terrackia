@@ -46,6 +46,10 @@ export async function initStateRepo(
   const gitignore = `# Sensitive files - never commit
 wallet.json
 config.json
+inference-providers.json
+jarvis-secure-token
+.env
+.env.*
 state.db
 state.db-wal
 state.db-shm
