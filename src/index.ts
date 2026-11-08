@@ -165,7 +165,7 @@ async function showStatus(): Promise<void> {
       }
     } else {
       secureToken = randomBytes(32).toString("hex");
-      fs.writeFileSync(secretPath, secureToken + "\\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
+      fs.writeFileSync(secretPath, secureToken + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
     }
     process.env.JARVIS_SECURE_TOKEN = secureToken;
     logger.info(`JARVIS API token initialized locally at ${secretPath}; use its contents as the gateway Bearer token.`);
