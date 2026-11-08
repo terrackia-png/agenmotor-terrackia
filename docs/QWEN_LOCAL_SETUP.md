@@ -36,6 +36,8 @@ For manual startup, use `corepack pnpm run build` and then `node .\dist\index.js
 - Use `--run-local` to opt into local-only mode. Plain `--run` retains the existing standard startup behavior.
 
 - Cloud inference providers are disabled in the default provider registry.
+- All three inference tiers route only to the local llama.cpp provider; no cloud fallback is configured.
+- Conway registration, remote heartbeat, and remote-sandbox state versioning are skipped in local-only mode.
 - Local workers run in-process and use the same Qwen inference client.
 - Automatic remote sandbox spawning and automatic credit top-ups are disabled in this integration.
 - Automatic agent funding and credit recall are blocked.
