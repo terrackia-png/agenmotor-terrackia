@@ -216,7 +216,6 @@ export async function runAgentLoop(
           ...config,
           // Always spawn an in-process worker. No Conway sandbox creation,
           // top-ups, or paid external execution is permitted by Zero-Spend.
-          disableSpawn: false,
           spawnAgent: async (task: any) => {
             try {
               return workerPool.spawn(task);
@@ -458,9 +457,9 @@ export async function runAgentLoop(
       // Clear pending input after use
       pendingInput = undefined;
 
-      // ── Inference Call (via router when available) ──
+      // ── Inference Call (local Qwen via shared provider) ──
       const survivalTier = getSurvivalTier(financial.creditsCents);
-      log(config, `[THINK] Routing inference (tier: ${survivalTier}, model: ${inference.getDefaultModel()})...`);
+      log(config, `[THINK] Routing inference to local Qwen (tier: ${survivalTier})...`);
 
       const inferenceTools = toolsToInferenceFormat(tools);
       const qwenTier = survivalTier === "high" || survivalTier === "normal"
@@ -472,7 +471,7 @@ export async function runAgentLoop(
         tier: qwenTier,
         messages,
         tools: inferenceTools,
-        maxTokens: config.maxTokensPerTurn,
+        maxTokens: Math.min(config.maxTokensPerTurn, 4096),
       });
       const routerResult = {
         content: qwenResponse.content,
