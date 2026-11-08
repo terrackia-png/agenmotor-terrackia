@@ -73,3 +73,27 @@ When `ASSISTANT_API_TOKEN` is set, send `Authorization: Bearer <token>` on POST 
 ## Current scope
 
 The gateway supplies the backend contract and local adapters. A microphone/speaker UI, a selected licensed voice, and local Whisper/TTS/Vision model installation remain separate integration/deployment steps. The API reports these optional services as unconfigured until their local endpoints are provided.
+
+
+## JARVIS task and approval API
+
+Task endpoints are available only when the runtime wires a `JarvisBridge` and
+`JARVIS_SECURE_TOKEN` is configured. Requests must also pass the gateway bearer
+authentication. If `ASSISTANT_API_TOKEN` is not set, the gateway uses
+`JARVIS_SECURE_TOKEN` as its bearer token.
+
+- `GET /v1/tasks` — list the latest 100 tasks and their states.
+- `GET /v1/tasks/:taskId` — read one task.
+- `POST /v1/tasks` — create a task. JSON: `{ "goalId": "...", "title": "...", "agentRole": "..." }`.
+  The response is `202` with status `awaiting_approval` and a one-time
+  `approvalToken`. Keep that token private; it is returned only once.
+- `POST /v1/tasks/:taskId/approve` — JSON: `{ "approvalToken": "..." }`.
+  A valid, unexpired token is consumed once and changes the task to `pending`,
+  making it eligible for the orchestrator.
+- `POST /v1/tasks/:taskId/reject` — consumes the same one-time token and changes
+  the task to `cancelled`. Rejected tasks are not eligible for execution.
+
+All task routes require the gateway bearer token. Task creation never executes a
+worker. Only a separate human approval moves a task from `awaiting_approval` to
+`pending`. The local runtime still requires the local Windows end-to-end check
+before worker execution is considered verified.
