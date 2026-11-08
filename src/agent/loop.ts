@@ -48,7 +48,7 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { DEFAULT_MEMORY_BUDGET } from "../types.js";
 import { formatMemoryBlock } from "./context.js";
 import { createLogger } from "../observability/logger.js";
-import { isLocalOnlyMode } from "../runtime/local-mode.js";
+import { isLocalOnlyMode, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
@@ -407,7 +407,7 @@ export async function runAgentLoop(
         messages.splice(1, 0, { role: "system", content: memoryBlock });
       }
 
-      if (orchestrator) {
+      if (orchestrator && isWorkerExecutionEnabled()) {
         const orchestratorTick = await orchestrator.tick();
         db.setKV("orchestrator.last_tick", JSON.stringify(orchestratorTick));
         if (
@@ -420,6 +420,15 @@ export async function runAgentLoop(
             `[ORCHESTRATOR] phase=${orchestratorTick.phase} assigned=${orchestratorTick.tasksAssigned} completed=${orchestratorTick.tasksCompleted} failed=${orchestratorTick.tasksFailed}`,
           );
         }
+      } else if (orchestrator) {
+        // Approved tasks remain pending until Phase 2 is explicitly enabled.
+        db.setKV("orchestrator.last_tick", JSON.stringify({
+          phase: "workers_disabled",
+          tasksAssigned: 0,
+          tasksCompleted: 0,
+          tasksFailed: 0,
+          workersEnabled: false,
+        }));
       }
 
       if (planModeController) {
