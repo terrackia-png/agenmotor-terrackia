@@ -82,6 +82,7 @@ Task endpoints are available only when the runtime wires a `JarvisBridge` and
 authentication. If `ASSISTANT_API_TOKEN` is not set, the gateway uses
 `JARVIS_SECURE_TOKEN` as its bearer token.
 
+- `GET /v1/goals` — list up to 100 active goals (including the local default goal on a fresh local profile).
 - `GET /v1/tasks` — list the latest 100 tasks and their states.
 - `GET /v1/tasks/:taskId` — read one task.
 - `POST /v1/tasks` — create a task. JSON: `{ "goalId": "...", "title": "...", "agentRole": "..." }`.
@@ -97,3 +98,13 @@ All task routes require the gateway bearer token. Task creation never executes a
 worker. Only a separate human approval moves a task from `awaiting_approval` to
 `pending`. The local runtime still requires the local Windows end-to-end check
 before worker execution is considered verified.
+
+
+## First-run local JARVIS setup
+
+In `--run-local` mode, the runtime creates an active default goal
+(`goal_local_default`) when the database has no active goals. It also creates
+a random 256-bit JARVIS API token on first startup and stores it in
+`~/.automaton/jarvis-secure-token`. The token is reused on later starts and is
+not logged or sent to a remote service. Use the file contents as the gateway
+Bearer token. An explicitly supplied `JARVIS_SECURE_TOKEN` takes precedence.
