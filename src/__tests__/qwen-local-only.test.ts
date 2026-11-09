@@ -62,3 +62,23 @@ describe("Qwen local-only provider configuration", () => {
       .toEqual(["local"]);
   });
 });
+
+  it.each([
+    "https://api.attacker.example/v1",
+    "http://192.168.1.25:8080/v1",
+    "ftp://127.0.0.1:8080/v1",
+    "http://localhost.attacker.example/v1",
+    "http://user:pass@127.0.0.1:8080/v1",
+    "http://127.0.0.1:8080/custom",
+  ])("rejects a non-loopback or unsafe Qwen endpoint: %s", (baseUrl) => {
+    vi.stubEnv("QWEN_BASE_URL", baseUrl);
+    const registry = new ProviderRegistry([]);
+    expect(() => registry.configureQwenLocalOnly()).toThrow(/QWEN_BASE_URL must/);
+  });
+
+  it("accepts IPv6 loopback for the local Qwen server", () => {
+    vi.stubEnv("QWEN_BASE_URL", "http://[::1]:8080/v1");
+    const registry = new ProviderRegistry([]);
+    registry.configureQwenLocalOnly();
+    expect(registry.getProviders()[0]?.baseUrl).toBe("http://[::1]:8080/v1");
+  });
