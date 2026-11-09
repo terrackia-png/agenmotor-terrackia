@@ -68,7 +68,7 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
     "local-worker.ts", "gateway.ts", "types.ts", "package.json", "pnpm-lock.yaml",
     "index.ts", "loop.ts", "task-graph.ts", "jarvis-bridge.ts", "database.ts",
   ]);
-  if (segments.some((part) => protectedNames.has(part))
+  if (segments.some((part) => protectedNames.has(part) || part === ".env" || part.startsWith(".env."))
     || segments.some((part) => [".git", ".automaton", ".github", ".ssh", ".gnupg", "secrets", "credentials", "policy-rules", "policy-engine", "injection-defense", "self-mod"].includes(part))) {
     throw new Error("Blocked: protected workspace path");
   }
