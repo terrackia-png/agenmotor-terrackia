@@ -56,7 +56,7 @@ function Get-TerryScreenshot {
  $bounds=[Windows.Forms.SystemInformation]::VirtualScreen
  $scale=[Math]::Min(1.0,1280.0/[Math]::Max($bounds.Width,$bounds.Height))
  $width=[Math]::Max(1,[int]($bounds.Width*$scale)); $height=[Math]::Max(1,[int]($bounds.Height*$scale))
- $bitmap=New-Object Drawing.Bitmap($width,$height)
+ $bitmap=New-Object Drawing.Bitmap($bounds.Width,$bounds.Height)
  $graphics=[Drawing.Graphics]::FromImage($bitmap)
  $stream=New-Object IO.MemoryStream
  try {

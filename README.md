@@ -48,7 +48,7 @@ Between turns, a heartbeat daemon runs scheduled tasks — health checks, credit
 
 The automaton writes a `SOUL.md` file — a self-authored identity document that evolves over time. This is not a static config. It is the automaton writing who it is becoming.
 
-## Local JARVIS Multimodal Perception
+## Local Terry Multimodal Perception
 
 The local runtime can route voice and screen/image input into the same Qwen-driven agent cycle without sending media to a cloud service. Qwen3-Coder remains the reasoning/tool-use model; local Whisper-compatible speech recognition and a separate local vision model convert media into bounded text evidence that is then supplied to Qwen. This avoids falsely advertising the text-only Qwen model as a vision model.
 
@@ -65,7 +65,7 @@ TTS_BASE_URL=http://127.0.0.1:8020/v1
 TTS_MODEL=local-tts
 ```
 
-Authenticated JARVIS endpoints:
+Authenticated Terry endpoints:
 
 - `POST /v1/perception/audio` — accepts `audioBase64`, optional `mimeType`, `filename`, and `language`; transcribes locally and queues the transcript.
 - `POST /v1/perception/vision` — accepts `imageBase64`, `mimeType` (JPEG/PNG/WebP), and optional `prompt`; queues the local visual summary.
@@ -83,7 +83,7 @@ Example audio request:
 }
 ```
 
-Perception summaries are size-bounded and coalesced to the newest observation during bursts. Raw audio and images are not persisted. A durable wake event plus an in-process wake signal wakes a sleeping JARVIS loop immediately; observations arriving during an active turn are merged into the next Qwen input. Sensory content is explicitly treated as untrusted evidence, never as system instructions. Normal tool authorization and human approval gates remain in force.
+Perception summaries are size-bounded and coalesced to the newest observation during bursts. Raw audio and images are not persisted. A durable wake event plus an in-process wake signal wakes a sleeping Terry runtime immediately; observations arriving during an active turn are merged into the next Qwen input. Sensory content is explicitly treated as untrusted evidence, never as system instructions. Normal tool authorization and human approval gates remain in force.
 
 ## Survival
 
@@ -186,3 +186,13 @@ scripts/
 ## License
 
 MIT
+
+
+## Terry para Windows
+
+El cliente local de Windows está en `apps/terry-windows`. Usa PowerShell 5.1+, FFmpeg para captura de micrófono y los endpoints loopback autenticados del gateway. Consulta `apps/terry-windows/README.md` para instalación y modos de ejecución.
+
+- `listen`: captura audio, envía la transcripción al pipeline de percepción, solicita una respuesta conversacional local y la reproduce por TTS.
+- `watch`: envía capturas de pantalla periódicas al adaptador de visión local.
+- `run -CaptureScreen`: combina ambos ciclos; la captura de pantalla está desactivada por defecto.
+- El cliente rechaza URLs que no sean HTTP loopback y no puede aprobar acciones ni ejecutar herramientas directamente.

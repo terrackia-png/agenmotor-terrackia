@@ -108,3 +108,12 @@ a random 256-bit JARVIS API token on first startup and stores it in
 `~/.automaton/jarvis-secure-token`. The token is reused on later starts and is
 not logged or sent to a remote service. Use the file contents as the gateway
 Bearer token. An explicitly supplied `JARVIS_SECURE_TOKEN` takes precedence.
+
+
+## Cliente local Terry para Windows
+
+El cliente de consola PowerShell se encuentra en `apps/terry-windows/terry.ps1`. Solo se conecta a HTTP loopback en 127.0.0.1, localhost o ::1. Lee el token desde TERRY_SECURE_TOKEN, ASSISTANT_API_TOKEN o el archivo local de Terry; existe lectura de compatibilidad temporal para el archivo/token anterior. La captura de micrófono usa FFmpeg (DirectShow), la pantalla usa Windows Forms/System.Drawing y la reproducción usa el WAV devuelto por /v1/speech.
+
+La transcripción de audio se envía a /v1/perception/audio, que encola la observación para el ciclo del agente. Después, el cliente usa /v1/chat para generar una respuesta conversacional y /v1/speech para reproducirla; /v1/chat no ejecuta herramientas ni concede aprobaciones. Las capturas visuales se envían a /v1/perception/screenshot. El usuario inicia y detiene explícitamente el cliente; no se instala como servicio ni se inicia automáticamente con Windows.
+
+La captura visual es opt-in. Las imágenes se reducen a un máximo de 1280 px, se codifican como JPEG y se envían al servicio de visión local. El cliente no archiva los archivos de audio o imagen y elimina los temporales tras cada operación. La instalación/configuración de Whisper, visión y TTS sigue siendo responsabilidad del despliegue local.
