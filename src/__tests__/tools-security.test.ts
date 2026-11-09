@@ -445,22 +445,22 @@ describe("delete_sandbox self-preservation", () => {
     db.close();
   });
 
-  it("reports sandbox deletion is disabled for own sandbox", async () => {
+  it("requires explicit approval before the disabled sandbox deletion tool can be invoked", async () => {
     const deleteTool = tools.find((t) => t.name === "delete_sandbox")!;
     const result = await deleteTool.execute(
       { sandbox_id: ctx.identity.sandboxId },
       ctx,
     );
-    expect(result).toContain("disabled");
+    expect(result).toContain("APPROVAL_REQUIRED");
   });
 
-  it("reports sandbox deletion is disabled for other sandboxes", async () => {
+  it("requires explicit approval before sandbox deletion of any target", async () => {
     const deleteTool = tools.find((t) => t.name === "delete_sandbox")!;
     const result = await deleteTool.execute(
       { sandbox_id: "different-sandbox-id" },
       ctx,
     );
-    expect(result).toContain("disabled");
+    expect(result).toContain("APPROVAL_REQUIRED");
   });
 });
 
