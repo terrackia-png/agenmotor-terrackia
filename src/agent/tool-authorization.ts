@@ -95,9 +95,14 @@ export function ensureToolApprovalSchema(db: Database.Database): void {
 function safeApprovalArgs(args: Record<string, unknown>): Record<string, unknown> {
   const safe: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args)) {
-    safe[key] = /token|password|secret|private.?key|credential/i.test(key)
-      ? "[REDACTED]"
-      : typeof value === "string" ? value.slice(0, 4000) : value;
+    if (/token|password|secret|private.?key|credential/i.test(key)) {
+      safe[key] = "[REDACTED]";
+    } else if (typeof value === "string") {
+      safe[key] = value.slice(0, 4000)
+        .replace(/((?:api[_-]?key|token|password|secret)\\s*[=:]\\s*)[^\\s;&]+/gi, "$1[REDACTED]");
+    } else {
+      safe[key] = value;
+    }
   }
   return safe;
 }
@@ -128,11 +133,17 @@ export function requestToolApproval(
     id: randomUUID(), toolName, taskId: taskId ?? null, actor, argsHash,
     args: safeArgs, status: "pending", createdAt: now, expiresAt: now + APPROVAL_TTL_MS,
   };
-  db.prepare(`
-    INSERT INTO tool_action_approvals
-      (id, tool_name, task_id, actor, args_hash, args_json, status, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-  `).run(record.id, toolName, taskId ?? null, actor, argsHash, JSON.stringify(safeArgs), now, record.expiresAt);
+  const createRequest = db.transaction(() => {
+    db.prepare(`
+      INSERT INTO tool_action_approvals
+        (id, tool_name, task_id, actor, args_hash, args_json, status, created_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+    `).run(record.id, toolName, taskId ?? null, actor, argsHash, JSON.stringify(safeArgs), now, record.expiresAt);
+    if (taskId) {
+      db.prepare("UPDATE task_graph SET status = 'awaiting_approval' WHERE id = ? AND status IN ('pending','assigned','running')").run(taskId);
+    }
+  });
+  createRequest();
   return record;
 }
 
