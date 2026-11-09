@@ -19,9 +19,9 @@ export function resolveAssistantApiHost(env: NodeJS.ProcessEnv = process.env): s
 }
 
 /**
- * Worker/orchestrator execution is deliberately held during local-only Phase 1.
- * Phase 2 requires an explicit opt-in after JARVIS task approval is verified.
- * The standard runtime keeps its existing behavior.
+ * Local workers may run in local-only mode now that every worker tool is
+ * routed through the central authorization ledger. Shell execution requires
+ * a one-use human approval; workspace file writes remain path-confined.
  */
 export function isWorkerExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   // Workers remain disabled in local-only mode until authorization and sandboxing exist.
