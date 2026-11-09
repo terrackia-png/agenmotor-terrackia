@@ -569,7 +569,7 @@ function getStatusCode(error: unknown): number | undefined {
   }
 
   if (typeof candidate.message === "string") {
-    const match = candidate.message.match(/\b(429|500|503)\b/);
+    const match = candidate.message.match(/\b(408|429|500|502|503|504)\b/);
     if (match) {
       return Number(match[1]);
     }
