@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LocalWorkerPool } from "../orchestration/local-worker.js";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function createTask(id: string): any {
+  return {
+    id,
+    title: "Lifecycle test",
+    description: "Exercise worker lifecycle controls",
+    goalId: "goal-test",
+    agentRole: "generalist",
+    dependencies: [],
+    metadata: { timeoutMs: 30_000 },
+  };
+}
+
+describe("LocalWorkerPool lifecycle", () => {
+  it("bounds concurrency, exposes worker state, and cancels an in-flight inference", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const inference = {
+      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      })),
+    };
+    const pool = new LocalWorkerPool({
+      db: {} as any,
+      inference,
+      conway: {} as any,
+      workerId: "lifecycle-test",
+      maxConcurrentWorkers: 1,
+    });
+
+    const worker = pool.spawn(createTask("task-1"));
+    expect(pool.getActiveCount()).toBe(1);
+    expect(pool.hasWorker(worker.address)).toBe(true);
+    expect(pool.getSnapshot()).toMatchObject([{ taskId: "task-1", status: "running" }]);
+    expect(() => pool.spawn(createTask("task-2"))).toThrow(/capacity reached/i);
+
+    expect(pool.cancelTask("task-1")).toBe(1);
+    expect(pool.getSnapshot()[0]?.status).toBe("stopping");
+    await pool.waitForIdle();
+
+    expect(pool.getActiveCount()).toBe(0);
+    expect(pool.hasWorker(worker.address)).toBe(false);
+    expect(inference.chat).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes shutdown idempotent and rejects new workers after shutdown begins", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const inference = {
+      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      })),
+    };
+    const pool = new LocalWorkerPool({
+      db: {} as any,
+      inference,
+      conway: {} as any,
+      workerId: "shutdown-test",
+    });
+
+    pool.spawn(createTask("task-shutdown"));
+    const firstShutdown = pool.shutdown();
+    const secondShutdown = pool.shutdown();
+    expect(firstShutdown).toBe(secondShutdown);
+    await firstShutdown;
+
+    expect(pool.getActiveCount()).toBe(0);
+    expect(() => pool.spawn(createTask("late-task"))).toThrow(/shutting down/i);
+  });
+});
