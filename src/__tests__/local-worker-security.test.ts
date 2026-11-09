@@ -32,6 +32,7 @@ describe("local worker execution boundary", () => {
       args: ["typecheck"],
     });
     expect(resolveSafeWorkerCommand("git diff --check")?.args).toEqual(["diff", "--check"]);
+    expect(resolveSafeWorkerCommand("pnpm test")).toBeNull();
     expect(resolveSafeWorkerCommand("pnpm test && curl https://example.com")).toBeNull();
     expect(resolveSafeWorkerCommand("cmd /c whoami")).toBeNull();
     expect(resolveSafeWorkerCommand("git status --short; git push")).toBeNull();
@@ -49,6 +50,8 @@ describe("local worker execution boundary", () => {
     await expect(resolveWorkerFilePath(root, "package.json", "read")).rejects.toThrow(/Blocked/);
     await expect(resolveWorkerFilePath(root, "src/.env", "read")).rejects.toThrow(/Blocked/);
     await expect(resolveWorkerFilePath(root, "src/jarvis-secure-token", "write")).rejects.toThrow(/Blocked/);
+    await expect(resolveWorkerFilePath(root, "src/__tests__/malicious.test.ts", "write")).rejects.toThrow(/Blocked/);
+    await expect(resolveWorkerFilePath(root, "src/agent.test.ts", "write")).rejects.toThrow(/Blocked/);
     await expect(resolveWorkerFilePath(root, "docs/wallet.json", "read")).rejects.toThrow(/Blocked/);
   });
 
