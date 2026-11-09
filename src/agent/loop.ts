@@ -49,6 +49,7 @@ import { DEFAULT_MEMORY_BUDGET } from "../types.js";
 import { formatMemoryBlock } from "./context.js";
 import { createLogger } from "../observability/logger.js";
 import { isLocalOnlyMode, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
+import { LOCAL_MODE_TOOL_ALLOWLIST, requiresHumanApproval } from "./tool-authorization.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
@@ -95,11 +96,14 @@ export async function runAgentLoop(
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
   const allTools = [...builtinTools, ...installedTools];
-  // Local-only phase is inference-only: no builtin or installed tools are exposed.
-  // Categories are metadata and cannot safely enforce a remote-action boundary.
-  // Tool execution remains disabled until every tool has a local implementation
-  // and central authorization/approval enforcement has been verified.
-  const tools = localOnly ? [] : allTools;
+  // Local-only mode exposes only locally safe tools plus operations that are
+  // explicitly routed through the one-use human approval ledger.
+  const tools = localOnly
+    ? allTools.filter((tool) =>
+        LOCAL_MODE_TOOL_ALLOWLIST.has(tool.name)
+        || requiresHumanApproval(tool.name)
+        || tool.riskLevel === "dangerous")
+    : allTools;
   // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
   const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const qwenToolInference: InferenceClient = {
