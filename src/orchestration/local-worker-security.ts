@@ -22,7 +22,7 @@ const SAFE_COMMANDS: Record<string, SafeWorkerCommand> = {
 
 const ACCESSIBLE_ROOTS = new Set(["src", "docs", "scripts"]);
 const WRITABLE_ROOTS = new Set(["src", "docs"]);
-const PROTECTED_WRITE_SEGMENTS = new Set(["identity", "conway", "heartbeat", "social", "policy-rules", "runtime", "state"]);
+const PROTECTED_WRITE_SEGMENTS = new Set(["identity", "conway", "heartbeat", "social", "policy-rules", "runtime", "state", "agent", "orchestration", "assistant", "inference", "observability", "tools", "auth", "security"]);
 const PROTECTED_WRITE_FILES = new Set(["index.ts", "types.ts", "config.ts", "tools.ts", "loop.ts", "policy-engine.ts", "injection-defense.ts", "spend-tracker.ts", "gateway.ts", "jarvis-bridge.ts", "local-mode.ts", "local-worker.ts", "local-worker-security.ts", "orchestrator.ts", "task-graph.ts", "simple-tracker.ts", "database.ts", "schema.ts", "provider-registry.ts", "inference-client.ts"]);
 const BLOCKED_SEGMENTS = new Set([".git", ".automaton", "node_modules", ".ssh", ".gnupg", "__tests__", "test", "tests"]);
 
