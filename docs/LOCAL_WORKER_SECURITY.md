@@ -5,7 +5,7 @@ Local-only mode enables the in-process worker pool by default. This is not an un
 ## Task authorization
 
 1. JARVIS-created external task requests enter `awaiting_approval`.
-2. The one-use, expiring approval token must be validated before JARVIS moves that task to `pending`.
+2. The one-use, expiring approval token must be validated before JARVIS moves that task to `pending`; approval also inserts a durable wake event so a sleeping local runtime resumes promptly.
 3. The orchestrator assigns a pending task by persisting `status='assigned'` and `assigned_to='local://<worker-id>'`.
 4. The worker starts on the next event-loop turn and atomically claims only that exact persisted assignment, changing it to `running`.
 5. A missing, pending, or differently assigned row is refused before inference or tool execution.
