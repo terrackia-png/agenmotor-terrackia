@@ -624,3 +624,37 @@ describe("package install inline validation", () => {
     expect(conway.execCalls.length).toBe(1);
   });
 });
+
+
+describe("central local-only tool execution gate", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("blocks direct executeTool calls even when a tool is supplied and env overrides are set", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "1");
+    vi.stubEnv("AGENMOTOR_TOOLS_ENABLED", "1");
+    vi.stubEnv("AGENMOTOR_TOOL_EXECUTION_ENABLED", "true");
+
+    const db = createTestDb();
+    const conway = new MockConwayClient();
+    const ctx: ToolContext = {
+      identity: createTestIdentity(),
+      config: createTestConfig(),
+      db,
+      conway,
+      inference: new MockInferenceClient(),
+    };
+    const execTool = createBuiltinTools("test-sandbox-id").find((tool) => tool.name === "exec")!;
+    const execute = vi.spyOn(execTool, "execute");
+
+    try {
+      const result = await executeTool("exec", { command: "echo should-not-run" }, [execTool], ctx);
+      expect(result.error).toMatch(/disabled in local-only mode/i);
+      expect(execute).not.toHaveBeenCalled();
+      expect(conway.execCalls).toHaveLength(0);
+    } finally {
+      db.close();
+    }
+  });
+});
