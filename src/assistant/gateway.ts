@@ -267,7 +267,7 @@ export class AssistantGateway {
         await this.speech(request, response);
       } else if (pathname === "/v1/vision") {
         await this.vision(request, response);
-      } else if (pathname === "/v1/perception/vision") {
+      } else if (pathname === "/v1/perception/vision" || pathname === "/v1/perception/screenshot") {
         await this.vision(request, response, true);
       } else if (pathname === "/v1/research") {
         await this.research(request, response);
