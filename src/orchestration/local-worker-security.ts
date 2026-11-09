@@ -32,7 +32,7 @@ function isInside(root: string, candidate: string): boolean {
 function isSensitivePath(relativePath: string): boolean {
   const segments = relativePath.split(/[\\/]+/).filter(Boolean);
   if (segments.some((segment) => BLOCKED_SEGMENTS.has(segment.toLowerCase()))) return true;
-  if (segments.some((segment) => /\\.(?:test|spec)\\.[^.]+$/i.test(segment))) return true;
+  if (segments.some((segment) => /\.(?:test|spec)\.[^.]+$/i.test(segment))) return true;
   return segments.some((segment) =>
     /^(?:\.env(?:\..*)?|.*(?:^|[._-])(?:wallet|secret|token|credential|credentials)(?:[._-].*)?|.*\.(?:pem|key|p12|pfx))$/i.test(segment)
     || /^(?:state|wallet)\.db$/i.test(segment),
@@ -163,14 +163,13 @@ export async function executeSafeWorkerCommand(
       shell: false,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", CI: "1" },
     }, (error, stdout, stderr) => {
-      const exitCode = typeof (error as NodeJS.ErrnoException | null)?.code === "number"
-        ? Number((error as NodeJS.ErrnoException).code)
-        : error ? 1 : 0;
-      if (error && !stdout && !stderr && exitCode === 1 && !(error as NodeJS.ErrnoException).code) {
+      const errorCode = (error as NodeJS.ErrnoException | null)?.code;
+      const exitCode = typeof errorCode === "number" ? errorCode : error ? 1 : 0;
+      if (error && !stdout && !stderr && typeof errorCode !== "number") {
         reject(error);
         return;
       }
-      resolve({ stdout: stdout ?? "", stderr: stderr ?? "", exitCode });
+      resolve({ stdout: stdout ?? "", stderr: stderr || (error ? error.message : ""), exitCode });
     });
   });
 }
