@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { isLocalOnlyMode, resolveAssistantApiHost, isToolExecutionEnabled } from "../runtime/local-mode.js";
+import { isLocalOnlyMode, resolveAssistantApiHost, isToolExecutionEnabled, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 
 describe("local-only runtime mode", () => {
   const previous = process.env.AGENMOTOR_LOCAL_ONLY;
@@ -39,13 +39,11 @@ describe("local-only runtime mode", () => {
 });
 
 describe("local worker execution gate", () => {
-  it("keeps workers disabled in local-only mode by default", async () => {
-    const { isWorkerExecutionEnabled } = await import("../runtime/local-mode.js");
+  it("keeps workers disabled in local-only mode by default", () => {
     expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(false);
   });
 
-  it("requires explicit Phase 2 opt-in in local-only mode", async () => {
-    const { isWorkerExecutionEnabled } = await import("../runtime/local-mode.js");
+  it("does not allow Phase 2 environment opt-in in local-only mode", () => {
     expect(isWorkerExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_WORKERS_ENABLED: "1",
@@ -71,8 +69,7 @@ describe("local worker execution gate", () => {
     expect(isToolExecutionEnabled({} as NodeJS.ProcessEnv)).toBe(true);
   });
 
-  it("preserves standard runtime behavior outside local-only mode", async () => {
-    const { isWorkerExecutionEnabled } = await import("../runtime/local-mode.js");
+  it("preserves standard runtime behavior outside local-only mode", () => {
     expect(isWorkerExecutionEnabled({} as NodeJS.ProcessEnv)).toBe(true);
   });
 });
