@@ -147,10 +147,10 @@ export function authorizeToolAction(
   db: Database.Database,
   toolName: string,
   args: Record<string, unknown>,
-  options: { actor?: string; taskId?: string; allowLocalWrite?: boolean } = {},
+  options: { actor?: string; taskId?: string; allowLocalWrite?: boolean; forceApproval?: boolean } = {},
 ): { allowed: true } | { allowed: false; reason: string; approvalId?: string } {
   if (toolName === "write_file" && options.allowLocalWrite) return { allowed: true };
-  if (!requiresHumanApproval(toolName)) return { allowed: true };
+  if (!requiresHumanApproval(toolName) && !options.forceApproval) return { allowed: true };
   if (consumeToolApproval(db, toolName, args, options.taskId)) return { allowed: true };
   const pending = requestToolApproval(db, toolName, args, options.actor, options.taskId);
   return {
