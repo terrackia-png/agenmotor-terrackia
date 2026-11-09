@@ -75,12 +75,12 @@ When `ASSISTANT_API_TOKEN` is set, send `Authorization: Bearer <token>` on POST 
 The gateway supplies the backend contract and local adapters. A microphone/speaker UI, a selected licensed voice, and local Whisper/TTS/Vision model installation remain separate integration/deployment steps. The API reports these optional services as unconfigured until their local endpoints are provided.
 
 
-## JARVIS task and approval API
+## TERRY task and approval API
 
-Task endpoints are available only when the runtime wires a `JarvisBridge` and
-`JARVIS_SECURE_TOKEN` is configured. Requests must also pass the gateway bearer
+Task endpoints are available only when the runtime wires a `TerryBridge` and
+`TERRY_SECURE_TOKEN` is configured. Requests must also pass the gateway bearer
 authentication. If `ASSISTANT_API_TOKEN` is not set, the gateway uses
-`JARVIS_SECURE_TOKEN` as its bearer token.
+`TERRY_SECURE_TOKEN` as its bearer token.
 
 - `GET /v1/goals` — list up to 100 active goals (including the local default goal on a fresh local profile).
 - `GET /v1/tasks` — list the latest 100 tasks and their states.
@@ -100,14 +100,12 @@ worker. Only a separate human approval moves a task from `awaiting_approval` to
 before worker execution is considered verified.
 
 
-## First-run local JARVIS setup
+## First-run local TERRY setup
 
 In `--run-local` mode, the runtime creates an active default goal
 (`goal_local_default`) when the database has no active goals. It also creates
-a random 256-bit JARVIS API token on first startup and stores it in
-`~/.automaton/jarvis-secure-token`. The token is reused on later starts and is
-not logged or sent to a remote service. Use the file contents as the gateway
-Bearer token. An explicitly supplied `JARVIS_SECURE_TOKEN` takes precedence.
+a random 256-bit TERRY API token on first startup and stores it in
+`~/.automaton/terry-secure-token`. The token is reused on later starts and is not logged or sent to a remote service. Use the file contents as the gateway Bearer token. `TERRY_SECURE_TOKEN` takes precedence. Existing `JARVIS_SECURE_TOKEN` values and `jarvis-secure-token` files are accepted as migration inputs and copied to the Terry token file without rotation.
 
 
 ## Cliente local Terry para Windows

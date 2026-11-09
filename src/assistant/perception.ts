@@ -11,7 +11,9 @@ export interface PerceptionContext {
 }
 
 const MAX_CONTEXT_CHARS = 6_000;
-const LATEST_CONTEXT_KEY = "jarvis_perception_latest";
+const LATEST_CONTEXT_KEY = "terry_perception_latest";
+const LEGACY_CONTEXT_KEY = "jarvis_perception_latest";
+const PERCEPTION_WAKE_SOURCE = "terry_perception";
 
 /**
  * Persist a compact sensory summary and wake the local runtime.
@@ -44,10 +46,10 @@ export function queuePerception(
   db.runTransaction(() => {
     // Coalesce queued frames/audio chunks as well as their wake notifications.
     db.raw.prepare(
-      "UPDATE wake_events SET consumed_at = datetime('now') WHERE source = 'jarvis_perception' AND consumed_at IS NULL",
+      "UPDATE wake_events SET consumed_at = datetime('now') WHERE source IN ('terry_perception', 'jarvis_perception') AND consumed_at IS NULL",
     ).run();
     db.setKV(LATEST_CONTEXT_KEY, JSON.stringify(context));
-    insertWakeEvent(db.raw, "jarvis_perception", `${source} perception ready`, {
+    insertWakeEvent(db.raw, PERCEPTION_WAKE_SOURCE, `${source} perception ready`, {
       source,
       capturedAt: context.capturedAt,
     });
@@ -57,10 +59,10 @@ export function queuePerception(
 
 /** Consume the latest coalesced sensory context exactly once. */
 export function consumePerceptionContext(db: AutomatonDatabase): PerceptionContext | undefined {
-  const raw = db.deleteKVReturning(LATEST_CONTEXT_KEY);
+  const raw = db.deleteKVReturning(LATEST_CONTEXT_KEY) ?? db.deleteKVReturning(LEGACY_CONTEXT_KEY);
   if (!raw) return undefined;
   db.raw.prepare(
-    "UPDATE wake_events SET consumed_at = datetime('now') WHERE source = 'jarvis_perception' AND consumed_at IS NULL",
+    "UPDATE wake_events SET consumed_at = datetime('now') WHERE source IN ('terry_perception', 'jarvis_perception') AND consumed_at IS NULL",
   ).run();
 
   try {

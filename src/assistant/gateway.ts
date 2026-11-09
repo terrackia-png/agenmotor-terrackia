@@ -7,7 +7,7 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
-import { JarvisBridge } from "../orchestration/jarvis-bridge.js";
+import { JarvisBridge } from "../orchestration/terry-bridge.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 import { insertWakeEvent } from "../state/database.js";
 import { queuePerception } from "./perception.js";

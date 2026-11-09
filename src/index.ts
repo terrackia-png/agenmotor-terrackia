@@ -24,7 +24,7 @@ import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
 import type { LocalWorkerPool } from "./orchestration/local-worker.js";
 import { AssistantGateway } from "./assistant/gateway.js";
-import { JarvisBridge } from "./orchestration/jarvis-bridge.js";
+import { TerryBridge } from "./orchestration/terry-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { loadSkills } from "./skills/loader.js";
@@ -226,30 +226,30 @@ async function run(): Promise<void> {
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
 
-  // Local-only JARVIS gets a persistent random API secret on first startup.
-  // The secret stays on this machine and is never sent to Conway or committed.
-  if (localOnly && !process.env.JARVIS_SECURE_TOKEN) {
-    const secretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
+  // Preserve existing local secrets while migrating their canonical Terry name.
+  if (localOnly) {
+    const secretPath = path.join(getAutomatonDir(), "terry-secure-token");
+    const legacySecretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
     fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: 0o700 });
-    let secureToken: string;
-    if (fs.existsSync(secretPath)) {
-      secureToken = fs.readFileSync(secretPath, "utf8").trim();
-      if (!/^[a-f0-9]{64}$/i.test(secureToken)) {
-        throw new Error("Invalid local JARVIS token file. Remove it and restart to regenerate.");
-      }
-    } else {
-      secureToken = randomBytes(32).toString("hex");
+    let secureToken = process.env.TERRY_SECURE_TOKEN || process.env.JARVIS_SECURE_TOKEN || "";
+    if (!secureToken && fs.existsSync(secretPath)) secureToken = fs.readFileSync(secretPath, "utf8").trim();
+    if (!secureToken && fs.existsSync(legacySecretPath)) secureToken = fs.readFileSync(legacySecretPath, "utf8").trim();
+    if (!secureToken) secureToken = randomBytes(32).toString("hex");
+    if (!/^[a-f0-9]{64}$/i.test(secureToken)) {
+      throw new Error("Invalid local Terry token. Check the current or legacy token file and restart.");
+    }
+    if (!fs.existsSync(secretPath)) {
       fs.writeFileSync(secretPath, secureToken + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
     }
-    process.env.JARVIS_SECURE_TOKEN = secureToken;
-    logger.info(`JARVIS API token initialized locally at ${secretPath}; use its contents as the gateway Bearer token.`);
+    process.env.TERRY_SECURE_TOKEN = secureToken;
+    logger.info(`Terry API token initialized locally at ${secretPath}; existing token material was preserved.`);
   }
 
-  // A fresh local database needs an active goal before JARVIS can enqueue tasks.
+  // A fresh local database needs an active goal before TERRY can enqueue tasks.
   if (localOnly && db.raw.prepare("SELECT id FROM goals WHERE status = 'active' LIMIT 1").get() === undefined) {
     db.raw.prepare(
       "INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, 'active', datetime('now'))",
-    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de JARVIS.");
+    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de TERRY.");
   }
 
   // One Qwen-only inference client is shared by the main agent, orchestrator,
@@ -397,14 +397,14 @@ async function run(): Promise<void> {
     });
   };
 
-  // Start JARVIS local speech/vision adapters and connect perception to the runtime.
+  // Start TERRY local speech/vision adapters and connect perception to the runtime.
   let assistantGateway: AssistantGateway | undefined;
   try {
     assistantGateway = new AssistantGateway({
       inference: unifiedInference,
       db,
       host: resolveAssistantApiHost(),
-      jarvisBridge: new JarvisBridge({ db: db.raw }),
+      terryBridge: new TerryBridge({ db: db.raw }),
       onWake: notifyPerceptionWake,
     });
     const assistantStatus = await assistantGateway.start();

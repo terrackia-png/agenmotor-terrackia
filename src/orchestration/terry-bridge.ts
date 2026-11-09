@@ -3,13 +3,13 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { FunnelAnalyst } from "./funnel-analyst.js";
 import { ulid } from "ulid";
 
-export interface JarvisBridgeConfig {
+export interface TerryBridgeConfig {
   db: Database;
   secureTokenEnvVar?: string;
   approvalTokenTtlMs?: number;
 }
 
-export interface JarvisTaskRequest {
+export interface TerryTaskRequest {
   token: string;
   goalId: string;
   title: string;
@@ -22,11 +22,11 @@ export interface JarvisTaskRequest {
   };
 }
 
-export type JarvisTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval" | "rejected";
+export type TerryTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval" | "rejected";
 
-export interface JarvisTaskResponse {
+export interface TerryTaskResponse {
   taskId: string;
-  status: JarvisTaskStatus;
+  status: TerryTaskStatus;
   message: string;
   /** Returned once by submitTask. Store securely; it expires and can approve only this task once. */
   approvalToken?: string;
@@ -40,6 +40,40 @@ interface ApprovalTokenRow {
 
 const DEFAULT_APPROVAL_TOKEN_TTL_MS = 15 * 60 * 1000;
 
+/** Atomic forward migration; preserves pending/consumed approval hashes and expiry. */
+function migrateApprovalTokenTable(db: Database): void {
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS terry_approval_tokens (
+        task_id TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        consumed_at INTEGER
+      )
+    `);
+    const legacy = db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+    ).get("jarvis_approval_tokens");
+    if (legacy) {
+      db.exec(`
+        INSERT INTO terry_approval_tokens (task_id, token_hash, expires_at, consumed_at)
+        SELECT task_id, token_hash, expires_at, consumed_at
+        FROM jarvis_approval_tokens
+        WHERE 1
+        ON CONFLICT(task_id) DO UPDATE SET
+          expires_at = MIN(terry_approval_tokens.expires_at, excluded.expires_at),
+          consumed_at = CASE
+            WHEN terry_approval_tokens.consumed_at IS NOT NULL OR excluded.consumed_at IS NOT NULL
+            THEN COALESCE(terry_approval_tokens.consumed_at, excluded.consumed_at)
+            ELSE NULL
+          END
+      `);
+      db.exec("DROP TABLE jarvis_approval_tokens");
+    }
+  })();
+}
+
+
 function hashToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
@@ -50,43 +84,36 @@ function constantTimeEqual(left: string, right: string): boolean {
   return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
 }
 
-export class JarvisBridge {
+export class TerryBridge {
   private db: Database;
   private secureTokenEnvVar: string;
   private approvalTokenTtlMs: number;
 
-  constructor(config: JarvisBridgeConfig) {
+  constructor(config: TerryBridgeConfig) {
     this.db = config.db;
-    this.secureTokenEnvVar = config.secureTokenEnvVar || "JARVIS_SECURE_TOKEN";
+    this.secureTokenEnvVar = config.secureTokenEnvVar || "TERRY_SECURE_TOKEN";
     this.approvalTokenTtlMs = config.approvalTokenTtlMs ?? DEFAULT_APPROVAL_TOKEN_TTL_MS;
     if (!Number.isSafeInteger(this.approvalTokenTtlMs) || this.approvalTokenTtlMs < 1000) {
-      throw new Error("JARVIS_INVALID_APPROVAL_TOKEN_TTL");
+      throw new Error("TERRY_INVALID_APPROVAL_TOKEN_TTL");
     }
 
-    // Persist only a cryptographic hash. The raw approval token is returned once.
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS jarvis_approval_tokens (
-        task_id TEXT PRIMARY KEY,
-        token_hash TEXT NOT NULL,
-        expires_at INTEGER NOT NULL,
-        consumed_at INTEGER
-      )
-    `);
+    migrateApprovalTokenTable(this.db);
   }
 
   private validateToken(token: string): void {
-    const expectedToken = process.env[this.secureTokenEnvVar];
+    const expectedToken = process.env[this.secureTokenEnvVar]
+      || (this.secureTokenEnvVar === "TERRY_SECURE_TOKEN" ? process.env.JARVIS_SECURE_TOKEN : undefined);
     const provided = Buffer.from(token || "", "utf8");
     const expected = Buffer.from(expectedToken || "", "utf8");
     if (!expectedToken || provided.length !== expected.length || provided.length === 0 || !timingSafeEqual(provided, expected)) {
-      throw new Error("JARVIS_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
+      throw new Error("TERRY_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
     }
   }
 
   private checkGoalExists(goalId: string): void {
     const goal = this.db.prepare("SELECT id FROM goals WHERE id = ?").get(goalId);
     if (!goal) {
-      throw new Error(`JARVIS_GOAL_NOT_FOUND: El objetivo '${goalId}' no existe en la base de datos.`);
+      throw new Error(`TERRY_GOAL_NOT_FOUND: El objetivo '${goalId}' no existe en la base de datos.`);
     }
   }
 
@@ -95,11 +122,11 @@ export class JarvisBridge {
       .prepare("SELECT id FROM task_graph WHERE goal_id = ? AND title = ? AND status != 'failed'")
       .get(goalId, title);
     if (duplicate) {
-      throw new Error("JARVIS_DUPLICATE_TASK: Ya existe una tarea idéntica activa en la cola para este objetivo.");
+      throw new Error("TERRY_DUPLICATE_TASK: Ya existe una tarea idéntica activa en la cola para este objetivo.");
     }
   }
 
-  public async submitTask(request: JarvisTaskRequest): Promise<JarvisTaskResponse> {
+  public async submitTask(request: TerryTaskRequest): Promise<TerryTaskResponse> {
     this.validateToken(request.token);
     this.checkGoalExists(request.goalId);
     this.checkDuplicate(request.goalId, request.title);
@@ -131,7 +158,7 @@ export class JarvisBridge {
       );
 
       this.db.prepare(`
-        INSERT INTO jarvis_approval_tokens (task_id, token_hash, expires_at, consumed_at)
+        INSERT INTO terry_approval_tokens (task_id, token_hash, expires_at, consumed_at)
         VALUES (?, ?, ?, NULL)
       `).run(taskId, tokenHash, expiresAt);
     });
@@ -140,7 +167,7 @@ export class JarvisBridge {
       transaction();
     } catch (sqliteError) {
       const detail = sqliteError instanceof Error ? sqliteError.message : String(sqliteError);
-      throw new Error(`JARVIS_SQLITE_ERROR: Fallo al guardar en base de datos. ${detail}`);
+      throw new Error(`TERRY_SQLITE_ERROR: Fallo al guardar en base de datos. ${detail}`);
     }
 
     return {
@@ -151,9 +178,9 @@ export class JarvisBridge {
     };
   }
 
-  public approveTask(taskId: string, approvalToken: string): JarvisTaskResponse {
+  public approveTask(taskId: string, approvalToken: string): TerryTaskResponse {
     if (!approvalToken || !/^[a-f0-9]{64}$/i.test(approvalToken)) {
-      throw new Error("JARVIS_APPROVAL_TOKEN_INVALID");
+      throw new Error("TERRY_APPROVAL_TOKEN_INVALID");
     }
 
     const now = Date.now();
@@ -161,31 +188,31 @@ export class JarvisBridge {
       const task = this.db
         .prepare("SELECT status FROM task_graph WHERE id = ?")
         .get(taskId) as { status: string } | undefined;
-      if (!task) throw new Error(`JARVIS_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
+      if (!task) throw new Error(`TERRY_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
       if (task.status !== "awaiting_approval") {
-        throw new Error(`JARVIS_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede ser aprobada.`);
+        throw new Error(`TERRY_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede ser aprobada.`);
       }
 
       const record = this.db
-        .prepare("SELECT token_hash, expires_at, consumed_at FROM jarvis_approval_tokens WHERE task_id = ?")
+        .prepare("SELECT token_hash, expires_at, consumed_at FROM terry_approval_tokens WHERE task_id = ?")
         .get(taskId) as ApprovalTokenRow | undefined;
       if (!record || !constantTimeEqual(record.token_hash, hashToken(approvalToken))) {
-        throw new Error("JARVIS_APPROVAL_TOKEN_INVALID");
+        throw new Error("TERRY_APPROVAL_TOKEN_INVALID");
       }
-      if (record.consumed_at !== null) throw new Error("JARVIS_APPROVAL_TOKEN_USED");
-      if (record.expires_at <= now) throw new Error("JARVIS_APPROVAL_TOKEN_EXPIRED");
+      if (record.consumed_at !== null) throw new Error("TERRY_APPROVAL_TOKEN_USED");
+      if (record.expires_at <= now) throw new Error("TERRY_APPROVAL_TOKEN_EXPIRED");
 
       const consumed = this.db.prepare(`
-        UPDATE jarvis_approval_tokens SET consumed_at = ?
+        UPDATE terry_approval_tokens SET consumed_at = ?
         WHERE task_id = ? AND consumed_at IS NULL AND expires_at > ?
       `).run(now, taskId, now);
-      if (consumed.changes !== 1) throw new Error("JARVIS_APPROVAL_TOKEN_USED");
+      if (consumed.changes !== 1) throw new Error("TERRY_APPROVAL_TOKEN_USED");
 
       const updated = this.db.prepare(`
         UPDATE task_graph SET status = 'pending'
         WHERE id = ? AND status = 'awaiting_approval'
       `).run(taskId);
-      if (updated.changes !== 1) throw new Error("JARVIS_TASK_NOT_AWAITING_APPROVAL");
+      if (updated.changes !== 1) throw new Error("TERRY_TASK_NOT_AWAITING_APPROVAL");
     });
 
     transaction();
@@ -195,36 +222,36 @@ export class JarvisBridge {
       message: "Aprobación de un solo uso consumida. Tarea movida a la cola de ejecución.",
     };
   }
-  public rejectTask(taskId: string, approvalToken: string): JarvisTaskResponse {
+  public rejectTask(taskId: string, approvalToken: string): TerryTaskResponse {
     if (!approvalToken || !/^[a-f0-9]{64}$/i.test(approvalToken)) {
-      throw new Error("JARVIS_APPROVAL_TOKEN_INVALID");
+      throw new Error("TERRY_APPROVAL_TOKEN_INVALID");
     }
 
     const now = Date.now();
     const transaction = this.db.transaction(() => {
       const task = this.db.prepare("SELECT status FROM task_graph WHERE id = ?").get(taskId) as { status: string } | undefined;
-      if (!task) throw new Error(`JARVIS_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
+      if (!task) throw new Error(`TERRY_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
       if (task.status !== "awaiting_approval") {
-        throw new Error(`JARVIS_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede rechazarse.`);
+        throw new Error(`TERRY_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede rechazarse.`);
       }
       const record = this.db.prepare(
-        "SELECT token_hash, expires_at, consumed_at FROM jarvis_approval_tokens WHERE task_id = ?",
+        "SELECT token_hash, expires_at, consumed_at FROM terry_approval_tokens WHERE task_id = ?",
       ).get(taskId) as ApprovalTokenRow | undefined;
       if (!record || !constantTimeEqual(record.token_hash, hashToken(approvalToken))) {
-        throw new Error("JARVIS_APPROVAL_TOKEN_INVALID");
+        throw new Error("TERRY_APPROVAL_TOKEN_INVALID");
       }
-      if (record.consumed_at !== null) throw new Error("JARVIS_APPROVAL_TOKEN_USED");
-      if (record.expires_at <= now) throw new Error("JARVIS_APPROVAL_TOKEN_EXPIRED");
+      if (record.consumed_at !== null) throw new Error("TERRY_APPROVAL_TOKEN_USED");
+      if (record.expires_at <= now) throw new Error("TERRY_APPROVAL_TOKEN_EXPIRED");
 
       const consumed = this.db.prepare(
-        "UPDATE jarvis_approval_tokens SET consumed_at = ? WHERE task_id = ? AND consumed_at IS NULL AND expires_at > ?",
+        "UPDATE terry_approval_tokens SET consumed_at = ? WHERE task_id = ? AND consumed_at IS NULL AND expires_at > ?",
       ).run(now, taskId, now);
-      if (consumed.changes !== 1) throw new Error("JARVIS_APPROVAL_TOKEN_USED");
+      if (consumed.changes !== 1) throw new Error("TERRY_APPROVAL_TOKEN_USED");
 
       const updated = this.db.prepare(
         "UPDATE task_graph SET status = 'cancelled' WHERE id = ? AND status = 'awaiting_approval'",
       ).run(taskId);
-      if (updated.changes !== 1) throw new Error("JARVIS_TASK_NOT_AWAITING_APPROVAL");
+      if (updated.changes !== 1) throw new Error("TERRY_TASK_NOT_AWAITING_APPROVAL");
     });
     transaction();
     return { taskId, status: "rejected", message: "Solicitud rechazada. La tarea no será ejecutada." };

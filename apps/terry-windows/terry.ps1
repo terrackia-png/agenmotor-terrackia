@@ -15,7 +15,8 @@ $uri=[Uri]$BaseUrl
 if ($uri.Scheme -ne "http" -or -not [Uri]::IsLoopback($uri)) { throw "Terry solo admite HTTP loopback." }
 $BaseUrl=$BaseUrl.TrimEnd("/")
 $token=$env:TERRY_SECURE_TOKEN
-if (-not $token) { $token=$env:ASSISTANT_API_TOKEN }
+if (-not $token) { $token=$env:ASSISTANT_API_TOKEN
+if (-not $token) { $token=$env:JARVIS_SECURE_TOKEN } }
 if (-not $token) {
  $tokenPath=Join-Path $HOME ".automaton\terry-secure-token"
  if (-not (Test-Path $tokenPath)) { $tokenPath=Join-Path $HOME ".automaton\jarvis-secure-token" }

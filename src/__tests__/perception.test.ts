@@ -3,7 +3,7 @@ import { consumePerceptionContext, queuePerception } from "../assistant/percepti
 import { getUnconsumedWakeEvents } from "../state/database.js";
 import { createTestDb } from "./mocks.js";
 
-describe("JARVIS local perception bridge", () => {
+describe("Terry local perception bridge", () => {
   let db: ReturnType<typeof createTestDb> | undefined;
 
   afterEach(() => {
@@ -22,7 +22,7 @@ describe("JARVIS local perception bridge", () => {
     expect(context.text).toBe("Turn left at the next street.");
     expect(getUnconsumedWakeEvents(db.raw)).toHaveLength(1);
     expect(getUnconsumedWakeEvents(db.raw)[0]).toMatchObject({
-      source: "jarvis_perception",
+      source: "terry_perception",
       reason: "audio perception ready",
     });
     expect(consumePerceptionContext(db)).toMatchObject({
@@ -40,7 +40,7 @@ describe("JARVIS local perception bridge", () => {
     expect(getUnconsumedWakeEvents(db.raw)).toHaveLength(1);
     expect(consumePerceptionContext(db)?.text).toBe("The doorway is now open.");
     expect(getUnconsumedWakeEvents(db.raw)).toHaveLength(0);
-    expect(db.getKV("jarvis_perception_latest")).toBeUndefined();
+    expect(db.getKV("terry_perception_latest")).toBeUndefined();
   });
 
   it("rejects empty or oversized sensory summaries", () => {
@@ -52,7 +52,7 @@ describe("JARVIS local perception bridge", () => {
 
   it("drops malformed persisted perception context safely", () => {
     db = createTestDb();
-    db.setKV("jarvis_perception_latest", JSON.stringify({ source: "camera", text: "bad" }));
+    db.setKV("terry_perception_latest", JSON.stringify({ source: "camera", text: "bad" }));
     expect(consumePerceptionContext(db)).toBeUndefined();
   });
 });
