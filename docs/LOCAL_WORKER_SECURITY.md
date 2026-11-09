@@ -35,7 +35,7 @@ GitHub Actions must pass typecheck, build, and unit/security tests. Live Qwen/ll
 
 ## Windows smoke test
 
-After starting llama.cpp/Qwen on `127.0.0.1:8080` and the local JARVIS gateway on `127.0.0.1:8090`, run this from the repository root in PowerShell:
+After starting `llama-server` on `127.0.0.1:8080`, run ` .\\scripts\\run-local.ps1` in one PowerShell window (it builds the checked-out branch and starts local-only Agenmotor/JARVIS on `127.0.0.1:8090`). In a second PowerShell window, from the same repository root, run:
 
 ```powershell
 .\scripts\verify-local-qwen-workers.ps1
