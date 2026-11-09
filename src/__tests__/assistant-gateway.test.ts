@@ -56,6 +56,8 @@ describe("local assistant gateway foundations", () => {
         body: JSON.stringify({ confirm: true }),
       });
       expect(approved.status).toBe(200);
+      const wake = db.raw.prepare("SELECT source, reason FROM wake_events WHERE source = 'tool_approval'").get() as { source: string; reason: string };
+      expect(wake).toMatchObject({ source: "tool_approval", reason: "Human approved transfer_credits" });
       expect(consumeToolApproval(db.raw, "transfer_credits", {
         to_address: "0x0000000000000000000000000000000000000001",
         amount_cents: 1500,
