@@ -15,7 +15,7 @@ Tasks decomposed internally by the orchestrator and ordinary user-requested inte
 ## Worker tools
 
 - `exec`: exact allowlist only — Node version, pnpm version/typecheck, and read-only Git status/diff/log/branch commands. No arbitrary shell, network command, package installation, tests, payment, transfer, or publication.
-- `read_file`: non-sensitive regular files under `src`, `docs`, and `scripts`.
+- `read_file`: non-sensitive regular files under `src` and `docs`.
 - `write_file`: non-sensitive text files under `src` and `docs`, up to 1 MB. Security-critical runtime, policy, authorization, inference, wallet, database, and orchestration files are read-only to workers.
 - `task_done`: worker completion signal.
 
