@@ -275,7 +275,7 @@ complete this task using the tools available to you and then provide your final 
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- exec accepts only a fixed allowlist: node --version, pnpm --version, pnpm typecheck, pnpm build, git status --short, git diff --check, git diff --stat, git log -5 --oneline, git branch --show-current.
+- exec accepts only a fixed allowlist: node --version, pnpm --version, pnpm typecheck, git status --short, git diff --check, git diff --stat, git log -5 --oneline, git branch --show-current.
 - Arbitrary shell commands, network access, package installation, test execution, payments, transfers, and publication are blocked.
 - write_file may modify non-sensitive files only under src, docs, or scripts. Test files, credentials, configuration, databases, and hidden folders are blocked.
 - read_file is limited to non-sensitive files under src, docs, or scripts.
