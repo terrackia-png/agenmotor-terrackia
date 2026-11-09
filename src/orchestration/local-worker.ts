@@ -20,6 +20,7 @@ import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
+import { isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -106,6 +107,11 @@ export class LocalWorkerPool {
    * runs in the background and reports results via the task graph.
    */
   spawn(task: TaskNode): { address: string; name: string; sandboxId: string } {
+    // Enforce the worker gate here as well as in the orchestrator callback:
+    // direct callers must not bypass local-only authorization.
+    if (!isWorkerExecutionEnabled()) {
+      throw new Error("Local worker execution disabled pending central authorization.");
+    }
     const workerId = `local-worker-${ulid()}`;
     const workerName = `worker-${task.agentRole ?? "generalist"}-${workerId.slice(-6)}`;
     const address = `local://${workerId}`;
