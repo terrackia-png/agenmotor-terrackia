@@ -41,19 +41,27 @@ export function queuePerception(
     ),
   };
 
-  db.setKV(LATEST_CONTEXT_KEY, JSON.stringify(context));
-  insertWakeEvent(db.raw, "jarvis_perception", `${source} perception ready`, {
-    source,
-    capturedAt: context.capturedAt,
+  db.runTransaction(() => {
+    // Coalesce queued frames/audio chunks as well as their wake notifications.
+    db.raw.prepare(
+      "UPDATE wake_events SET consumed_at = datetime('now') WHERE source = 'jarvis_perception' AND consumed_at IS NULL",
+    ).run();
+    db.setKV(LATEST_CONTEXT_KEY, JSON.stringify(context));
+    insertWakeEvent(db.raw, "jarvis_perception", `${source} perception ready`, {
+      source,
+      capturedAt: context.capturedAt,
+    });
   });
   return context;
 }
 
 /** Consume the latest coalesced sensory context exactly once. */
 export function consumePerceptionContext(db: AutomatonDatabase): PerceptionContext | undefined {
-  const raw = db.getKV(LATEST_CONTEXT_KEY);
+  const raw = db.deleteKVReturning(LATEST_CONTEXT_KEY);
   if (!raw) return undefined;
-  db.deleteKV(LATEST_CONTEXT_KEY);
+  db.raw.prepare(
+    "UPDATE wake_events SET consumed_at = datetime('now') WHERE source = 'jarvis_perception' AND consumed_at IS NULL",
+  ).run();
 
   try {
     const parsed = JSON.parse(raw) as Partial<PerceptionContext>;
