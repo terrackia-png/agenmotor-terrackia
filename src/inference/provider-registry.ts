@@ -246,10 +246,24 @@ export class ProviderRegistry {
   configureQwenLocalOnly(): void {
     const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
     const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
-    const normalizedBaseUrl = configuredBaseUrl.replace(/\/+$/, "");
-    const baseUrl = normalizedBaseUrl.endsWith("/v1")
-      ? normalizedBaseUrl
-      : `${normalizedBaseUrl}/v1`;
+    let parsedBaseUrl: URL;
+    try {
+      parsedBaseUrl = new URL(configuredBaseUrl);
+    } catch {
+      throw new Error("QWEN_BASE_URL must be a valid loopback URL (localhost, 127.0.0.1, or ::1).");
+    }
+    const hostname = parsedBaseUrl.hostname.toLowerCase();
+    const isLoopback = hostname === "localhost" || hostname === "127.0.0.1"
+      || hostname === "[::1]" || hostname === "::1";
+    const basePath = parsedBaseUrl.pathname.replace(/\\/+$/, "");
+    if (!isLoopback || !["http:", "https:"].includes(parsedBaseUrl.protocol)
+      || parsedBaseUrl.username || parsedBaseUrl.password
+      || parsedBaseUrl.search || parsedBaseUrl.hash
+      || (basePath !== "" && basePath !== "/v1")) {
+      throw new Error("QWEN_BASE_URL must use HTTP(S) on localhost, 127.0.0.1, or ::1 with no credentials, query, or custom path.");
+    }
+    parsedBaseUrl.pathname = "/v1";
+    const baseUrl = parsedBaseUrl.toString().replace(/\\/$/, "");
 
     let local = this.providers.find((provider) => provider.id === "local");
     if (!local) {
