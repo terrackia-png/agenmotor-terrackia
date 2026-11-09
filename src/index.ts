@@ -262,9 +262,11 @@ async function run(): Promise<void> {
   // local workers, and the conversational assistant API.
   const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
   const providerRegistry = ProviderRegistry.fromConfig(providerConfigPath);
-  if (localOnly && process.env.AGENMOTOR_CLOUD_PROVIDERS_ENABLED !== "1") {
-    providerRegistry.configureQwenLocalOnly();
-  } else {
+  const cloudFailoverEnabled = process.env.AGENMOTOR_CLOUD_PROVIDERS_ENABLED === "1";
+  // Always apply the explicit local Qwen endpoint/model configuration first.
+  // Cloud mode may retain eligible fallback providers, but Qwen stays primary.
+  providerRegistry.configureQwenLocalOnly(cloudFailoverEnabled);
+  if (cloudFailoverEnabled) {
     providerRegistry.configureFreeTierFailover();
   }
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
