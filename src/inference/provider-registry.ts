@@ -248,7 +248,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
 
 export class ProviderRegistry {
   private readonly providers: ProviderConfig[];
-  private readonly tierDefaults: Record<ModelTier, TierDefault>;
+  private tierDefaults: Record<ModelTier, TierDefault>;
   private readonly disablements = new Map<string, ProviderDisablement>();
   private readonly emergencyStopCredits: number;
 
