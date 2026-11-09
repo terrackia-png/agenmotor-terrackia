@@ -8,6 +8,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createBuiltinTools, loadInstalledTools, executeTool } from "../agent/tools.js";
+import { approveToolAction } from "../agent/tool-authorization.js";
 import {
   MockInferenceClient,
   MockConwayClient,
@@ -632,6 +633,39 @@ describe("package install inline validation", () => {
 describe("central local-only tool execution gate", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+
+  it("executes an exact approved command once and requires a fresh approval for a repeat", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const db = createTestDb();
+    const conway = new MockConwayClient();
+    const ctx: ToolContext = {
+      identity: createTestIdentity(),
+      config: createTestConfig(),
+      db,
+      conway,
+      inference: new MockInferenceClient(),
+    };
+    const tools = createBuiltinTools("test-sandbox-id");
+    const args = { command: "echo approved-once" };
+    try {
+      const first = await executeTool("exec", args, tools, ctx);
+      expect(first.error).toMatch(/APPROVAL_REQUIRED/);
+      const approvalId = first.error?.match(/Approval request: ([a-f0-9-]+)/)?.[1];
+      expect(approvalId).toBeTruthy();
+      approveToolAction(db.raw, approvalId!);
+
+      const approved = await executeTool("exec", args, tools, ctx);
+      expect(approved.error).toBeUndefined();
+      expect(conway.execCalls).toHaveLength(1);
+
+      const repeated = await executeTool("exec", args, tools, ctx);
+      expect(repeated.error).toMatch(/APPROVAL_REQUIRED/);
+      expect(conway.execCalls).toHaveLength(1);
+    } finally {
+      db.close();
+    }
   });
 
   it("requires a separate one-use human approval for direct dangerous tool calls in local-only mode", async () => {
