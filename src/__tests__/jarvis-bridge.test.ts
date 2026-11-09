@@ -37,6 +37,15 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
     ).rejects.toThrow("JARVIS_UNAUTHORIZED");
   });
 
+  it("debe encolar tareas internas sin pedir una segunda aprobación y despertar al runtime", async () => {
+    const res = await bridge.submitTask({ token: MOCK_TOKEN, goalId: "goal_001", title: "Preparar análisis interno" });
+    expect(res.status).toBe("queued");
+    expect(res.approvalToken).toBeUndefined();
+    expect(db.prepare("SELECT status FROM task_graph WHERE id = ?").get(res.taskId).status).toBe("pending");
+    expect(db.prepare("SELECT reason FROM wake_events WHERE consumed_at IS NULL ORDER BY id DESC LIMIT 1").get().reason)
+      .toBe("JARVIS task submitted");
+  });
+
   it("debe rechazar si el objetivo (goalId) no existe", async () => {
     await expect(
       bridge.submitTask({
