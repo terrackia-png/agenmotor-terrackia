@@ -55,6 +55,11 @@ describe("local worker execution boundary", () => {
     await expect(resolveWorkerFilePath(root, "src/agent.test.ts", "write")).rejects.toThrow(/Blocked/);
     await expect(resolveWorkerFilePath(root, "docs/wallet.json", "read")).rejects.toThrow(/Blocked/);
     await expect(resolveWorkerFilePath(root, "src/agent/tools.ts", "write")).rejects.toThrow(/security-critical/);
+    await expect(resolveWorkerFilePath(root, "src/agent/system-prompt.ts", "write")).rejects.toThrow(/security-critical/);
+    await expect(resolveWorkerFilePath(root, "src/assistant/gateway.ts", "write")).rejects.toThrow(/security-critical/);
+    await expect(resolveWorkerFilePath(root, "src/inference/provider-registry.ts", "write")).rejects.toThrow(/security-critical/);
+    await expect(resolveWorkerFilePath(root, "src/orchestration/jarvis-bridge.ts", "write")).rejects.toThrow(/security-critical/);
+    await expect(resolveWorkerFilePath(root, "src/observability/logger.ts", "write")).rejects.toThrow(/security-critical/);
     await expect(resolveWorkerFilePath(root, "src/orchestration/local-worker-security.ts", "write")).rejects.toThrow(/security-critical/);
     await expect(resolveWorkerFilePath(root, "scripts/run-local.ps1", "write")).rejects.toThrow(/only under src and docs/);
   });
