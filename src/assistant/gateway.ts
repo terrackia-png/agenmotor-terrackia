@@ -7,6 +7,7 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { JarvisBridge } from "../orchestration/jarvis-bridge.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -20,6 +21,7 @@ export interface AssistantGatewayOptions {
   port?: number;
   token?: string;
   fetcher?: typeof fetch;
+  jarvisBridge?: JarvisBridge;
 }
 
 interface JsonBody {
@@ -113,6 +115,7 @@ export class AssistantGateway {
   private readonly port: number;
   private readonly token?: string;
   private readonly fetcher: typeof fetch;
+  private readonly jarvisBridge?: JarvisBridge;
   private server?: Server;
 
   constructor(options: AssistantGatewayOptions) {
@@ -120,8 +123,9 @@ export class AssistantGateway {
     this.db = options.db;
     this.host = options.host || process.env.ASSISTANT_API_HOST || "127.0.0.1";
     this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
-    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN;
+    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
     this.fetcher = options.fetcher || fetch;
+    this.jarvisBridge = options.jarvisBridge;
 
     // Port 0 asks the operating system for an ephemeral port; useful for safe tests.
     if (!Number.isInteger(this.port) || this.port < 0 || this.port > 65535) {
@@ -224,13 +228,22 @@ export class AssistantGateway {
       return;
     }
 
-    if (method !== "POST") {
-      writeJson(response, 405, { error: "METHOD_NOT_ALLOWED" });
-      return;
-    }
-
     try {
-      if (pathname === "/v1/chat") {
+      if (method === "GET" && pathname === "/v1/goals") {
+        this.listGoals(response);
+      } else if (method === "GET" && pathname === "/v1/tasks") {
+        this.listTasks(response);
+      } else if (method === "GET" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+$/.test(pathname)) {
+        this.getTask(response, pathname.split("/").pop()!);
+      } else if (method === "POST" && pathname === "/v1/tasks") {
+        await this.submitTask(request, response);
+      } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/approve$/.test(pathname)) {
+        this.approveTask(request, response, pathname.split("/")[3]);
+      } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/reject$/.test(pathname)) {
+        this.rejectTask(request, response, pathname.split("/")[3]);
+      } else if (method !== "POST") {
+        writeJson(response, 405, { error: "METHOD_NOT_ALLOWED" });
+      } else if (pathname === "/v1/chat") {
         await this.chat(request, response);
       } else if (pathname === "/v1/transcribe") {
         await this.transcribe(request, response);
@@ -246,11 +259,86 @@ export class AssistantGateway {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const status = message === "REQUEST_TOO_LARGE" ? 413
-        : message.startsWith("CAPABILITY_NOT_CONFIGURED") ? 503
+        : message.startsWith("CAPABILITY_NOT_CONFIGURED") || message === "JARVIS_NOT_CONFIGURED" ? 503
         : message.startsWith("INVALID_") ? 400
+        : message.startsWith("JARVIS_UNAUTHORIZED") ? 401
+        : message.includes("NOT_FOUND") ? 404
+        : message.includes("AWAITING_APPROVAL") || message.includes("DUPLICATE_TASK") ? 409
+        : message.includes("EXPIRED") ? 410
+        : message.startsWith("JARVIS_") || message.startsWith("TERRACKIA_") ? 400
         : 502;
       writeJson(response, status, { error: message });
     }
+  }
+
+  private requireJarvisBridge(): JarvisBridge {
+    if (!this.jarvisBridge || !process.env.JARVIS_SECURE_TOKEN) {
+      throw new Error("JARVIS_NOT_CONFIGURED");
+    }
+    return this.jarvisBridge;
+  }
+
+  private listGoals(response: ServerResponse): void {
+    this.requireJarvisBridge();
+    const rows = this.db.raw.prepare(
+      "SELECT id, title, description, status, created_at AS createdAt, deadline FROM goals WHERE status = 'active' ORDER BY created_at DESC LIMIT 100",
+    ).all();
+    writeJson(response, 200, { goals: rows });
+  }
+
+  private listTasks(response: ServerResponse): void {
+    this.requireJarvisBridge();
+    const rows = this.db.raw.prepare(
+      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt FROM task_graph ORDER BY created_at DESC LIMIT 100",
+    ).all();
+    writeJson(response, 200, { tasks: rows });
+  }
+
+  private getTask(response: ServerResponse, taskId: string): void {
+    this.requireJarvisBridge();
+    const task = this.db.raw.prepare(
+      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt FROM task_graph WHERE id = ?",
+    ).get(taskId);
+    if (!task) throw new Error("JARVIS_TASK_NOT_FOUND");
+    writeJson(response, 200, { task });
+  }
+
+  private async submitTask(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const body = await readJson(request);
+    if (typeof body.goalId !== "string" || !body.goalId.trim()
+      || typeof body.title !== "string" || !body.title.trim() || body.title.length > 300) {
+      throw new Error("INVALID_TASK_REQUEST");
+    }
+    const metadata = body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)
+      ? body.metadata as Record<string, unknown> : undefined;
+    const result = await this.requireJarvisBridge().submitTask({
+      token: process.env.JARVIS_SECURE_TOKEN!,
+      goalId: body.goalId,
+      title: body.title.trim(),
+      agentRole: typeof body.agentRole === "string" ? body.agentRole.slice(0, 80) : undefined,
+      metadata,
+    });
+    writeJson(response, 202, result);
+  }
+
+  private async readApprovalToken(request: IncomingMessage): Promise<string> {
+    const body = await readJson(request);
+    if (typeof body.approvalToken !== "string" || !/^[a-f0-9]{64}$/i.test(body.approvalToken)) {
+      throw new Error("INVALID_APPROVAL_TOKEN");
+    }
+    return body.approvalToken;
+  }
+
+  private async approveTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
+    const token = await this.readApprovalToken(request);
+    const result = this.requireJarvisBridge().approveTask(taskId, token);
+    writeJson(response, 200, result);
+  }
+
+  private async rejectTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
+    const token = await this.readApprovalToken(request);
+    const result = this.requireJarvisBridge().rejectTask(taskId, token);
+    writeJson(response, 200, result);
   }
 
   private async chat(request: IncomingMessage, response: ServerResponse): Promise<void> {

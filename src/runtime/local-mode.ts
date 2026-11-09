@@ -1,0 +1,28 @@
+/**
+ * Explicit runtime mode switches.
+ *
+ * Local-only mode must be opt-in: ordinary --run behavior remains unchanged.
+ * It is intended for local Qwen/llama.cpp inference with no Conway API key.
+ */
+export function isLocalOnlyMode(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.AGENMOTOR_LOCAL_ONLY?.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+
+/**
+ * Local-only mode must never bind the assistant API to a LAN/public interface,
+ * even when ASSISTANT_API_HOST is configured in the user's environment.
+ */
+export function resolveAssistantApiHost(env: NodeJS.ProcessEnv = process.env): string {
+  if (isLocalOnlyMode(env)) return "127.0.0.1";
+  return env.ASSISTANT_API_HOST?.trim() || "127.0.0.1";
+}
+
+/**
+ * Worker/orchestrator execution is deliberately held during local-only Phase 1.
+ * Phase 2 requires an explicit opt-in after JARVIS task approval is verified.
+ * The standard runtime keeps its existing behavior.
+ */
+export function isWorkerExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !isLocalOnlyMode(env) || env.AGENMOTOR_WORKERS_ENABLED?.trim() === "1";
+}

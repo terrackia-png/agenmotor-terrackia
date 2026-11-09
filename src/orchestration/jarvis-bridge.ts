@@ -22,7 +22,7 @@ export interface JarvisTaskRequest {
   };
 }
 
-export type JarvisTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval";
+export type JarvisTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval" | "rejected";
 
 export interface JarvisTaskResponse {
   taskId: string;
@@ -194,5 +194,39 @@ export class JarvisBridge {
       status: "accepted",
       message: "Aprobación de un solo uso consumida. Tarea movida a la cola de ejecución.",
     };
+  }
+  public rejectTask(taskId: string, approvalToken: string): JarvisTaskResponse {
+    if (!approvalToken || !/^[a-f0-9]{64}$/i.test(approvalToken)) {
+      throw new Error("JARVIS_APPROVAL_TOKEN_INVALID");
+    }
+
+    const now = Date.now();
+    const transaction = this.db.transaction(() => {
+      const task = this.db.prepare("SELECT status FROM task_graph WHERE id = ?").get(taskId) as { status: string } | undefined;
+      if (!task) throw new Error(`JARVIS_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
+      if (task.status !== "awaiting_approval") {
+        throw new Error(`JARVIS_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede rechazarse.`);
+      }
+      const record = this.db.prepare(
+        "SELECT token_hash, expires_at, consumed_at FROM jarvis_approval_tokens WHERE task_id = ?",
+      ).get(taskId) as ApprovalTokenRow | undefined;
+      if (!record || !constantTimeEqual(record.token_hash, hashToken(approvalToken))) {
+        throw new Error("JARVIS_APPROVAL_TOKEN_INVALID");
+      }
+      if (record.consumed_at !== null) throw new Error("JARVIS_APPROVAL_TOKEN_USED");
+      if (record.expires_at <= now) throw new Error("JARVIS_APPROVAL_TOKEN_EXPIRED");
+
+      const consumed = this.db.prepare(
+        "UPDATE jarvis_approval_tokens SET consumed_at = ? WHERE task_id = ? AND consumed_at IS NULL AND expires_at > ?",
+      ).run(now, taskId, now);
+      if (consumed.changes !== 1) throw new Error("JARVIS_APPROVAL_TOKEN_USED");
+
+      const updated = this.db.prepare(
+        "UPDATE task_graph SET status = 'cancelled' WHERE id = ? AND status = 'awaiting_approval'",
+      ).run(taskId);
+      if (updated.changes !== 1) throw new Error("JARVIS_TASK_NOT_AWAITING_APPROVAL");
+    });
+    transaction();
+    return { taskId, status: "rejected", message: "Solicitud rechazada. La tarea no será ejecutada." };
   }
 }

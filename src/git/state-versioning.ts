@@ -7,12 +7,13 @@
  */
 
 import type { ConwayClient, AutomatonDatabase } from "../types.js";
+import os from "node:os";
 import { gitInit, gitCommit, gitStatus, gitLog } from "./tools.js";
 
 const AUTOMATON_DIR = "~/.automaton";
 
 function resolveHome(p: string): string {
-  const home = process.env.HOME || "/root";
+  const home = process.env.HOME || os.homedir();
   if (p.startsWith("~")) {
     return `${home}${p.slice(1)}`;
   }
@@ -45,6 +46,10 @@ export async function initStateRepo(
   const gitignore = `# Sensitive files - never commit
 wallet.json
 config.json
+inference-providers.json
+jarvis-secure-token
+.env
+.env.*
 state.db
 state.db-wal
 state.db-shm

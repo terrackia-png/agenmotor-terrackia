@@ -48,6 +48,7 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { DEFAULT_MEMORY_BUDGET } from "../types.js";
 import { formatMemoryBlock } from "./context.js";
 import { createLogger } from "../observability/logger.js";
+import { isLocalOnlyMode, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
@@ -89,9 +90,14 @@ export async function runAgentLoop(
   const { identity, config, db, conway, unifiedInference, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
     options;
 
+  const localOnly = isLocalOnlyMode();
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
-  const tools = [...builtinTools, ...installedTools];
+  const allTools = [...builtinTools, ...installedTools];
+  // Local-only runtime must not expose Conway control-plane, payment, or replication tools.
+  const tools = localOnly
+    ? allTools.filter((tool) => !["financial", "conway", "replication"].includes(tool.category))
+    : allTools;
   // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
   const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const qwenToolInference: InferenceClient = {
@@ -401,7 +407,7 @@ export async function runAgentLoop(
         messages.splice(1, 0, { role: "system", content: memoryBlock });
       }
 
-      if (orchestrator) {
+      if (orchestrator && isWorkerExecutionEnabled()) {
         const orchestratorTick = await orchestrator.tick();
         db.setKV("orchestrator.last_tick", JSON.stringify(orchestratorTick));
         if (
@@ -414,6 +420,15 @@ export async function runAgentLoop(
             `[ORCHESTRATOR] phase=${orchestratorTick.phase} assigned=${orchestratorTick.tasksAssigned} completed=${orchestratorTick.tasksCompleted} failed=${orchestratorTick.tasksFailed}`,
           );
         }
+      } else if (orchestrator) {
+        // Approved tasks remain pending until Phase 2 is explicitly enabled.
+        db.setKV("orchestrator.last_tick", JSON.stringify({
+          phase: "workers_disabled",
+          tasksAssigned: 0,
+          tasksCompleted: 0,
+          tasksFailed: 0,
+          workersEnabled: false,
+        }));
       }
 
       if (planModeController) {
@@ -801,6 +816,10 @@ async function getFinancialState(
   address: string,
   db?: AutomatonDatabase,
 ): Promise<FinancialState> {
+  if (isLocalOnlyMode()) {
+    return { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() };
+  }
+
   let creditsCents = _lastKnownCredits;
   let usdcBalance = _lastKnownUsdc;
 

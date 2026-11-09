@@ -8,9 +8,11 @@
  */
 
 import path from "node:path";
+import fs from "node:fs";
+import { randomBytes } from "node:crypto";
 import { getWallet, getAutomatonDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
-import { loadConfig, resolvePath } from "./config.js";
+import { loadConfig, resolvePath, createConfig, saveConfig } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
 import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
@@ -21,6 +23,7 @@ import {
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
 import { AssistantGateway } from "./assistant/gateway.js";
+import { JarvisBridge } from "./orchestration/jarvis-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { loadSkills } from "./skills/loader.js";
@@ -35,6 +38,7 @@ import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
 import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
+import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -55,7 +59,8 @@ Conway Automaton v${VERSION}
 Sovereign AI Agent Runtime
 
 Usage:
-  automaton --run          Start the automaton (first run triggers setup wizard)
+  automaton --run          Start the standard runtime (Conway setup may be required)
+  automaton --run-local   Start Qwen locally without Conway API access
   automaton --setup        Re-run the interactive setup wizard
   automaton --configure    Edit configuration (providers, model, treasury, general)
   automaton --pick-model   Interactively pick the active inference model
@@ -119,6 +124,12 @@ Environment:
     process.exit(0);
   }
 
+  if (args.includes("--run-local")) {
+    process.env.AGENMOTOR_LOCAL_ONLY = "1";
+    await run();
+    return;
+  }
+
   if (args.includes("--run")) {
     await run();
     return;
@@ -175,16 +186,36 @@ Version:    ${config.version}
 async function run(): Promise<void> {
   logger.info(`[${new Date().toISOString()}] Conway Automaton v${VERSION} starting...`);
 
-  // Load config — first run triggers interactive setup wizard
+  // Local-only mode is explicit and must be detected before first-run setup.
+  const localOnly = isLocalOnlyMode();
+
+  // Load config — local-only first run creates a local profile without Conway provisioning.
   let config = loadConfig();
-  if (!config) {
+  if (!config && localOnly) {
+    const { account } = await getWallet();
+    config = createConfig({
+      name: process.env.AGENMOTOR_NAME?.trim() || "Agenmotor Local",
+      genesisPrompt: "You are Agenmotor, a local-first AI agent powered by Qwen. Respect human approval, never move money, never publish externally, and never access remote services in local-only mode.",
+      creatorAddress: account.address,
+      registeredWithConway: false,
+      sandboxId: "",
+      walletAddress: account.address,
+      apiKey: "",
+    });
+    saveConfig(config);
+    logger.info("Created a local Agenmotor profile; no Conway setup or API key was used.");
+  } else if (!config) {
     const { runSetupWizard } = await import("./setup/wizard.js");
     config = await runSetupWizard();
   }
+  if (localOnly) {
+    config = { ...config, sandboxId: "", socialRelayUrl: undefined };
+    logger.info("LOCAL-ONLY MODE: Qwen inference only; Conway registration, cloud services, social relay, and payments are disabled.");
+  }
 
-  // Load wallet
+  // Load wallet (local identity only; no transaction is signed in local-only mode).
   const { account } = await getWallet();
-  const apiKey = config.conwayApiKey || loadApiKeyFromConfig();
+  const apiKey = localOnly ? "local-only" : (config.conwayApiKey || loadApiKeyFromConfig());
   if (!apiKey) {
     logger.error("No API key found. Run: automaton --provision");
     process.exit(1);
@@ -194,13 +225,35 @@ async function run(): Promise<void> {
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
 
+  // Local-only JARVIS gets a persistent random API secret on first startup.
+  // The secret stays on this machine and is never sent to Conway or committed.
+  if (localOnly && !process.env.JARVIS_SECURE_TOKEN) {
+    const secretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
+    fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: 0o700 });
+    let secureToken: string;
+    if (fs.existsSync(secretPath)) {
+      secureToken = fs.readFileSync(secretPath, "utf8").trim();
+      if (!/^[a-f0-9]{64}$/i.test(secureToken)) {
+        throw new Error("Invalid local JARVIS token file. Remove it and restart to regenerate.");
+      }
+    } else {
+      secureToken = randomBytes(32).toString("hex");
+      fs.writeFileSync(secretPath, secureToken + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
+    }
+    process.env.JARVIS_SECURE_TOKEN = secureToken;
+    logger.info(`JARVIS API token initialized locally at ${secretPath}; use its contents as the gateway Bearer token.`);
+  }
+
+  // A fresh local database needs an active goal before JARVIS can enqueue tasks.
+  if (localOnly && db.raw.prepare("SELECT id FROM goals WHERE status = 'active' LIMIT 1").get() === undefined) {
+    db.raw.prepare(
+      "INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, 'active', datetime('now'))",
+    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de JARVIS.");
+  }
+
   // One Qwen-only inference client is shared by the main agent, orchestrator,
   // local workers, and the conversational assistant API.
-  const providerConfigPath = path.join(
-    process.env.HOME || process.cwd(),
-    ".automaton",
-    "inference-providers.json",
-  );
+  const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
   const providerRegistry = ProviderRegistry.fromConfig(providerConfigPath);
   providerRegistry.configureQwenLocalOnly();
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
@@ -241,9 +294,9 @@ async function run(): Promise<void> {
     sandboxId: config.sandboxId,
   });
 
-  // Register automaton identity (one-time, immutable)
+  // Remote identity registration is never attempted in local-only mode.
   const registrationState = db.getIdentity("conwayRegistrationStatus");
-  if (registrationState !== "registered") {
+  if (!localOnly && registrationState !== "registered") {
     try {
       const genesisPromptHash = config.genesisPrompt
         ? keccak256(toHex(config.genesisPrompt))
@@ -273,7 +326,7 @@ async function run(): Promise<void> {
 
   // Create social client
   let social: SocialClientInterface | undefined;
-  if (config.socialRelayUrl) {
+  if (!localOnly && config.socialRelayUrl) {
     social = createSocialClient(config.socialRelayUrl, account);
     logger.info(`[${new Date().toISOString()}] Social relay: ${config.socialRelayUrl}`);
   }
@@ -287,7 +340,7 @@ async function run(): Promise<void> {
   // Load and sync heartbeat config
   const heartbeatConfigPath = resolvePath(config.heartbeatConfigPath);
   const heartbeatConfig = loadHeartbeatConfig(heartbeatConfigPath);
-  syncHeartbeatToDb(heartbeatConfig, db);
+  if (!localOnly) syncHeartbeatToDb(heartbeatConfig, db);
 
   // Load skills
   const skillsDir = config.skillsDir || "~/.automaton/skills";
@@ -299,19 +352,30 @@ async function run(): Promise<void> {
     logger.warn(`[${new Date().toISOString()}] Skills loading failed: ${err.message}`);
   }
 
-  // Initialize state repo (git)
-  try {
-    await initStateRepo(conway);
-    logger.info(`[${new Date().toISOString()}] State repo initialized.`);
-  } catch (err: any) {
-    logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+  // State versioning currently uses shell commands designed for the remote
+  // sandbox. Skip it in local-only mode rather than invoking an incompatible
+  // shell on Windows or touching files outside the local runtime workflow.
+  if (!localOnly) {
+    try {
+      await initStateRepo(conway);
+      logger.info(`[${new Date().toISOString()}] State repo initialized.`);
+    } catch (err: any) {
+      logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+    }
+  } else {
+    logger.info("Local-only mode: remote-sandbox state versioning is disabled.");
   }
 
   // Start the local assistant API. Optional speech/vision adapters remain
   // disabled until local Whisper, TTS, or vision endpoints are configured.
   let assistantGateway: AssistantGateway | undefined;
   try {
-    assistantGateway = new AssistantGateway({ inference: unifiedInference, db });
+    assistantGateway = new AssistantGateway({
+      inference: unifiedInference,
+      db,
+      host: resolveAssistantApiHost(),
+      jarvisBridge: new JarvisBridge({ db: db.raw }),
+    });
     const assistantStatus = await assistantGateway.start();
     logger.info(
       `[${new Date().toISOString()}] Assistant API listening at http://${assistantStatus.host}:${assistantStatus.port}`,
@@ -339,8 +403,12 @@ async function run(): Promise<void> {
     },
   });
 
-  heartbeat.start();
-  logger.info(`[${new Date().toISOString()}] Heartbeat daemon started.`);
+  if (!localOnly) {
+    heartbeat.start();
+    logger.info(`[${new Date().toISOString()}] Heartbeat daemon started.`);
+  } else {
+    logger.info("Local-only mode: remote heartbeat tasks are disabled.");
+  }
 
   // Handle graceful shutdown
   const shutdown = () => {
