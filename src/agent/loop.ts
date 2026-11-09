@@ -208,6 +208,14 @@ export async function runAgentLoop(
           // Always spawn an in-process worker. No Conway sandbox creation,
           // top-ups, or paid external execution is permitted by Zero-Spend.
           spawnAgent: async (task: any) => {
+            // The orchestrator may exist for planning, but cannot start local
+            // workers until the runtime authorization gate is enabled.
+            if (!isWorkerExecutionEnabled()) {
+              logger.warn("Local worker spawn blocked: local-only authorization is not enabled", {
+                taskId: task.id,
+              });
+              return null;
+            }
             try {
               return workerPool.spawn(task);
             } catch (error) {
