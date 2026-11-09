@@ -12,7 +12,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference="Stop"
 $uri=[Uri]$BaseUrl
-if ($uri.Scheme -ne "http" -or $uri.Host -notin @("127.0.0.1","localhost","::1")) { throw "Terry solo admite HTTP loopback." }
+if ($uri.Scheme -ne "http" -or -not [Uri]::IsLoopback($uri)) { throw "Terry solo admite HTTP loopback." }
 $BaseUrl=$BaseUrl.TrimEnd("/")
 $token=$env:TERRY_SECURE_TOKEN
 if (-not $token) { $token=$env:ASSISTANT_API_TOKEN }
@@ -53,11 +53,11 @@ function Send-TerryAudio {
 function Get-TerryScreenshot {
  Add-Type -AssemblyName System.Drawing
  Add-Type -AssemblyName System.Windows.Forms
- $bounds=[Windows.Forms.SystemInformation]::VirtualScreen
+ $bounds=[System.Windows.Forms.SystemInformation]::VirtualScreen
  $scale=[Math]::Min(1.0,1280.0/[Math]::Max($bounds.Width,$bounds.Height))
  $width=[Math]::Max(1,[int]($bounds.Width*$scale)); $height=[Math]::Max(1,[int]($bounds.Height*$scale))
- $bitmap=New-Object Drawing.Bitmap($bounds.Width,$bounds.Height)
- $graphics=[Drawing.Graphics]::FromImage($bitmap)
+ $bitmap=New-Object System.Drawing.Bitmap($bounds.Width,$bounds.Height)
+ $graphics=[System.Drawing.Graphics]::FromImage($bitmap)
  $stream=New-Object IO.MemoryStream
  try {
   $graphics.CopyFromScreen($bounds.Left,$bounds.Top,0,0,$bounds.Size)
@@ -65,9 +65,9 @@ function Get-TerryScreenshot {
   $scaledGraphics=[Drawing.Graphics]::FromImage($scaled)
   try {
    $scaledGraphics.DrawImage($bitmap,0,0,$width,$height)
-   $jpeg=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object {$_.MimeType -eq "image/jpeg"} | Select-Object -First 1
-   $parameters=New-Object Drawing.Imaging.EncoderParameters(1)
-   $parameters.Param[0]=New-Object Drawing.Imaging.EncoderParameter([Drawing.Imaging.Encoder]::Quality,[long]65)
+   $jpeg=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object {$_.MimeType -eq "image/jpeg"} | Select-Object -First 1
+   $parameters=New-Object System.Drawing.Imaging.EncoderParameters(1)
+   $parameters.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality,[long]65)
    $scaled.Save($stream,$jpeg,$parameters)
    return $stream.ToArray()
   } finally { $scaledGraphics.Dispose(); $scaled.Dispose() }
@@ -80,16 +80,16 @@ function Send-TerryScreenshot {
 }
 function Speak-Terry([string]$Text) {
  $temp=Join-Path ([IO.Path]::GetTempPath()) ("terry-tts-"+[Guid]::NewGuid().ToString("N")+".wav")
- $client=New-Object Net.Http.HttpClient
+ $client=New-Object System.Net.Http.HttpClient
  try {
-  if ($token) { $client.DefaultRequestHeaders.Authorization=New-Object Net.Http.Headers.AuthenticationHeaderValue("Bearer",$token) }
+  if ($token) { $client.DefaultRequestHeaders.Authorization=New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",$token) }
   $json=ConvertTo-Json @{text=$Text;voice="default"} -Compress
-  $content=New-Object Net.Http.StringContent($json,[Text.Encoding]::UTF8,"application/json")
+  $content=New-Object System.Net.Http.StringContent($json,[Text.Encoding]::UTF8,"application/json")
   $response=$client.PostAsync("$BaseUrl/v1/speech",$content).GetAwaiter().GetResult()
   if (-not $response.IsSuccessStatusCode) { throw "TTS local HTTP $([int]$response.StatusCode)." }
   $audio=$response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
   [IO.File]::WriteAllBytes($temp,$audio)
-  $player=New-Object Media.SoundPlayer($temp)
+  $player=New-Object System.Media.SoundPlayer($temp)
   $player.PlaySync()
   $player.Dispose()
  } finally { $client.Dispose(); Remove-Item $temp -Force -ErrorAction SilentlyContinue }
