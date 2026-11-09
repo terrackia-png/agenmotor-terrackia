@@ -20,17 +20,17 @@ const APPROVAL_TTL_MS = 15 * 60 * 1000;
 const HUMAN_APPROVAL_TOOLS = new Set([
   "transfer_credits", "topup_credits", "fund_child", "x402_fetch",
   "expose_port", "remove_port", "register_domain", "manage_dns",
-  "git_push", "send_message", "message_child", "update_agent_card",
+  "git_push", "send_message", "update_agent_card",
   "give_feedback", "register_erc8004", "create_sandbox",
   "install_npm_package", "install_mcp_server", "install_skill", "remove_skill",
   "spawn_child", "delete_sandbox",
 ]);
 
 export const LOCAL_MODE_TOOL_ALLOWLIST = new Set([
-  "read_file", "list_skills", "list_goals", "get_plan",
+  "list_skills", "list_goals", "get_plan",
   "orchestrator_status", "recall_facts", "remember_fact",
   "view_soul", "view_soul_history", "recall_procedure",
-  "review_memory", "automl_predict",
+  "review_memory",
 ]);
 
 const DANGEROUS_TOOLS = new Set([
