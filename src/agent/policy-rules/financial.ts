@@ -43,7 +43,7 @@ function createHumanApprovalRequiredRule(): PolicyRule {
       return deny(
         "financial.human_approval_required",
         "HUMAN_APPROVAL_REQUIRED",
-        `Action "${request.tool.name}" is blocked until a task-bound, one-use human approval is validated. Incoming verified sale receipts are not covered by this rule.`,
+        `Action "${request.tool.name}" is blocked because this runtime has no validated one-use action-approval path yet. Incoming verified sale receipts are not covered by this rule.`,
       );
     },
   };
