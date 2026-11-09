@@ -19,12 +19,12 @@ export function resolveAssistantApiHost(env: NodeJS.ProcessEnv = process.env): s
 }
 
 /**
- * Worker/orchestrator execution is deliberately held during local-only Phase 1.
- * Phase 2 requires an explicit opt-in after JARVIS task approval is verified.
- * The standard runtime keeps its existing behavior.
+ * Local workers are enabled by default because their executor is constrained:
+ * tasks must be assigned in SQLite, shell commands use a fixed allowlist, and
+ * file access is confined to non-sensitive workspace folders. Operators can
+ * disable the pool explicitly without weakening the tool boundary.
  */
 export function isWorkerExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  // Workers are deliberately disabled in local-only mode. An environment
-  // variable must not bypass missing tool authorization or sandboxing.
-  return !isLocalOnlyMode(env);
+  const setting = env.AGENMOTOR_WORKERS_ENABLED?.trim().toLowerCase();
+  return setting !== "0" && setting !== "false";
 }

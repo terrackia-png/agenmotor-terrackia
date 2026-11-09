@@ -39,17 +39,20 @@ describe("local-only runtime mode", () => {
 });
 
 describe("local worker execution gate", () => {
-  it("keeps workers disabled in local-only mode by default", async () => {
+  it("enables the secured local worker pool by default", async () => {
     const { isWorkerExecutionEnabled } = await import("../runtime/local-mode.js");
-    expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(false);
+    expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(true);
   });
 
-  it("requires explicit Phase 2 opt-in in local-only mode", async () => {
+  it("supports an explicit operator opt-out", async () => {
     const { isWorkerExecutionEnabled } = await import("../runtime/local-mode.js");
     expect(isWorkerExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
-      AGENMOTOR_WORKERS_ENABLED: "1",
-    } as NodeJS.ProcessEnv)).toBe(true);
+      AGENMOTOR_WORKERS_ENABLED: "0",
+    } as NodeJS.ProcessEnv)).toBe(false);
+    expect(isWorkerExecutionEnabled({
+      AGENMOTOR_WORKERS_ENABLED: "false",
+    } as NodeJS.ProcessEnv)).toBe(false);
   });
 
   it("preserves standard runtime behavior outside local-only mode", async () => {

@@ -22,6 +22,7 @@ import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
+import { OUTBOUND_APPROVAL_TOOLS } from "./policy-rules/financial.js";
 
 const logger = createLogger("tools");
 
@@ -283,7 +284,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
       description:
         "Buy Conway compute credits by paying USDC from your wallet via x402. Valid tier amounts: $5, $25, $100, $500, $1000, $2500. Check your USDC balance first with check_usdc_balance.",
       category: "financial",
-      riskLevel: "caution",
+      riskLevel: "dangerous",
       parameters: {
         type: "object",
         properties: {
@@ -3344,6 +3345,18 @@ export async function executeTool(
         error: `Policy denied: ${decision.reasonCode} — ${decision.humanMessage}`,
       };
     }
+  }
+
+  // Defense in depth: callers that omit PolicyEngine/turnContext still cannot execute outbound actions.
+  if (OUTBOUND_APPROVAL_TOOLS.includes(toolName)) {
+    return {
+      id: ulid(),
+      name: toolName,
+      arguments: args,
+      result: "",
+      durationMs: Date.now() - startTime,
+      error: "HUMAN_APPROVAL_REQUIRED: outbound action approval is not yet integrated; operation blocked.",
+    };
   }
 
   try {

@@ -18,6 +18,7 @@ export interface JarvisTaskRequest {
     stage?: string;
     evidence?: string;
     description?: string;
+    requiresHumanApproval?: boolean;
     [key: string]: unknown;
   };
 }
@@ -72,6 +73,20 @@ export class JarvisBridge {
         consumed_at INTEGER
       )
     `);
+
+    // Ensure the durable wake queue exists for older local databases and focused tests.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS wake_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        payload TEXT DEFAULT '{}',
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_wake_unconsumed
+        ON wake_events(created_at) WHERE consumed_at IS NULL;
+    `);
   }
 
   private validateToken(token: string): void {
@@ -114,26 +129,36 @@ export class JarvisBridge {
     }
 
     const taskId = `task_${ulid()}`;
-    const approvalToken = randomBytes(32).toString("hex");
-    const tokenHash = hashToken(approvalToken);
+    const requiresApproval = request.metadata?.requiresHumanApproval === true;
+    const approvalToken = requiresApproval ? randomBytes(32).toString("hex") : undefined;
+    const tokenHash = approvalToken ? hashToken(approvalToken) : undefined;
     const expiresAt = Date.now() + this.approvalTokenTtlMs;
 
     const transaction = this.db.transaction(() => {
       this.db.prepare(`
         INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at)
-        VALUES (?, ?, ?, ?, 'awaiting_approval', ?, datetime('now'))
+        VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
       `).run(
         taskId,
         request.goalId,
         request.title,
         request.metadata?.description || request.title,
+        requiresApproval ? "awaiting_approval" : "pending",
         request.agentRole || "generalist",
       );
 
-      this.db.prepare(`
-        INSERT INTO jarvis_approval_tokens (task_id, token_hash, expires_at, consumed_at)
-        VALUES (?, ?, ?, NULL)
-      `).run(taskId, tokenHash, expiresAt);
+      if (requiresApproval && tokenHash) {
+        this.db.prepare(`
+          INSERT INTO jarvis_approval_tokens (task_id, token_hash, expires_at, consumed_at)
+          VALUES (?, ?, ?, NULL)
+        `).run(taskId, tokenHash, expiresAt);
+      } else {
+        // Internal work enters the queue immediately; it must not wait for a
+        // second human confirmation. The worker tool boundary prevents external actions.
+        this.db.prepare(
+          "INSERT INTO wake_events (source, reason, payload) VALUES (?, ?, ?)",
+        ).run("creator", "JARVIS task submitted", JSON.stringify({ taskId }));
+      }
     });
 
     try {
@@ -145,9 +170,11 @@ export class JarvisBridge {
 
     return {
       taskId,
-      status: "awaiting_approval",
-      approvalToken,
-      message: `Tarea validada y guardada. La aprobación requiere el token de un solo uso, válido durante ${Math.ceil(this.approvalTokenTtlMs / 60000)} minutos.`,
+      status: requiresApproval ? "awaiting_approval" : "queued",
+      ...(approvalToken ? { approvalToken } : {}),
+      message: requiresApproval
+        ? `Tarea validada y guardada. La aprobación requiere el token de un solo uso, válido durante ${Math.ceil(this.approvalTokenTtlMs / 60000)} minutos.`
+        : "Tarea validada y encolada. La ejecución interna comienza automáticamente; las operaciones externas críticas requieren aprobación en su punto de ejecución.",
     };
   }
 
@@ -186,6 +213,12 @@ export class JarvisBridge {
         WHERE id = ? AND status = 'awaiting_approval'
       `).run(taskId);
       if (updated.changes !== 1) throw new Error("JARVIS_TASK_NOT_AWAITING_APPROVAL");
+
+      // Persist the wake-up in the same transaction as approval so an accepted
+      // task cannot be left pending without notifying a sleeping local runtime.
+      this.db.prepare(
+        "INSERT INTO wake_events (source, reason, payload) VALUES (?, ?, ?)",
+      ).run("creator", "JARVIS task approved", JSON.stringify({ taskId }));
     });
 
     transaction();

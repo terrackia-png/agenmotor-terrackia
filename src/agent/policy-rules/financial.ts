@@ -21,6 +21,36 @@ function deny(
 }
 
 /**
+ * Fail closed for outbound financial and publication actions until a
+ * task-bound, one-use human approval is available at the execution boundary.
+ * Incoming verified sale receipts are deliberately not included.
+ */
+export const OUTBOUND_APPROVAL_TOOLS = [
+  "transfer_credits", "fund_child", "x402_fetch", "topup_credits",
+  "register_erc8004", "spawn_child",
+  "publish_product", "publish_course", "publish_content", "publish_hotmart_product", "publish_to_hotmart", "hotmart_publish_product",
+  "pay_invoice", "pay_supplier", "send_payment", "send_money", "make_payment", "transfer_funds",
+  "withdraw", "withdraw_funds", "payout", "create_payout", "refund_payment", "issue_refund", "refund_sale",
+];
+
+function createHumanApprovalRequiredRule(): PolicyRule {
+  return {
+    id: "financial.human_approval_required",
+    description: "Require explicit human approval for outbound payments, transfers, paid requests, and product publication",
+    priority: 300,
+    appliesTo: { by: "name", names: OUTBOUND_APPROVAL_TOOLS },
+    evaluate(request: PolicyRequest): PolicyRuleResult | null {
+      if (!OUTBOUND_APPROVAL_TOOLS.includes(request.tool.name)) return null;
+      return deny(
+        "financial.human_approval_required",
+        "HUMAN_APPROVAL_REQUIRED",
+        `Action "${request.tool.name}" is blocked because this runtime has no validated one-use action-approval path yet. Incoming verified sale receipts are not covered by this rule.`,
+      );
+    },
+  };
+}
+
+/**
  * Deny x402 payments above the configured per-payment max.
  */
 function createX402MaxSingleRule(policy: TreasuryPolicy): PolicyRule {
@@ -301,6 +331,7 @@ export function createFinancialRules(
   treasuryPolicy: TreasuryPolicy,
 ): PolicyRule[] {
   return [
+    createHumanApprovalRequiredRule(),
     createX402MaxSingleRule(treasuryPolicy),
     createX402DomainAllowlistRule(treasuryPolicy),
     createTransferMaxSingleRule(treasuryPolicy),

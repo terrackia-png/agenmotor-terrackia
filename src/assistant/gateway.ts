@@ -297,7 +297,7 @@ export class AssistantGateway {
   private getTask(response: ServerResponse, taskId: string): void {
     this.requireJarvisBridge();
     const task = this.db.raw.prepare(
-      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt FROM task_graph WHERE id = ?",
+      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, result, retry_count AS retryCount, max_retries AS maxRetries, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt FROM task_graph WHERE id = ?",
     ).get(taskId);
     if (!task) throw new Error("JARVIS_TASK_NOT_FOUND");
     writeJson(response, 200, { task });

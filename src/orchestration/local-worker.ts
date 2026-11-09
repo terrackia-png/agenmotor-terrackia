@@ -11,48 +11,15 @@
  */
 
 import { ulid } from "ulid";
-import { exec as execCb } from "node:child_process";
-import { promises as fs } from "node:fs";
-import path from "node:path";
+import { executeSafeWorkerCommand, readWorkerFile, writeWorkerFile } from "./local-worker-security.js";
 import { createLogger } from "../observability/logger.js";
-import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
-import type { ConwayClient } from "../types.js";
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
-}
-
-function localExec(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const proc = execCb(command, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error && !stdout && !stderr) {
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
-    });
-  });
-}
-
-async function localWriteFile(filePath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, content, "utf8");
-}
-
-async function localReadFile(filePath: string): Promise<string> {
-  // Confine reads to the process workspace and reject traversal/symlink escapes.
-  const root = await fs.realpath(process.cwd());
-  const candidate = path.resolve(root, filePath);
-  const resolved = await fs.realpath(candidate);
-  const relative = path.relative(root, resolved);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error("Blocked: read path is outside the workspace");
-  }
-  return fs.readFile(resolved, "utf8");
 }
 
 const logger = createLogger("orchestration.local-worker");
@@ -77,8 +44,6 @@ interface WorkerInferenceClient {
 interface LocalWorkerConfig {
   db: Database;
   inference: WorkerInferenceClient;
-  conway: ConwayClient;
-  workerId: string;
   maxTurns?: number;
 }
 
@@ -111,8 +76,9 @@ export class LocalWorkerPool {
     const address = `local://${workerId}`;
     const abortController = new AbortController();
 
-    const workerPromise = this.runWorker(workerId, task, abortController.signal)
-      .catch((error) => {
+    const workerPromise = new Promise<void>((resolve, reject) => {
+      setImmediate(() => this.runWorker(workerId, task, abortController.signal).then(resolve, reject));
+    }).catch((error) => {
         logger.error("Local worker crashed", error instanceof Error ? error : new Error(String(error)), {
           workerId,
           taskId: task.id,
@@ -152,6 +118,15 @@ export class LocalWorkerPool {
   }
 
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
+    const workerAddress = "local://" + workerId;
+    const claimed = this.config.db.prepare(
+      "UPDATE task_graph SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ? AND status = 'assigned' AND assigned_to = ?",
+    ).run(new Date().toISOString(), task.id, workerAddress);
+    if (claimed.changes !== 1) {
+      logger.warn("Worker refused task without a persisted assignment", { workerId, taskId: task.id });
+      return;
+    }
+
     const maxTurns = this.config.maxTurns ?? MAX_TURNS;
     const tools = this.buildWorkerTools();
     const toolDefs = tools.map((t) => ({
@@ -171,6 +146,7 @@ export class LocalWorkerPool {
 
     const artifacts: string[] = [];
     let finalOutput = "";
+    let finished = false;
     const startedAt = Date.now();
 
     logger.info(`[WORKER ${workerId}] Starting task "${task.title}" (${task.id}), role: ${task.agentRole ?? "generalist"}`);
@@ -255,11 +231,17 @@ export class LocalWorkerPool {
 
       // No tool calls — the model is done (final response)
       finalOutput = response.content || "Task completed.";
+      finished = true;
       logger.info(`[WORKER ${workerId}] Done on turn ${turn + 1} — ${finalOutput.slice(0, 200)}`);
       break;
     }
 
-    // Mark task as completed
+    if (!finished) {
+      failTask(this.config.db, task.id, `Worker exhausted ${maxTurns} turns without a final response`, true);
+      return;
+    }
+
+    // Mark task as completed only after the model emits a final response.
     const duration = Date.now() - startedAt;
     const result: TaskResult = {
       success: true,
@@ -296,9 +278,11 @@ complete this task using the tools available to you and then provide your final 
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- Use exec to run shell commands (install packages, run scripts, etc.)
-- Use write_file to create or modify files.
-- Use read_file to inspect existing files.
+- exec accepts only a fixed allowlist: node --version, pnpm --version, pnpm typecheck, git status --short, git diff --check, git diff --stat, git log -5 --oneline, git branch --show-current.
+- Arbitrary shell commands, network access, package installation, test execution, payments, transfers, and publication are blocked.
+- write_file may modify non-sensitive files only under src and docs. Test files, credentials, configuration, databases, hidden folders, and security-critical runtime/policy/authorization/inference/orchestration files are blocked.
+- read_file is limited to non-sensitive files under src and docs.
+- Never attempt to bypass these boundaries.
 - When done, provide a clear summary of what you accomplished as your final message.
 - If you cannot complete the task, explain why in your final message.
 - Do NOT call tools after you are done. Just give your final text response.
@@ -328,7 +312,7 @@ RULES:
     return [
       {
         name: "exec",
-        description: "Execute a shell command and return stdout/stderr. Use for installing packages, running scripts, building code, etc.",
+        description: "Run an exact allowlisted local command; arbitrary shell, network, package installation, and test execution are blocked.",
         parameters: {
           type: "object",
           properties: {
@@ -337,8 +321,11 @@ RULES:
           },
           required: ["command"],
         },
-        execute: async (_args) => {
-          return "Blocked: ejecución deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          const command = args.command as string;
+          const timeoutMs = typeof args.timeout_ms === "number" ? args.timeout_ms : 30_000;
+          const result = await executeSafeWorkerCommand(command, timeoutMs, process.cwd());
+          return truncateOutput("exit_code: " + result.exitCode + "\nstdout: " + result.stdout + "\nstderr: " + result.stderr, 12_000);
         },
       },
       {
@@ -352,8 +339,11 @@ RULES:
           },
           required: ["path", "content"],
         },
-        execute: async (_args) => {
-          return "Blocked: escritura deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          const filePath = args.path as string;
+          const content = args.content as string;
+          await writeWorkerFile(process.cwd(), filePath, content);
+          return "File written inside workspace: " + filePath;
         },
       },
       {
@@ -368,7 +358,7 @@ RULES:
         },
         execute: async (args) => {
           try {
-            const content = await localReadFile(args.path as string);
+            const content = await readWorkerFile(process.cwd(), args.path as string);
             return content.slice(0, 10_000) || "(empty file)";
           } catch (error) {
             return `read error: ${error instanceof Error ? error.message : String(error)}`;
