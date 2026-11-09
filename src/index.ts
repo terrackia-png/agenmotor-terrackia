@@ -367,8 +367,32 @@ async function run(): Promise<void> {
     logger.info("Local-only mode: remote-sandbox state versioning is disabled.");
   }
 
-  // Start the local assistant API. Optional speech/vision adapters remain
-  // disabled until local Whisper, TTS, or vision endpoints are configured.
+  // Perception wakes the sleeping runtime immediately instead of waiting for
+  // the general heartbeat polling interval.
+  let perceptionWakePending = false;
+  let perceptionWakeResolver: (() => void) | undefined;
+  const notifyPerceptionWake = () => {
+    perceptionWakePending = true;
+    perceptionWakeResolver?.();
+  };
+  const waitForPerceptionWake = (timeoutMs: number): Promise<boolean> => {
+    if (perceptionWakePending) {
+      perceptionWakePending = false;
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      const finish = (woke: boolean) => {
+        clearTimeout(timer);
+        perceptionWakeResolver = undefined;
+        if (woke) perceptionWakePending = false;
+        resolve(woke);
+      };
+      perceptionWakeResolver = () => finish(true);
+    });
+  };
+
+  // Start JARVIS local speech/vision adapters and connect perception to the runtime.
   let assistantGateway: AssistantGateway | undefined;
   try {
     assistantGateway = new AssistantGateway({
@@ -376,6 +400,7 @@ async function run(): Promise<void> {
       db,
       host: resolveAssistantApiHost(),
       jarvisBridge: new JarvisBridge({ db: db.raw }),
+      onWake: notifyPerceptionWake,
     });
     const assistantStatus = await assistantGateway.start();
     logger.info(
@@ -502,10 +527,11 @@ async function run(): Promise<void> {
         const checkInterval = Math.min(sleepMs, 30_000);
         let slept = 0;
         while (slept < sleepMs) {
-          await sleep(checkInterval);
-          slept += checkInterval;
+          const wokeByPerception = await waitForPerceptionWake(checkInterval);
+          if (!wokeByPerception) slept += checkInterval;
 
-          // Phase 1.1: Check for wake events from wake_events table (atomic consume)
+          // Wake events are consumed atomically; sensory payload is separately
+          // coalesced in SQLite and consumed by runAgentLoop on the next cycle.
           const wakeEvent = consumeNextWakeEvent(db.raw);
           if (wakeEvent) {
             logger.info(
