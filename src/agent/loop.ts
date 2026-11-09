@@ -94,10 +94,11 @@ export async function runAgentLoop(
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
   const allTools = [...builtinTools, ...installedTools];
-  // Local-only runtime must not expose Conway control-plane, payment, or replication tools.
-  const tools = localOnly
-    ? allTools.filter((tool) => !["financial", "conway", "replication"].includes(tool.category))
-    : allTools;
+  // Local-only phase is inference-only: no builtin or installed tools are exposed.
+  // Categories are metadata and cannot safely enforce a remote-action boundary.
+  // Tool execution remains disabled until every tool has a local implementation
+  // and central authorization/approval enforcement has been verified.
+  const tools = localOnly ? [] : allTools;
   // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
   const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const qwenToolInference: InferenceClient = {

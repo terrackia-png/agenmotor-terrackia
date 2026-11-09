@@ -44,7 +44,15 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
 }
 
 async function localReadFile(filePath: string): Promise<string> {
-  return fs.readFile(filePath, "utf8");
+  // Confine reads to the process workspace and reject traversal/symlink escapes.
+  const root = await fs.realpath(process.cwd());
+  const candidate = path.resolve(root, filePath);
+  const resolved = await fs.realpath(candidate);
+  const relative = path.relative(root, resolved);
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("Blocked: read path is outside the workspace");
+  }
+  return fs.readFile(resolved, "utf8");
 }
 
 const logger = createLogger("orchestration.local-worker");
