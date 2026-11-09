@@ -37,7 +37,7 @@ export function queuePerception(
     metadata: Object.fromEntries(
       Object.entries(metadata).filter(([key, value]) =>
         /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(key) && typeof value === "string",
-      ).map(([key, value]) => [key, value.slice(0, 120)]),
+      ).map(([key, value]) => [key, value.slice(0, 120)] as const),
     ),
   };
 
