@@ -25,7 +25,7 @@ function deny(
  * task-bound, one-use human approval is available at the execution boundary.
  * Incoming verified sale receipts are deliberately not included.
  */
-const OUTBOUND_APPROVAL_TOOLS = [
+export const OUTBOUND_APPROVAL_TOOLS = [
   "transfer_credits", "fund_child", "x402_fetch", "topup_credits",
   "register_erc8004", "spawn_child",
   "publish_product", "publish_course", "publish_content", "publish_hotmart_product", "publish_to_hotmart", "hotmart_publish_product",
