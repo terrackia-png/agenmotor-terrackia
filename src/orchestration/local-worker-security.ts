@@ -13,7 +13,6 @@ const SAFE_COMMANDS: Record<string, SafeWorkerCommand> = {
   "node --version": { executable: "node", args: ["--version"] },
   "pnpm --version": { executable: "pnpm", args: ["--version"] },
   "pnpm typecheck": { executable: "pnpm", args: ["typecheck"] },
-  "pnpm build": { executable: "pnpm", args: ["build"] },
   "git status --short": { executable: "git", args: ["status", "--short"] },
   "git diff --check": { executable: "git", args: ["diff", "--check"] },
   "git diff --stat": { executable: "git", args: ["diff", "--stat"] },
