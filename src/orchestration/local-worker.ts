@@ -21,6 +21,7 @@ import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
 import { isWorkerExecutionEnabled } from "../runtime/local-mode.js";
+import { authorizeToolAction } from "../agent/tool-authorization.js";
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -40,8 +41,37 @@ function localExec(command: string, timeoutMs: number): Promise<{ stdout: string
 }
 
 async function localWriteFile(filePath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, content, "utf8");
+  const root = await fs.realpath(process.cwd());
+  const candidate = path.resolve(root, filePath);
+  const relative = path.relative(root, candidate);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("Blocked: write path is outside the workspace");
+  }
+  const segments = relative.split(path.sep).map((part) => part.toLowerCase());
+  const protectedNames = new Set([
+    ".env", "wallet.json", "automaton.json", "config.json", "state.db",
+    "constitution.md", "soul.md", "injection-defense.ts", "policy-engine.ts",
+    "tool-authorization.ts", "audit-log.ts",
+  ]);
+  if (segments.some((part) => protectedNames.has(part))
+    || segments.some((part) => [".git", ".automaton", "policy-rules", "self-mod"].includes(part))) {
+    throw new Error("Blocked: protected workspace path");
+  }
+
+  const parent = path.dirname(candidate);
+  await fs.mkdir(parent, { recursive: true });
+  const resolvedParent = await fs.realpath(parent);
+  const parentRelative = path.relative(root, resolvedParent);
+  if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) {
+    throw new Error("Blocked: write parent resolves outside the workspace");
+  }
+  try {
+    const existing = await fs.lstat(candidate);
+    if (existing.isSymbolicLink()) throw new Error("Blocked: symbolic-link writes are not allowed");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  await fs.writeFile(candidate, content, { encoding: "utf8", flag: "w" });
 }
 
 async function localReadFile(filePath: string): Promise<string> {
@@ -294,6 +324,7 @@ export class LocalWorkerPool {
     const artifacts: string[] = [];
     let finalOutput = "";
     let completed = false;
+    let approvalPending = false;
     const startedAt = Date.now();
 
     logger.info(`[WORKER ${workerId}] Starting task "${task.title}" (${task.id}), role: ${task.agentRole ?? "generalist"}`);
@@ -385,8 +416,17 @@ export class LocalWorkerPool {
             content: toolOutput,
             tool_call_id: toolCall.id,
           });
+
+          if (toolOutput.startsWith("APPROVAL_REQUIRED:")) {
+            this.config.db.prepare(
+              "UPDATE task_graph SET status = 'awaiting_approval' WHERE id = ? AND status IN ('running','assigned')",
+            ).run(task.id);
+            approvalPending = true;
+            break;
+          }
         }
 
+        if (approvalPending) return;
         continue;
       }
 
@@ -494,8 +534,17 @@ RULES:
           },
           required: ["command"],
         },
-        execute: async (_args) => {
-          return "Blocked: ejecución deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          const authorization = authorizeToolAction(this.config.db, "exec", args, {
+            actor: workerId,
+            taskId: task.id,
+          });
+          if (!authorization.allowed) {
+            return `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`;
+          }
+          const timeout = Math.min(Math.max(Number(args.timeout_ms) || 30_000, 1_000), 120_000);
+          const result = await localExec(String(args.command || ""), timeout);
+          return `stdout: ${truncateOutput(result.stdout, 8_000)}\nstderr: ${truncateOutput(result.stderr, 4_000)}`;
         },
       },
       {
@@ -509,8 +558,13 @@ RULES:
           },
           required: ["path", "content"],
         },
-        execute: async (_args) => {
-          return "Blocked: escritura deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          try {
+            await localWriteFile(String(args.path || ""), String(args.content || ""));
+            return `File written inside workspace: ${String(args.path)}`;
+          } catch (error) {
+            return `Blocked: ${error instanceof Error ? error.message : String(error)}`;
+          }
         },
       },
       {
