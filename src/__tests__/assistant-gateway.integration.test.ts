@@ -159,7 +159,7 @@ describe("AssistantGateway HTTP integration", () => {
     expect(inferenceChat).not.toHaveBeenCalled();
   });
 
-  it("exposes task creation and status only behind the authenticated gateway and holds tasks for approval", async () => {
+  it("queues internal tasks immediately behind the authenticated gateway", async () => {
     const Database = (await import("better-sqlite3")).default;
     const { MIGRATION_V9 } = await import("../state/schema.js");
     const raw = new Database(":memory:");
@@ -184,22 +184,18 @@ describe("AssistantGateway HTTP integration", () => {
       method: "POST", headers,
       body: JSON.stringify({ goalId: "goal-http", title: "Preparar informe", agentRole: "analyst" }),
     });
-    const task = await created.json() as { taskId: string; status: string; approvalToken: string };
+    const task = await created.json() as { taskId: string; status: string; approvalToken?: string };
     expect(created.status).toBe(202);
-    expect(task.status).toBe("awaiting_approval");
-    expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("awaiting_approval");
+    expect(task.status).toBe("queued");
+    expect(task.approvalToken).toBeUndefined();
+    expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("pending");
 
     const listed = await fetch(`${baseUrl}/v1/tasks`, { headers: { Authorization: `Bearer ${token}` } });
     expect(listed.status).toBe(200);
     expect((await listed.json() as { tasks: unknown[] }).tasks).toHaveLength(1);
 
-    const approved = await fetch(`${baseUrl}/v1/tasks/${task.taskId}/approve`, {
-      method: "POST", headers, body: JSON.stringify({ approvalToken: task.approvalToken }),
-    });
-    expect(approved.status).toBe(200);
-    expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("pending");
     expect(raw.prepare("SELECT source, reason FROM wake_events WHERE consumed_at IS NULL ORDER BY id DESC LIMIT 1").get())
-      .toMatchObject({ source: "creator", reason: "JARVIS task approved" });
+      .toMatchObject({ source: "creator", reason: "JARVIS task submitted" });
     raw.close();
   });
 
@@ -222,7 +218,7 @@ describe("AssistantGateway HTTP integration", () => {
     baseUrl = `http://127.0.0.1:${status.port}`;
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
     const created = await fetch(`${baseUrl}/v1/tasks`, {
-      method: "POST", headers, body: JSON.stringify({ goalId: "goal-reject", title: "No ejecutar" }),
+      method: "POST", headers, body: JSON.stringify({ goalId: "goal-reject", title: "No ejecutar", metadata: { requiresHumanApproval: true } }),
     });
     const task = await created.json() as { taskId: string; approvalToken: string };
     const rejected = await fetch(`${baseUrl}/v1/tasks/${task.taskId}/reject`, {
