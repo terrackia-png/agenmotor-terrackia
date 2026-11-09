@@ -55,6 +55,19 @@ export function requiresHumanApproval(toolName: string): boolean {
   return HUMAN_APPROVAL_TOOLS.has(toolName) || DANGEROUS_TOOLS.has(toolName);
 }
 
+export function validateToolActionInput(toolName: string, args: Record<string, unknown>): string | null {
+  if (toolName === "transfer_credits") {
+    const amount = args.amount_cents;
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+      return "amount_cents must be a positive number.";
+    }
+    if (typeof args.to_address !== "string" || !/^0x[a-fA-F0-9]{40}$/.test(args.to_address)) {
+      return "to_address must be a valid 20-byte hexadecimal address.";
+    }
+  }
+  return null;
+}
+
 export function ensureToolApprovalSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tool_action_approvals (
