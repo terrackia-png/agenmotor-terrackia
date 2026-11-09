@@ -400,7 +400,10 @@ RULES:
 - If you cannot complete the task, explain why in your final message.
 - Do NOT call tools after you are done. Just give your final text response.
 - Be efficient. Minimize unnecessary tool calls.
-- You have a limited number of turns. Do not waste them.`;
+- You have a limited number of turns. Do not waste them.
+- read_file is read-only and confined to the workspace.
+- exec and write_file are intentionally blocked until central authorization and approval controls are implemented.
+- Never claim that a blocked command or write operation succeeded.`;
   }
 
   private buildTaskPrompt(task: TaskNode): string {
