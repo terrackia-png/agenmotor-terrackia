@@ -13,10 +13,21 @@ const guardedTools = [
   "publish_course",
   "publish_content",
   "publish_hotmart_product",
+  "publish_to_hotmart",
+  "hotmart_publish_product",
   "pay_invoice",
   "pay_supplier",
   "send_payment",
   "transfer_funds",
+  "send_money",
+  "make_payment",
+  "withdraw",
+  "withdraw_funds",
+  "payout",
+  "create_payout",
+  "refund_payment",
+  "issue_refund",
+  "refund_sale",
 ];
 
 describe("outbound financial action approval boundary", () => {
