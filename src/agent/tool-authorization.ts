@@ -9,6 +9,7 @@ export interface ToolApprovalRecord {
   taskId: string | null;
   actor: string;
   argsHash: string;
+  args?: Record<string, unknown>;
   status: ToolApprovalStatus;
   createdAt: number;
   expiresAt: number;
@@ -27,7 +28,7 @@ const HUMAN_APPROVAL_TOOLS = new Set([
 ]);
 
 const DANGEROUS_TOOLS = new Set([
-  "exec", "edit_own_file", "revert_last_edit", "reset_to_upstream",
+  "exec", "write_file", "edit_own_file", "revert_last_edit", "reset_to_upstream",
   "pull_upstream", "update_genesis_prompt", "update_soul",
   "remove_port", "delete_sandbox", "switch_model",
 ]);
@@ -60,6 +61,7 @@ export function ensureToolApprovalSchema(db: Database.Database): void {
       task_id TEXT,
       actor TEXT NOT NULL,
       args_hash TEXT NOT NULL,
+      args_json TEXT NOT NULL,
       status TEXT NOT NULL CHECK(status IN ('pending','approved','consumed','expired')),
       created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL,
@@ -71,6 +73,16 @@ export function ensureToolApprovalSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_tool_approvals_action
       ON tool_action_approvals(tool_name, args_hash, status);
   `);
+}
+
+function safeApprovalArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(args)) {
+    result[key] = /token|password|secret|private.?key|credential/i.test(key)
+      ? "[REDACTED]"
+      : typeof value === "string" ? value.slice(0, 4000) : value;
+  }
+  return result;
 }
 
 export function requestToolApproval(
@@ -86,7 +98,7 @@ export function requestToolApproval(
   db.prepare("UPDATE tool_action_approvals SET status = 'expired' WHERE status IN ('pending','approved') AND expires_at <= ?").run(now);
   const existing = db.prepare(`
     SELECT id, tool_name AS toolName, task_id AS taskId, actor, args_hash AS argsHash,
-      status, created_at AS createdAt, expires_at AS expiresAt
+      args_json AS argsJson, status, created_at AS createdAt, expires_at AS expiresAt
     FROM tool_action_approvals
     WHERE tool_name = ? AND args_hash = ? AND status = 'pending' AND expires_at > ?
     ORDER BY created_at DESC LIMIT 1
@@ -99,15 +111,16 @@ export function requestToolApproval(
     taskId: taskId ?? null,
     actor,
     argsHash,
+    args: safeApprovalArgs(args),
     status: "pending",
     createdAt: now,
     expiresAt: now + APPROVAL_TTL_MS,
   };
   db.prepare(`
     INSERT INTO tool_action_approvals
-      (id, tool_name, task_id, actor, args_hash, status, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
-  `).run(record.id, toolName, taskId ?? null, actor, argsHash, now, record.expiresAt);
+      (id, tool_name, task_id, actor, args_hash, args_json, status, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+  `).run(record.id, toolName, taskId ?? null, actor, argsHash, JSON.stringify(record.args), now, record.expiresAt);
   return record;
 }
 
@@ -156,7 +169,82 @@ export function listToolApprovals(db: Database.Database, status: ToolApprovalSta
   db.prepare("UPDATE tool_action_approvals SET status = 'expired' WHERE status IN ('pending','approved') AND expires_at <= ?").run(now);
   return db.prepare(`
     SELECT id, tool_name AS toolName, task_id AS taskId, actor, args_hash AS argsHash,
+      json_extract(args_json, '
+    WHERE status = ?
+    ORDER BY created_at DESC LIMIT 100
+  `).all(status) as ToolApprovalRecord[];
+}
+
+export function approveToolAction(db: Database.Database, approvalId: string): ToolApprovalRecord {
+  ensureToolApprovalSchema(db);
+  const now = Date.now();
+  const result = db.prepare(`
+    UPDATE tool_action_approvals SET status = 'approved', approved_at = ?
+    WHERE id = ? AND status = 'pending' AND expires_at > ?
+  `).run(now, approvalId, now);
+  if (result.changes !== 1) throw new Error("TOOL_APPROVAL_NOT_PENDING_OR_EXPIRED");
+  const task = db.prepare("SELECT task_id AS taskId FROM tool_action_approvals WHERE id = ?").get(approvalId) as { taskId: string | null } | undefined;
+  if (task?.taskId) {
+    db.prepare("UPDATE task_graph SET status = 'pending' WHERE id = ? AND status = 'awaiting_approval'").run(task.taskId);
+  }
+  return db.prepare(`
+    SELECT id, tool_name AS toolName, task_id AS taskId, actor, args_hash AS argsHash,
+      json_extract(args_json, '
+  `).get(approvalId) as ToolApprovalRecord;
+}
+
+export function rejectToolAction(db: Database.Database, approvalId: string): void {
+  ensureToolApprovalSchema(db);
+  const result = db.prepare(`
+    UPDATE tool_action_approvals SET status = 'expired'
+    WHERE id = ? AND status = 'pending'
+  `).run(approvalId);
+  if (result.changes !== 1) throw new Error("TOOL_APPROVAL_NOT_PENDING");
+}
+) AS args, status, created_at AS createdAt, expires_at AS expiresAt
+    FROM tool_action_approvals
+    WHERE status = ?
+    ORDER BY created_at DESC LIMIT 100
+  `).all(status) as ToolApprovalRecord[];
+}
+
+export function approveToolAction(db: Database.Database, approvalId: string): ToolApprovalRecord {
+  ensureToolApprovalSchema(db);
+  const now = Date.now();
+  const result = db.prepare(`
+    UPDATE tool_action_approvals SET status = 'approved', approved_at = ?
+    WHERE id = ? AND status = 'pending' AND expires_at > ?
+  `).run(now, approvalId, now);
+  if (result.changes !== 1) throw new Error("TOOL_APPROVAL_NOT_PENDING_OR_EXPIRED");
+  return db.prepare(`
+    SELECT id, tool_name AS toolName, task_id AS taskId, actor, args_hash AS argsHash,
       status, created_at AS createdAt, expires_at AS expiresAt
+    FROM tool_action_approvals WHERE id = ?
+  `).get(approvalId) as ToolApprovalRecord;
+}
+
+export function rejectToolAction(db: Database.Database, approvalId: string): void {
+  ensureToolApprovalSchema(db);
+  const result = db.prepare(`
+    UPDATE tool_action_approvals SET status = 'expired'
+    WHERE id = ? AND status = 'pending'
+  `).run(approvalId);
+  if (result.changes !== 1) throw new Error("TOOL_APPROVAL_NOT_PENDING");
+}
+) AS args, status, created_at AS createdAt, expires_at AS expiresAt
+    FROM tool_action_approvals WHERE id = ?
+  `).get(approvalId) as ToolApprovalRecord;
+}
+
+export function rejectToolAction(db: Database.Database, approvalId: string): void {
+  ensureToolApprovalSchema(db);
+  const result = db.prepare(`
+    UPDATE tool_action_approvals SET status = 'expired'
+    WHERE id = ? AND status = 'pending'
+  `).run(approvalId);
+  if (result.changes !== 1) throw new Error("TOOL_APPROVAL_NOT_PENDING");
+}
+) AS args, status, created_at AS createdAt, expires_at AS expiresAt
     FROM tool_action_approvals
     WHERE status = ?
     ORDER BY created_at DESC LIMIT 100
