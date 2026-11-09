@@ -238,6 +238,7 @@ export class LocalWorkerPool {
     }
 
     const queue = this.messageQueues.get(to) ?? [];
+    if (queue.length >= 100) return false;
     queue.push({
       id: ulid(),
       fromWorkerId: from,
@@ -289,6 +290,7 @@ export class LocalWorkerPool {
 
     const artifacts: string[] = [];
     let finalOutput = "";
+    let completed = false;
     const startedAt = Date.now();
 
     logger.info(`[WORKER ${workerId}] Starting task "${task.title}" (${task.id}), role: ${task.agentRole ?? "generalist"}`);
@@ -387,12 +389,17 @@ export class LocalWorkerPool {
 
       // No tool calls — the model is done (final response)
       finalOutput = response.content || "Task completed.";
+      completed = true;
       logger.info(`[WORKER ${workerId}] Done on turn ${turn + 1} — ${finalOutput.slice(0, 200)}`);
       break;
     }
 
     if (signal.aborted) {
       failTask(this.config.db, task.id, "Worker aborted before completion", false);
+      return;
+    }
+    if (!completed) {
+      failTask(this.config.db, task.id, `Worker exceeded maximum turn limit (${maxTurns})`, true);
       return;
     }
 
