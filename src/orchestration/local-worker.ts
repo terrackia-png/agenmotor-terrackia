@@ -150,6 +150,7 @@ export class LocalWorkerPool {
 
     const artifacts: string[] = [];
     let finalOutput = "";
+    let finished = false;
     const startedAt = Date.now();
 
     logger.info(`[WORKER ${workerId}] Starting task "${task.title}" (${task.id}), role: ${task.agentRole ?? "generalist"}`);
@@ -234,11 +235,17 @@ export class LocalWorkerPool {
 
       // No tool calls — the model is done (final response)
       finalOutput = response.content || "Task completed.";
+      finished = true;
       logger.info(`[WORKER ${workerId}] Done on turn ${turn + 1} — ${finalOutput.slice(0, 200)}`);
       break;
     }
 
-    // Mark task as completed
+    if (!finished) {
+      failTask(this.config.db, task.id, `Worker exhausted ${maxTurns} turns without a final response`, true);
+      return;
+    }
+
+    // Mark task as completed only after the model emits a final response.
     const duration = Date.now() - startedAt;
     const result: TaskResult = {
       success: true,
