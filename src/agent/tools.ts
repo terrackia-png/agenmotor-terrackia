@@ -22,6 +22,7 @@ import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
+import { isToolExecutionEnabled } from "../runtime/local-mode.js";
 
 const logger = createLogger("tools");
 
@@ -3309,8 +3310,22 @@ export async function executeTool(
     sessionSpend: SpendTrackerInterface;
   },
 ): Promise<ToolCallResult> {
-  const tool = tools.find((t) => t.name === toolName);
   const startTime = Date.now();
+
+  // Enforce local-only restrictions at the execution boundary, not only in
+  // the tool list sent to the model. This also blocks direct/internal callers.
+  if (!isToolExecutionEnabled()) {
+    return {
+      id: ulid(),
+      name: toolName,
+      arguments: args,
+      result: "",
+      durationMs: Date.now() - startTime,
+      error: "Tool execution disabled in local-only mode pending central authorization.",
+    };
+  }
+
+  const tool = tools.find((t) => t.name === toolName);
 
   if (!tool) {
     return {
