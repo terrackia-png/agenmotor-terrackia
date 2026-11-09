@@ -124,7 +124,7 @@ export class LocalWorkerPool {
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
     const workerAddress = "local://" + workerId;
     const claimed = this.config.db.prepare(
-      "UPDATE task_graph SET status = " + "'running'" + ", started_at = COALESCE(started_at, ?) WHERE id = ? AND status = " + "'assigned'" + " AND assigned_to = ?",
+      "UPDATE task_graph SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ? AND status = 'assigned' AND assigned_to = ?",
     ).run(new Date().toISOString(), task.id, workerAddress);
     if (claimed.changes !== 1) {
       logger.warn("Worker refused task without a persisted assignment", { workerId, taskId: task.id });
