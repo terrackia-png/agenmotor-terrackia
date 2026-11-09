@@ -1,0 +1,65 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  approveToolAction,
+  authorizeToolAction,
+  consumeToolApproval,
+  listToolApprovals,
+} from "../agent/tool-authorization.js";
+import { createTestDb } from "./mocks.js";
+
+describe("central one-use tool authorization", () => {
+  let db: ReturnType<typeof createTestDb> | undefined;
+
+  afterEach(() => {
+    db?.close();
+    db = undefined;
+  });
+
+  it("holds a financial operation until an authenticated approval is granted, then consumes it once", () => {
+    db = createTestDb();
+    const args = { to_address: "0xrecipient", amount_cents: 2500, reason: "approved test" };
+
+    const request = authorizeToolAction(db.raw, "transfer_credits", args);
+    expect(request.allowed).toBe(false);
+    if (request.allowed) throw new Error("expected approval request");
+    expect(request.approvalId).toBeTruthy();
+
+    const pending = listToolApprovals(db.raw);
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({
+      id: request.approvalId,
+      toolName: "transfer_credits",
+      status: "pending",
+      args: { to_address: "0xrecipient", amount_cents: 2500 },
+    });
+
+    approveToolAction(db.raw, request.approvalId!);
+    expect(consumeToolApproval(db.raw, "transfer_credits", args)).toBe(true);
+    expect(consumeToolApproval(db.raw, "transfer_credits", args)).toBe(false);
+    expect(listToolApprovals(db.raw, "consumed")).toHaveLength(1);
+  });
+
+  it("binds approval to the exact arguments and does not authorize a changed destination or amount", () => {
+    db = createTestDb();
+    const approvedArgs = { to_address: "0xrecipient", amount_cents: 2500 };
+    const request = authorizeToolAction(db.raw, "transfer_credits", approvedArgs);
+    if (request.allowed || !request.approvalId) throw new Error("expected pending approval");
+
+    approveToolAction(db.raw, request.approvalId);
+    expect(consumeToolApproval(db.raw, "transfer_credits", {
+      to_address: "0xattacker",
+      amount_cents: 2500,
+    })).toBe(false);
+    expect(consumeToolApproval(db.raw, "transfer_credits", {
+      to_address: "0xrecipient",
+      amount_cents: 2501,
+    })).toBe(false);
+    expect(consumeToolApproval(db.raw, "transfer_credits", approvedArgs)).toBe(true);
+  });
+
+  it("does not create approval requests for safe internal operations", () => {
+    db = createTestDb();
+    expect(authorizeToolAction(db.raw, "read_file", { path: "README.md" }).allowed).toBe(true);
+    expect(listToolApprovals(db.raw)).toHaveLength(0);
+  });
+});
