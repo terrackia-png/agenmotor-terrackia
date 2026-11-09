@@ -31,3 +31,14 @@ The local worker toolset has no wallet, payment, transfer, product publication, 
 ## Remaining verification
 
 GitHub Actions must pass typecheck, build, and unit/security tests. Live Qwen/llama.cpp tool-call behavior must still be smoke-tested on the Windows host because GitHub-hosted runners cannot reach `127.0.0.1:8080` on the user's PC. Cloud provider billing/free-tier status is not verifiable from repository configuration, so cloud fallback remains disabled by default.
+
+
+## Windows smoke test
+
+After starting llama.cpp/Qwen on `127.0.0.1:8080` and the local JARVIS gateway on `127.0.0.1:8090`, run this from the repository root in PowerShell:
+
+```powershell
+.\\scripts\\verify-local-qwen-workers.ps1
+```
+
+The script prompts for the local gateway token, verifies both loopback health endpoints, submits one internal read-only task, and waits for a worker to read `src/orchestration/local-worker-security.ts` and complete. It does not call payment, transfer, publication, or cloud-provider APIs.
