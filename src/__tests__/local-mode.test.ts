@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLocalOnlyMode, resolveAssistantApiHost, isToolExecutionEnabled, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 import { LocalWorkerPool } from "../orchestration/local-worker.js";
 
@@ -6,6 +6,7 @@ describe("local-only runtime mode", () => {
   const previous = process.env.AGENMOTOR_LOCAL_ONLY;
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (previous === undefined) delete process.env.AGENMOTOR_LOCAL_ONLY;
     else process.env.AGENMOTOR_LOCAL_ONLY = previous;
   });
@@ -59,6 +60,7 @@ describe("local worker execution gate", () => {
   });
 
   it("blocks direct LocalWorkerPool.spawn calls in local-only mode", () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "1");
     const pool = new LocalWorkerPool({
       db: {} as any,
       inference: {} as any,
