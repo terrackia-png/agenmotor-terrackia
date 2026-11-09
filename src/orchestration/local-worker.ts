@@ -61,7 +61,8 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
   }
   const segments = relative.split(path.sep).map((part) => part.toLowerCase());
   const protectedNames = new Set([
-    ".env", "wallet.json", "automaton.json", "config.json", "state.db",
+    ".env", ".npmrc", ".netrc", ".pypirc", "wallet.json", "automaton.json", "config.json",
+    "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json", "secrets.json", "state.db",
     "constitution.md", "soul.md", "injection-defense.ts", "policy-engine.ts",
     "tool-authorization.ts", "audit-log.ts", "tools.ts", "local-mode.ts",
     "local-worker.ts", "gateway.ts", "types.ts", "package.json", "pnpm-lock.yaml",
@@ -101,7 +102,9 @@ async function localReadFile(filePath: string): Promise<string> {
   const basename = segments[segments.length - 1] || "";
   if (segments.some((part) => [".git", ".automaton", ".ssh", ".gnupg", "secrets", "credentials"].includes(part))
     || basename === ".env" || basename.startsWith(".env.")
-    || ["wallet.json", "automaton.json", "config.json", "state.db", "state.db-wal", "state.db-shm"].includes(basename)
+    || [".npmrc", ".netrc", ".pypirc", "wallet.json", "automaton.json", "config.json",
+      "state.db", "state.db-wal", "state.db-shm", "id_rsa", "id_ed25519", "id_ecdsa",
+      "credentials.json", "secrets.json"].includes(basename)
     || basename.startsWith("private-key")
     || basename.endsWith(".key") || basename.endsWith(".pem")) {
     throw new Error("Blocked: sensitive workspace file");
