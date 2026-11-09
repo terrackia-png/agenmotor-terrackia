@@ -24,7 +24,15 @@ export function resolveAssistantApiHost(env: NodeJS.ProcessEnv = process.env): s
  * The standard runtime keeps its existing behavior.
  */
 export function isWorkerExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  // Workers are deliberately disabled in local-only mode. An environment
-  // variable must not bypass missing tool authorization or sandboxing.
+  // Workers remain disabled in local-only mode until authorization and sandboxing exist.
+  // No environment variable may override this safety boundary.
+  return !isLocalOnlyMode(env);
+}
+
+/**
+ * Central execution gate. Local-only mode is inference-only until every tool
+ * has a verified local implementation and authorization/approval enforcement.
+ */
+export function isToolExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return !isLocalOnlyMode(env);
 }
