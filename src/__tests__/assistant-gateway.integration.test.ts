@@ -11,7 +11,7 @@ describe("AssistantGateway HTTP integration", () => {
 
   beforeEach(async () => {
     inferenceChat = vi.fn(async (_params: any) => ({
-      content: "Hola. Soy JARVIS.",
+      content: "Hola. Soy Terry.",
       usage: { inputTokens: 8, outputTokens: 6, totalTokens: 14 },
       metadata: { modelId: "qwen-test", providerId: "local" },
     }));
@@ -64,12 +64,12 @@ describe("AssistantGateway HTTP integration", () => {
       },
       body: JSON.stringify({
         sessionId: "integration-session",
-        messages: [{ role: "user", content: "Hola, JARVIS" }],
+        messages: [{ role: "user", content: "Hola, Terry" }],
       }),
     });
     const body = await response.json() as { text: string; provider: string; sessionId: string };
     expect(response.status).toBe(200);
-    expect(body.text).toContain("JARVIS");
+    expect(body.text).toContain("Terry");
     expect(body.provider).toBe("local");
     expect(body.sessionId).toBe("integration-session");
     expect(inferenceChat).toHaveBeenCalledOnce();
@@ -174,7 +174,7 @@ describe("AssistantGateway HTTP integration", () => {
       inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
       db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
       host: "127.0.0.1", port: 0, token,
-      jarvisBridge: new (await import("../orchestration/jarvis-bridge.js")).JarvisBridge({ db: raw }),
+      terryBridge: new (await import("../orchestration/terry-bridge.js")).TerryBridge({ db: raw }),
     });
     const status = await gateway.start();
     baseUrl = `http://127.0.0.1:${status.port}`;
@@ -216,7 +216,7 @@ describe("AssistantGateway HTTP integration", () => {
       inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
       db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
       host: "127.0.0.1", port: 0, token,
-      jarvisBridge: new (await import("../orchestration/jarvis-bridge.js")).JarvisBridge({ db: raw }),
+      terryBridge: new (await import("../orchestration/terry-bridge.js")).TerryBridge({ db: raw }),
     });
     const status = await gateway.start();
     baseUrl = `http://127.0.0.1:${status.port}`;
