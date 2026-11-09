@@ -4,13 +4,13 @@ Local-only mode enables the in-process worker pool by default. This is not an un
 
 ## Task authorization
 
-1. JARVIS-created external task requests enter `awaiting_approval`.
-2. The one-use, expiring approval token must be validated before JARVIS moves that task to `pending`; approval also inserts a durable wake event so a sleeping local runtime resumes promptly.
-3. The orchestrator assigns a pending task by persisting `status='assigned'` and `assigned_to='local://<worker-id>'`.
-4. The worker starts on the next event-loop turn and atomically claims only that exact persisted assignment, changing it to `running`.
-5. A missing, pending, or differently assigned row is refused before inference or tool execution.
+1. Ordinary JARVIS task requests are authenticated, validated, and inserted directly as `pending`; a durable wake event resumes a sleeping runtime.
+2. Only requests explicitly marked `metadata.requiresHumanApproval=true` enter `awaiting_approval` and receive an expiring, one-use token.
+3. The one-use token must be validated before JARVIS moves a flagged task to `pending`; approval and its wake event are persisted in one transaction.
+4. The orchestrator assigns a pending task by persisting `status='assigned'` and `assigned_to='local://<worker-id>'`.
+5. The worker atomically claims only that exact persisted assignment, changing it to `running`; missing, pending, or differently assigned rows are refused before inference or tool execution.
 
-Tasks decomposed internally by the orchestrator are ordinary pending graph nodes. Workers do not ask for a new human approval for each internal subtask.
+Tasks decomposed internally by the orchestrator and ordinary user-requested internal tasks proceed without repeated human approval. External tool actions must enforce their own risk policy at execution time; the local worker toolset has no critical external-action capabilities.
 
 ## Worker tools
 
