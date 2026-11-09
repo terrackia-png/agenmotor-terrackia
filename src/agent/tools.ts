@@ -26,6 +26,33 @@ import { isLocalOnlyMode, isToolExecutionEnabled } from "../runtime/local-mode.j
 import { authorizeToolAction, LOCAL_MODE_TOOL_ALLOWLIST, requiresHumanApproval } from "./tool-authorization.js";
 
 const logger = createLogger("tools");
+const ORIGINAL_TOOL_EXECUTORS = new WeakMap<AutomatonTool, AutomatonTool["execute"]>();
+
+function executeRawTool(tool: AutomatonTool, args: Record<string, unknown>, context: ToolContext): Promise<string> {
+  const executor = ORIGINAL_TOOL_EXECUTORS.get(tool) ?? tool.execute;
+  return executor(args, context);
+}
+
+function protectDirectToolExecution(tools: AutomatonTool[]): AutomatonTool[] {
+  return tools.map((tool) => {
+    const original = tool.execute;
+    ORIGINAL_TOOL_EXECUTORS.set(tool, original);
+    tool.execute = async (args, context) => {
+      if (isLocalOnlyMode() && !LOCAL_MODE_TOOL_ALLOWLIST.has(tool.name)
+        && !requiresHumanApproval(tool.name) && tool.riskLevel !== "dangerous") {
+        return "Blocked: LOCAL_ONLY_TOOL_NOT_ALLOWLISTED";
+      }
+      if (requiresHumanApproval(tool.name) || tool.riskLevel === "dangerous") {
+        const authorization = authorizeToolAction(context.db.raw, tool.name, args);
+        if (!authorization.allowed) {
+          return `Blocked: APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`;
+        }
+      }
+      return original(args, context);
+    };
+    return Object.freeze(tool);
+  });
+}
 
 // Tools whose results come from external sources and need sanitization
 const EXTERNAL_SOURCE_TOOLS = new Set([
@@ -86,7 +113,7 @@ function isForbiddenCommand(command: string, sandboxId: string): string | null {
 // ─── Built-in Tools ────────────────────────────────────────────
 
 export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
-  return [
+  const tools: AutomatonTool[] = [
 
     // OKX_AGENTIC_WALLET_STATUS_V1
     {
@@ -3218,6 +3245,7 @@ Model: ${ctx.inference.getDefaultModel()}
     },
 
   ];
+  return protectDirectToolExecution(tools);
 }
 
 /**
@@ -3379,7 +3407,7 @@ export async function executeTool(
   }
 
   try {
-    let result = await tool.execute(args, context);
+    let result = await executeRawTool(tool, args, context);
 
     // Sanitize results from external source tools
     if (EXTERNAL_SOURCE_TOOLS.has(toolName)) {
