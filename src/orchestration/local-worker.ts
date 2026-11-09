@@ -565,7 +565,7 @@ RULES:
         execute: async (args) => {
           const authorization = authorizeToolAction(this.config.db, "exec", args, {
             actor: workerId,
-            taskId: task.id,
+            taskId,
             allowSafeLocalExec: true,
           });
           if (!authorization.allowed) {
