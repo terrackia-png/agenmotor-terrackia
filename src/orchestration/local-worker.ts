@@ -81,6 +81,7 @@ interface LocalWorkerConfig {
   conway: ConwayClient;
   workerId: string;
   maxTurns?: number;
+  maxConcurrentWorkers?: number;
 }
 
 interface WorkerToolResult {
@@ -97,10 +98,33 @@ interface WorkerTool {
   execute: (args: Record<string, unknown>) => Promise<string>;
 }
 
-export class LocalWorkerPool {
-  private activeWorkers = new Map<string, { promise: Promise<void>; taskId: string; abortController: AbortController }>();
+export interface LocalWorkerSnapshot {
+  workerId: string;
+  taskId: string;
+  status: "running" | "stopping";
+  startedAt: string;
+  elapsedMs: number;
+}
 
-  constructor(private readonly config: LocalWorkerConfig) {}
+interface ActiveLocalWorker {
+  promise: Promise<void>;
+  taskId: string;
+  abortController: AbortController;
+  startedAt: number;
+}
+
+export class LocalWorkerPool {
+  private activeWorkers = new Map<string, ActiveLocalWorker>();
+  private shuttingDown = false;
+  private shutdownPromise?: Promise<void>;
+  private readonly maxConcurrentWorkers: number;
+
+  constructor(private readonly config: LocalWorkerConfig) {
+    const configured = Number(config.maxConcurrentWorkers ?? process.env.AGENMOTOR_MAX_LOCAL_WORKERS ?? 3);
+    this.maxConcurrentWorkers = Number.isFinite(configured)
+      ? Math.max(1, Math.min(32, Math.floor(configured)))
+      : 3;
+  }
 
   /**
    * Spawn a local worker for a task. Returns immediately — the worker
@@ -112,11 +136,18 @@ export class LocalWorkerPool {
     if (!isWorkerExecutionEnabled()) {
       throw new Error("Local worker execution disabled pending central authorization.");
     }
+    if (this.shuttingDown) {
+      throw new Error("Local worker pool is shutting down; new tasks are rejected.");
+    }
+    if (this.activeWorkers.size >= this.maxConcurrentWorkers) {
+      throw new Error(`Local worker capacity reached (${this.maxConcurrentWorkers}).`);
+    }
     const workerId = `local-worker-${ulid()}`;
     const workerName = `worker-${task.agentRole ?? "generalist"}-${workerId.slice(-6)}`;
     const address = `local://${workerId}`;
     const abortController = new AbortController();
 
+    const startedAt = Date.now();
     const workerPromise = this.runWorker(workerId, task, abortController.signal)
       .catch((error) => {
         logger.error("Local worker crashed", error instanceof Error ? error : new Error(String(error)), {
@@ -131,7 +162,7 @@ export class LocalWorkerPool {
         this.activeWorkers.delete(workerId);
       });
 
-    this.activeWorkers.set(workerId, { promise: workerPromise, taskId: task.id, abortController });
+    this.activeWorkers.set(workerId, { promise: workerPromise, taskId: task.id, abortController, startedAt });
 
     return { address, name: workerName, sandboxId: workerId };
   }
@@ -149,12 +180,53 @@ export class LocalWorkerPool {
     return this.activeWorkers.has(id);
   }
 
-  async shutdown(): Promise<void> {
-    for (const [, worker] of this.activeWorkers) {
-      worker.abortController.abort();
+  /** Snapshot the pool without exposing mutable worker internals. */
+  getSnapshot(): LocalWorkerSnapshot[] {
+    const now = Date.now();
+    return [...this.activeWorkers.entries()].map(([workerId, worker]) => ({
+      workerId,
+      taskId: worker.taskId,
+      status: worker.abortController.signal.aborted ? "stopping" : "running",
+      startedAt: new Date(worker.startedAt).toISOString(),
+      elapsedMs: Math.max(0, now - worker.startedAt),
+    }));
+  }
+
+  cancelWorker(addressOrId: string): boolean {
+    const id = addressOrId.replace(/^local:\/\//, "");
+    const worker = this.activeWorkers.get(id);
+    if (!worker) return false;
+    worker.abortController.abort();
+    return true;
+  }
+
+  cancelTask(taskId: string): number {
+    let cancelled = 0;
+    for (const worker of this.activeWorkers.values()) {
+      if (worker.taskId === taskId && !worker.abortController.signal.aborted) {
+        worker.abortController.abort();
+        cancelled += 1;
+      }
     }
-    await Promise.allSettled([...this.activeWorkers.values()].map((w) => w.promise));
-    this.activeWorkers.clear();
+    return cancelled;
+  }
+
+  /** Resolves when all currently active workers have settled. */
+  async waitForIdle(): Promise<void> {
+    while (this.activeWorkers.size > 0) {
+      await Promise.allSettled([...this.activeWorkers.values()].map((worker) => worker.promise));
+    }
+  }
+
+  /** Idempotent, graceful shutdown: reject new work, abort current work, then drain. */
+  async shutdown(): Promise<void> {
+    if (this.shutdownPromise) return this.shutdownPromise;
+    this.shuttingDown = true;
+    this.shutdownPromise = (async () => {
+      for (const worker of this.activeWorkers.values()) worker.abortController.abort();
+      await this.waitForIdle();
+    })();
+    return this.shutdownPromise;
   }
 
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
@@ -204,11 +276,21 @@ export class LocalWorkerPool {
           messages: messages as any,
           tools: toolDefs,
           toolChoice: "auto",
+          signal,
         });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
+        if (signal.aborted) {
+          failTask(this.config.db, task.id, "Worker aborted during inference", false);
+          return;
+        }
         logger.error(`[WORKER ${workerId}] Inference failed on turn ${turn + 1}`, error instanceof Error ? error : new Error(msg));
         failTask(this.config.db, task.id, `Inference failed: ${msg}`, true);
+        return;
+      }
+
+      if (signal.aborted) {
+        failTask(this.config.db, task.id, "Worker aborted after inference", false);
         return;
       }
 
@@ -226,6 +308,10 @@ export class LocalWorkerPool {
 
         // Execute each tool call
         for (const rawToolCall of response.toolCalls) {
+          if (signal.aborted) {
+            failTask(this.config.db, task.id, "Worker aborted before tool execution", false);
+            return;
+          }
           const toolCall = rawToolCall as { id: string; function: { name: string; arguments: string | Record<string, unknown> } };
           const fn = toolCall.function;
           const tool = tools.find((t) => t.name === fn.name);
@@ -263,6 +349,11 @@ export class LocalWorkerPool {
       finalOutput = response.content || "Task completed.";
       logger.info(`[WORKER ${workerId}] Done on turn ${turn + 1} — ${finalOutput.slice(0, 200)}`);
       break;
+    }
+
+    if (signal.aborted) {
+      failTask(this.config.db, task.id, "Worker aborted before completion", false);
+      return;
     }
 
     // Mark task as completed
