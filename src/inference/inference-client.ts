@@ -43,6 +43,7 @@ interface SharedChatParams {
   toolChoice?: "auto" | "none" | "required" | Record<string, unknown>;
   responseFormat?: { type: "json_object" | "text" };
   stream?: boolean;
+  signal?: AbortSignal;
 }
 
 interface UnifiedChatParams extends SharedChatParams {
@@ -194,6 +195,7 @@ export class UnifiedInferenceClient {
         );
         return { result, retries };
       } catch (error) {
+        if (params.signal?.aborted) throw error;
         const retryable = this.isRetryableError(error);
         if (!retryable) {
           throw new ProviderAttemptError({
@@ -233,7 +235,7 @@ export class UnifiedInferenceClient {
       const stream = await client.chat.completions.create({
         ...payload,
         stream: true,
-      } as any);
+      } as any, params.signal ? { signal: params.signal } : undefined);
       const streamed = await this.consumeStreamResponse(stream as any);
       return this.buildUnifiedResult({
         providerId,
@@ -249,7 +251,7 @@ export class UnifiedInferenceClient {
     const completion = await client.chat.completions.create({
       ...payload,
       stream: false,
-    } as any);
+    } as any, params.signal ? { signal: params.signal } : undefined);
 
     const choice = (completion as any).choices?.[0];
     if (!choice?.message) {
