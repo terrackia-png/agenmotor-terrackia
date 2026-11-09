@@ -270,9 +270,10 @@ export class AssistantGateway {
         : message.startsWith("INVALID_") ? 400
         : message.startsWith("JARVIS_UNAUTHORIZED") ? 401
         : message.includes("NOT_FOUND") ? 404
-        : message.includes("AWAITING_APPROVAL") || message.includes("DUPLICATE_TASK") ? 409
+        : message.includes("AWAITING_APPROVAL") || message.includes("DUPLICATE_TASK") || message.includes("TOOL_APPROVAL_NOT_PENDING") ? 409
         : message.includes("EXPIRED") ? 410
-        : message.startsWith("JARVIS_") || message.startsWith("TERRACKIA_") ? 400
+        : message.startsWith("TOOL_APPROVALS_NOT_CONFIGURED") ? 503
+        : message.startsWith("TOOL_APPROVAL_") || message.startsWith("JARVIS_") || message.startsWith("TERRACKIA_") ? 400
         : 502;
       writeJson(response, status, { error: message });
     }
