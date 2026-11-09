@@ -219,7 +219,7 @@ export class LocalWorkerPool {
   }
 
   /** Idempotent, graceful shutdown: reject new work, abort current work, then drain. */
-  async shutdown(): Promise<void> {
+  shutdown(): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shuttingDown = true;
     this.shutdownPromise = (async () => {
