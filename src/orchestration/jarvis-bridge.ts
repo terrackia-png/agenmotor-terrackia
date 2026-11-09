@@ -73,6 +73,20 @@ export class JarvisBridge {
         consumed_at INTEGER
       )
     `);
+
+    // Ensure the durable wake queue exists for older local databases and focused tests.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS wake_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        payload TEXT DEFAULT '{}',
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_wake_unconsumed
+        ON wake_events(created_at) WHERE consumed_at IS NULL;
+    `);
   }
 
   private validateToken(token: string): void {
