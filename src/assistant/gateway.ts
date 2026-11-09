@@ -9,6 +9,7 @@ import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { JarvisBridge } from "../orchestration/jarvis-bridge.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
+import { insertWakeEvent } from "../state/database.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -300,7 +301,11 @@ export class AssistantGateway {
     const body = await readJson(request);
     if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
     const approval = approveToolAction(this.db.raw, approvalId);
-    writeJson(response, 200, { approval, message: "One-use approval granted for the exact recorded action." });
+    insertWakeEvent(this.db.raw, "tool_approval", `Human approved ${approval.toolName}`, {
+      approvalId,
+      taskId: approval.taskId,
+    });
+    writeJson(response, 200, { approval, message: "One-use approval granted for the exact recorded action; waiting agents have been signalled." });
   }
 
   private async rejectToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string): Promise<void> {
@@ -308,6 +313,7 @@ export class AssistantGateway {
     const body = await readJson(request);
     if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
     rejectToolAction(this.db.raw, approvalId);
+    insertWakeEvent(this.db.raw, "tool_approval", "Human rejected a pending tool action", { approvalId });
     writeJson(response, 200, { approvalId, status: "rejected" });
   }
 
