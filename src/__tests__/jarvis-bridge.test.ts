@@ -68,7 +68,8 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
       title: "Update Funnel",
       metadata: {
         stage: "published_verified",
-        evidence: "Se publica asset en /content/bundle.json con hash md5 da39a3ee5e6b4b0d3255bfef95601890"
+        evidence: "Se publica asset en /content/bundle.json con hash md5 da39a3ee5e6b4b0d3255bfef95601890",
+        requiresHumanApproval: true
       }
     });
 
@@ -99,6 +100,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
       token: MOCK_TOKEN,
       goalId: "goal_001",
       title: "Tarea para Aprobar"
+      metadata: { requiresHumanApproval: true },
     });
 
     const approveRes = bridge.approveTask(res.taskId, res.approvalToken!);
@@ -118,11 +120,13 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
       token: MOCK_TOKEN,
       goalId: "goal_001",
       title: "Primera tarea"
+      metadata: { requiresHumanApproval: true },
     });
     const second = await bridge.submitTask({
       token: MOCK_TOKEN,
       goalId: "goal_001",
       title: "Segunda tarea"
+      metadata: { requiresHumanApproval: true },
     });
 
     expect(() => bridge.approveTask(second.taskId, first.approvalToken!))
@@ -134,6 +138,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
       token: MOCK_TOKEN,
       goalId: "goal_001",
       title: "Tarea con aprobación vencida"
+      metadata: { requiresHumanApproval: true },
     });
     db.prepare("UPDATE jarvis_approval_tokens SET expires_at = 0 WHERE task_id = ?").run(res.taskId);
 
