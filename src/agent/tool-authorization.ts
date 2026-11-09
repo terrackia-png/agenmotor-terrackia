@@ -34,7 +34,9 @@ export const LOCAL_MODE_TOOL_ALLOWLIST = new Set([
   "list_skills", "list_goals", "get_plan",
   "orchestrator_status", "recall_facts", "remember_fact",
   "view_soul", "view_soul_history", "recall_procedure",
-  "review_memory",
+  "review_memory", "create_goal", "set_goal", "complete_goal",
+  "cancel_goal", "complete_task", "save_procedure", "note_about_agent",
+  "forget", "system_synopsis", "list_models", "check_inference_spending",
 ]);
 
 const DANGEROUS_TOOLS = new Set([
