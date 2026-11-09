@@ -507,7 +507,7 @@ describe("transfer_credits self-preservation", () => {
       ctx,
     );
     expect(result).toContain("APPROVAL_REQUIRED");
-    expect(conway.transferCalls).toHaveLength(0);
+    expect(conway.creditsCents).toBe(10_000);
   });
 
   it("blocks negative amount", async () => {
