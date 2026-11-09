@@ -21,7 +21,7 @@ describe("LocalWorkerPool lifecycle", () => {
   it("bounds concurrency, exposes worker state, and cancels an in-flight inference", async () => {
     vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
     const inference = {
-      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise<{ content: string; toolCalls?: unknown[] }>((_resolve, reject) => {
         signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       })),
     };
@@ -51,7 +51,7 @@ describe("LocalWorkerPool lifecycle", () => {
   it("makes shutdown idempotent and rejects new workers after shutdown begins", async () => {
     vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
     const inference = {
-      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise<{ content: string; toolCalls?: unknown[] }>((_resolve, reject) => {
         signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       })),
     };
@@ -74,7 +74,7 @@ describe("LocalWorkerPool lifecycle", () => {
   it("routes messages only between active local workers", async () => {
     vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
     const inference = {
-      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise<{ content: string; toolCalls?: unknown[] }>((_resolve, reject) => {
         signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       })),
     };
