@@ -8,7 +8,6 @@ import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { JarvisBridge } from "../orchestration/jarvis-bridge.js";
-import { insertWakeEvent } from "../state/database.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -333,7 +332,6 @@ export class AssistantGateway {
   private async approveTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
     const result = this.requireJarvisBridge().approveTask(taskId, token);
-    insertWakeEvent(this.db.raw, "creator", "JARVIS task approved", { taskId });
     writeJson(response, 200, result);
   }
 
