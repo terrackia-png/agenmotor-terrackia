@@ -14,7 +14,7 @@ Tasks decomposed internally by the orchestrator are ordinary pending graph nodes
 
 ## Worker tools
 
-- `exec`: exact allowlist only — Node version, pnpm version/typecheck/build, and read-only Git status/diff/log/branch commands. No arbitrary shell, network command, package installation, tests, payment, transfer, or publication.
+- `exec`: exact allowlist only — Node version, pnpm version/typecheck, and read-only Git status/diff/log/branch commands. No arbitrary shell, network command, package installation, tests, payment, transfer, or publication.
 - `read_file`: non-sensitive regular files under `src`, `docs`, and `scripts`.
 - `write_file`: non-sensitive text files under those same roots, up to 1 MB.
 - `task_done`: worker completion signal.
