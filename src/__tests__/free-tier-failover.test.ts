@@ -49,6 +49,17 @@ describe("zero-cost provider failover policy", () => {
     registry.configureFreeTierFailover();
     expect(registry.getProviders().find((provider) => provider.id === "gemini")?.enabled).toBe(false);
   });
+
+  it("keeps Qwen as primary while retaining eligible cloud fallbacks in cloud mode", () => {
+    vi.stubEnv("AGENMOTOR_CLOUD_PROVIDERS_ENABLED", "1");
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    const registry = new ProviderRegistry([local, freeCloud]);
+    registry.configureQwenLocalOnly(true);
+    registry.configureFreeTierFailover();
+    expect(registry.resolveCandidates("fast").map((candidate) => candidate.provider.id)).toEqual(["local", "gemini"]);
+    expect(registry.getProviders().find((provider) => provider.id === "local")?.models[0].id)
+      .toBe("Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf");
+  });
 });
 
 describe("provider failover", () => {
