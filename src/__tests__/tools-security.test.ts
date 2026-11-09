@@ -193,13 +193,14 @@ describe("write_file / edit_own_file protection parity", () => {
     }
   });
 
-  it("write_file allows non-protected files", async () => {
+  it("requires one-use approval before writing even non-protected files through builtin tools", async () => {
     const writeTool = tools.find((t) => t.name === "write_file")!;
     const result = await writeTool.execute(
       { path: "/home/automaton/test.txt", content: "safe content" },
       ctx,
     );
-    expect(result).toContain("File written");
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.files["/home/automaton/test.txt"]).toBeUndefined();
   });
 });
 
@@ -413,11 +414,11 @@ describe("exec tool forbidden command patterns", () => {
     expect(result).toContain("Blocked");
   });
 
-  it("allows safe commands", async () => {
+  it("requires approval before executing even a benign shell command", async () => {
     const execTool = tools.find((t) => t.name === "exec")!;
     const result = await execTool.execute({ command: "echo hello" }, ctx);
-    expect(result).toContain("stdout: ok");
-    expect(conway.execCalls.length).toBe(1);
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.execCalls.length).toBe(0);
   });
 });
 
@@ -499,13 +500,14 @@ describe("transfer_credits self-preservation", () => {
     expect(result).toContain("Self-preservation");
   });
 
-  it("allows transfer of less than half balance", async () => {
+  it("requires human approval even when the transfer is below the self-preservation cap", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
       { to_address: "0xrecipient", amount_cents: 4000 },
       ctx,
     );
-    expect(result).toContain("transfer submitted");
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.transferCalls).toHaveLength(0);
   });
 
   it("blocks negative amount", async () => {
@@ -611,17 +613,18 @@ describe("package install inline validation", () => {
     });
   }
 
-  it("install_npm_package allows clean package names", async () => {
+  it("requires human approval before installing a clean package name", async () => {
     const tool = tools.find((t) => t.name === "install_npm_package")!;
-    await tool.execute({ package: "axios" }, ctx);
-    expect(conway.execCalls.length).toBe(1);
-    expect(conway.execCalls[0].command).toBe("npm install -g axios");
+    const result = await tool.execute({ package: "axios" }, ctx);
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.execCalls.length).toBe(0);
   });
 
-  it("install_npm_package allows scoped packages", async () => {
+  it("requires human approval before installing scoped packages", async () => {
     const tool = tools.find((t) => t.name === "install_npm_package")!;
-    await tool.execute({ package: "@conway/automaton" }, ctx);
-    expect(conway.execCalls.length).toBe(1);
+    const result = await tool.execute({ package: "@conway/automaton" }, ctx);
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.execCalls.length).toBe(0);
   });
 });
 
