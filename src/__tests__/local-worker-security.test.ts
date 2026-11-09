@@ -58,6 +58,10 @@ describe("local worker execution boundary", () => {
 
   it("rejects symlinks that escape the workspace for reads and writes", async () => {
     await writeFile(path.join(outside, "secret.txt"), "not for workers");
+    await writeFile(path.join(root, "src", ".env"), "hidden secret");
+    await symlink(path.join(root, "src", ".env"), path.join(root, "src", "alias.ts"), "file");
+    await expect(readWorkerFile(root, "src/alias.ts")).rejects.toThrow(/Blocked/);
+    await expect(resolveWorkerFilePath(root, "src/alias.ts", "write")).rejects.toThrow(/Blocked/);
     await symlink(outside, path.join(root, "src", "escape"), "dir");
     await expect(readWorkerFile(root, "src/escape/secret.txt")).rejects.toThrow(/Blocked/);
     await expect(resolveWorkerFilePath(root, "src/escape/new.ts", "write")).rejects.toThrow(/Blocked/);
