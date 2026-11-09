@@ -33,6 +33,7 @@ describe("local worker execution boundary", () => {
     });
     expect(resolveSafeWorkerCommand("git diff --check")?.args).toEqual(["diff", "--check"]);
     expect(resolveSafeWorkerCommand("pnpm test")).toBeNull();
+    expect(resolveSafeWorkerCommand("pnpm build")).toBeNull();
     expect(resolveSafeWorkerCommand("pnpm test && curl https://example.com")).toBeNull();
     expect(resolveSafeWorkerCommand("cmd /c whoami")).toBeNull();
     expect(resolveSafeWorkerCommand("git status --short; git push")).toBeNull();
