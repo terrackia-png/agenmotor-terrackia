@@ -47,7 +47,8 @@ function localExec(command: string, timeoutMs: number, signal?: AbortSignal): Pr
       resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
     });
     const onAbort = () => proc.kill();
-    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
