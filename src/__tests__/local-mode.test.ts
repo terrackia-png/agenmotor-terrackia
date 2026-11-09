@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { isLocalOnlyMode } from "../runtime/local-mode.js";
+import { isLocalOnlyMode, resolveAssistantApiHost } from "../runtime/local-mode.js";
 
 describe("local-only runtime mode", () => {
   const previous = process.env.AGENMOTOR_LOCAL_ONLY;
@@ -22,6 +22,19 @@ describe("local-only runtime mode", () => {
   it("does not enable local-only mode for arbitrary values", () => {
     process.env.AGENMOTOR_LOCAL_ONLY = "enabled-ish";
     expect(isLocalOnlyMode()).toBe(false);
+  });
+
+  it("forces the assistant API to loopback in local-only mode even if a LAN host is configured", () => {
+    expect(resolveAssistantApiHost({
+      AGENMOTOR_LOCAL_ONLY: "1",
+      ASSISTANT_API_HOST: "0.0.0.0",
+    } as NodeJS.ProcessEnv)).toBe("127.0.0.1");
+  });
+
+  it("preserves an explicitly configured host outside local-only mode", () => {
+    expect(resolveAssistantApiHost({
+      ASSISTANT_API_HOST: "0.0.0.0",
+    } as NodeJS.ProcessEnv)).toBe("0.0.0.0");
   });
 });
 
