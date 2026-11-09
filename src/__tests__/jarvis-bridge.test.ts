@@ -83,6 +83,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
     });
 
     expect(res.status).toBe("awaiting_approval");
+    expect(res.approvalToken).toMatch(/^[a-f0-9]{64}$/);
     expect(res.taskId).toContain("task_");
 
     const taskInDb = db.prepare("SELECT * FROM task_graph WHERE id = ?").get(res.taskId);
