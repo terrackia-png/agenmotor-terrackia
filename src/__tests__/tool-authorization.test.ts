@@ -3,6 +3,7 @@ import {
   approveToolAction,
   authorizeToolAction,
   consumeToolApproval,
+  requiresHumanApproval,
   isSafeLocalCommand,
   listToolApprovals,
 } from "../agent/tool-authorization.js";
@@ -76,6 +77,15 @@ describe("central one-use tool authorization", () => {
       allowSafeLocalExec: true,
     }).allowed).toBe(true);
     expect(listToolApprovals(db.raw)).toHaveLength(0);
+  });
+
+  it("classifies future publication and outbound-payment tools while leaving incoming sale records autonomous", () => {
+    expect(requiresHumanApproval("publish_product")).toBe(true);
+    expect(requiresHumanApproval("create_listing")).toBe(true);
+    expect(requiresHumanApproval("send_campaign")).toBe(true);
+    expect(requiresHumanApproval("withdraw_funds")).toBe(true);
+    expect(requiresHumanApproval("record_sale")).toBe(false);
+    expect(requiresHumanApproval("receive_payment")).toBe(false);
   });
 
 });
