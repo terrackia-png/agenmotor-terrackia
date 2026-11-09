@@ -490,20 +490,20 @@ describe("transfer_credits self-preservation", () => {
     db.close();
   });
 
-  it("blocks transfer of more than half balance", async () => {
+  it("requires human approval for a valid transfer before any balance check or transfer side effect", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
-      { to_address: "0xrecipient", amount_cents: 6000 },
+      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 6000 },
       ctx,
     );
-    expect(result).toContain("Blocked");
-    expect(result).toContain("Self-preservation");
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.creditsCents).toBe(10_000);
   });
 
   it("requires human approval even when the transfer is below the self-preservation cap", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
-      { to_address: "0xrecipient", amount_cents: 4000 },
+      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 4000 },
       ctx,
     );
     expect(result).toContain("APPROVAL_REQUIRED");
@@ -513,7 +513,7 @@ describe("transfer_credits self-preservation", () => {
   it("blocks negative amount", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
-      { to_address: "0xrecipient", amount_cents: -500 },
+      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: -500 },
       ctx,
     );
     expect(result).toContain("Blocked");
@@ -523,7 +523,7 @@ describe("transfer_credits self-preservation", () => {
   it("blocks zero amount", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
-      { to_address: "0xrecipient", amount_cents: 0 },
+      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 0 },
       ctx,
     );
     expect(result).toContain("Blocked");
