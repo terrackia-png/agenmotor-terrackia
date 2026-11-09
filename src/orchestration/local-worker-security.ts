@@ -20,12 +20,21 @@ const SAFE_COMMANDS: Record<string, SafeWorkerCommand> = {
   "git branch --show-current": { executable: "git", args: ["branch", "--show-current"] },
 };
 
-const WRITABLE_ROOTS = new Set(["src", "docs", "scripts"]);
+const ACCESSIBLE_ROOTS = new Set(["src", "docs", "scripts"]);
+const WRITABLE_ROOTS = new Set(["src", "docs"]);
+const PROTECTED_WRITE_SEGMENTS = new Set(["identity", "conway", "heartbeat", "social", "policy-rules", "runtime", "state"]);
+const PROTECTED_WRITE_FILES = new Set(["index.ts", "types.ts", "config.ts", "tools.ts", "loop.ts", "policy-engine.ts", "injection-defense.ts", "spend-tracker.ts", "gateway.ts", "jarvis-bridge.ts", "local-mode.ts", "local-worker.ts", "local-worker-security.ts", "orchestrator.ts", "task-graph.ts", "simple-tracker.ts", "database.ts", "schema.ts", "provider-registry.ts", "inference-client.ts"]);
 const BLOCKED_SEGMENTS = new Set([".git", ".automaton", "node_modules", ".ssh", ".gnupg", "__tests__", "test", "tests"]);
 
 function isInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+function isProtectedWritePath(relativePath: string): boolean {
+  const segments = relativePath.split(path.sep).filter(Boolean);
+  return segments.some((segment) => PROTECTED_WRITE_SEGMENTS.has(segment.toLowerCase()))
+    || PROTECTED_WRITE_FILES.has(path.basename(relativePath).toLowerCase());
 }
 
 function isSensitivePath(relativePath: string): boolean {
@@ -61,11 +70,17 @@ export async function resolveWorkerFilePath(
   if (segments.length === 0 || segments.some((segment) => segment === ".." || segment === ".")) {
     throw new Error("Blocked: path traversal is not allowed");
   }
-  if (!WRITABLE_ROOTS.has(segments[0])) {
+  if (!ACCESSIBLE_ROOTS.has(segments[0])) {
     throw new Error("Blocked: workers may access only src, docs, and scripts");
+  }
+  if (mode === "write" && !WRITABLE_ROOTS.has(segments[0])) {
+    throw new Error("Blocked: workers may write only under src and docs");
   }
   if (isSensitivePath(normalized)) {
     throw new Error("Blocked: sensitive workspace paths are not accessible");
+  }
+  if (mode === "write" && isProtectedWritePath(normalized)) {
+    throw new Error("Blocked: security-critical runtime files are read-only to workers");
   }
 
   const root = await fs.realpath(workspaceRoot);
@@ -104,14 +119,14 @@ export async function resolveWorkerFilePath(
 
   await fs.mkdir(path.dirname(candidate), { recursive: true });
   const realParent = await fs.realpath(path.dirname(candidate));
-  if (!isInside(root, realParent) || isSensitivePath(path.relative(root, realParent))) {
+  if (!isInside(root, realParent) || isSensitivePath(path.relative(root, realParent)) || isProtectedWritePath(path.relative(root, realParent))) {
     throw new Error("Blocked: write path escapes the workspace or targets a protected folder");
   }
 
   try {
     const existing = await fs.realpath(candidate);
     const existingRelative = path.relative(root, existing);
-    if (!isInside(root, existing) || existing === root || isSensitivePath(existingRelative)) {
+    if (!isInside(root, existing) || existing === root || isSensitivePath(existingRelative) || isProtectedWritePath(existingRelative)) {
       throw new Error("Blocked: write target escapes the workspace or targets sensitive data");
     }
     const stat = await fs.stat(existing);
