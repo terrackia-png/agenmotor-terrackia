@@ -13,9 +13,6 @@ const SAFE_COMMANDS: Record<string, SafeWorkerCommand> = {
   "node --version": { executable: "node", args: ["--version"] },
   "pnpm --version": { executable: "pnpm", args: ["--version"] },
   "pnpm typecheck": { executable: "pnpm", args: ["typecheck"] },
-  "pnpm test": { executable: "pnpm", args: ["test"] },
-  "pnpm test:security": { executable: "pnpm", args: ["test:security"] },
-  "pnpm test:financial": { executable: "pnpm", args: ["test:financial"] },
   "pnpm build": { executable: "pnpm", args: ["build"] },
   "git status --short": { executable: "git", args: ["status", "--short"] },
   "git diff --check": { executable: "git", args: ["diff", "--check"] },
@@ -25,7 +22,7 @@ const SAFE_COMMANDS: Record<string, SafeWorkerCommand> = {
 };
 
 const WRITABLE_ROOTS = new Set(["src", "docs", "scripts"]);
-const BLOCKED_SEGMENTS = new Set([".git", ".automaton", "node_modules", ".ssh", ".gnupg"]);
+const BLOCKED_SEGMENTS = new Set([".git", ".automaton", "node_modules", ".ssh", ".gnupg", "__tests__", "test", "tests"]);
 
 function isInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
@@ -35,6 +32,7 @@ function isInside(root: string, candidate: string): boolean {
 function isSensitivePath(relativePath: string): boolean {
   const segments = relativePath.split(/[\\/]+/).filter(Boolean);
   if (segments.some((segment) => BLOCKED_SEGMENTS.has(segment.toLowerCase()))) return true;
+  if (segments.some((segment) => /\\.(?:test|spec)\\.[^.]+$/i.test(segment))) return true;
   return segments.some((segment) =>
     /^(?:\.env(?:\..*)?|.*(?:^|[._-])(?:wallet|secret|token|credential|credentials)(?:[._-].*)?|.*\.(?:pem|key|p12|pfx))$/i.test(segment)
     || /^(?:state|wallet)\.db$/i.test(segment),
