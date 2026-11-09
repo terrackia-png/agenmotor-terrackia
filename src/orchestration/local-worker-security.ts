@@ -20,7 +20,7 @@ const SAFE_COMMANDS: Record<string, SafeWorkerCommand> = {
   "git branch --show-current": { executable: "git", args: ["branch", "--show-current"] },
 };
 
-const ACCESSIBLE_ROOTS = new Set(["src", "docs", "scripts"]);
+const ACCESSIBLE_ROOTS = new Set(["src", "docs"]);
 const WRITABLE_ROOTS = new Set(["src", "docs"]);
 const PROTECTED_WRITE_SEGMENTS = new Set(["identity", "conway", "heartbeat", "social", "policy-rules", "runtime", "state"]);
 const PROTECTED_WRITE_FILES = new Set(["index.ts", "types.ts", "config.ts", "tools.ts", "loop.ts", "policy-engine.ts", "injection-defense.ts", "spend-tracker.ts", "gateway.ts", "jarvis-bridge.ts", "local-mode.ts", "local-worker.ts", "local-worker-security.ts", "orchestrator.ts", "task-graph.ts", "simple-tracker.ts", "database.ts", "schema.ts", "provider-registry.ts", "inference-client.ts"]);
@@ -71,7 +71,7 @@ export async function resolveWorkerFilePath(
     throw new Error("Blocked: path traversal is not allowed");
   }
   if (!ACCESSIBLE_ROOTS.has(segments[0])) {
-    throw new Error("Blocked: workers may access only src, docs, and scripts");
+    throw new Error("Blocked: workers may access only src and docs");
   }
   if (mode === "write" && !WRITABLE_ROOTS.has(segments[0])) {
     throw new Error("Blocked: workers may write only under src and docs");
