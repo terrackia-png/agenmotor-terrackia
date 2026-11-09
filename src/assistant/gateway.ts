@@ -10,6 +10,7 @@ import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { JarvisBridge } from "../orchestration/jarvis-bridge.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 import { insertWakeEvent } from "../state/database.js";
+import { queuePerception } from "./perception.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -24,6 +25,7 @@ export interface AssistantGatewayOptions {
   token?: string;
   fetcher?: typeof fetch;
   jarvisBridge?: JarvisBridge;
+  onWake?: () => void;
 }
 
 interface JsonBody {
@@ -38,6 +40,7 @@ export interface AssistantGatewayStatus {
   speechSynthesisConfigured: boolean;
   visionConfigured: boolean;
   webResearchConfigured: boolean;
+  perceptionPipelineConfigured: boolean;
 }
 
 export function buildAssistantSystemPrompt(): string {
@@ -118,6 +121,7 @@ export class AssistantGateway {
   private readonly token?: string;
   private readonly fetcher: typeof fetch;
   private readonly jarvisBridge?: JarvisBridge;
+  private readonly onWake?: () => void;
   private server?: Server;
 
   constructor(options: AssistantGatewayOptions) {
@@ -128,6 +132,7 @@ export class AssistantGateway {
     this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
     this.fetcher = options.fetcher || fetch;
     this.jarvisBridge = options.jarvisBridge;
+    this.onWake = options.onWake;
 
     // Port 0 asks the operating system for an ephemeral port; useful for safe tests.
     if (!Number.isInteger(this.port) || this.port < 0 || this.port > 65535) {
@@ -175,6 +180,7 @@ export class AssistantGateway {
       speechSynthesisConfigured: Boolean(process.env.TTS_BASE_URL),
       visionConfigured: Boolean(process.env.VISION_BASE_URL && process.env.VISION_MODEL),
       webResearchConfigured: Boolean(process.env.SEARXNG_BASE_URL),
+      perceptionPipelineConfigured: Boolean(process.env.WHISPER_BASE_URL || (process.env.VISION_BASE_URL && process.env.VISION_MODEL)),
     };
   }
 
@@ -255,10 +261,14 @@ export class AssistantGateway {
         await this.chat(request, response);
       } else if (pathname === "/v1/transcribe") {
         await this.transcribe(request, response);
+      } else if (pathname === "/v1/perception/audio") {
+        await this.transcribe(request, response, true);
       } else if (pathname === "/v1/speech") {
         await this.speech(request, response);
       } else if (pathname === "/v1/vision") {
         await this.vision(request, response);
+      } else if (pathname === "/v1/perception/vision") {
+        await this.vision(request, response, true);
       } else if (pathname === "/v1/research") {
         await this.research(request, response);
       } else {
@@ -454,7 +464,7 @@ export class AssistantGateway {
     });
   }
 
-  private async transcribe(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  private async transcribe(request: IncomingMessage, response: ServerResponse, enqueue = false): Promise<void> {
     const base = process.env.WHISPER_BASE_URL;
     if (!base) throw new Error("CAPABILITY_NOT_CONFIGURED: set WHISPER_BASE_URL to a local Whisper-compatible server.");
     const upstream = assertLoopbackUrl(base, "WHISPER_BASE_URL");
@@ -479,7 +489,15 @@ export class AssistantGateway {
     try { parsed = JSON.parse(raw); } catch { parsed = { text: raw }; }
     const text = parsed && typeof parsed === "object" && "text" in parsed
       ? String((parsed as { text: unknown }).text) : raw;
-    writeJson(response, 200, { text, language: body.language || "auto" });
+    const normalizedText = text.trim().slice(0, 6_000);
+    if (enqueue) {
+      queuePerception(this.db, "audio", normalizedText, {
+        language: String(body.language || "auto"),
+        filename,
+      });
+      this.onWake?.();
+    }
+    writeJson(response, 200, { text: normalizedText, language: body.language || "auto", queued: enqueue });
   }
 
   private async speech(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -565,7 +583,7 @@ export class AssistantGateway {
     writeJson(response, 200, { answer: summary.content, sources, model: summary.metadata.modelId, provider: summary.metadata.providerId });
   }
 
-  private async vision(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  private async vision(request: IncomingMessage, response: ServerResponse, enqueue = false): Promise<void> {
     const base = process.env.VISION_BASE_URL;
     const model = process.env.VISION_MODEL;
     if (!base || !model) throw new Error("CAPABILITY_NOT_CONFIGURED: set VISION_BASE_URL and VISION_MODEL to a local vision model server.");
@@ -598,6 +616,11 @@ export class AssistantGateway {
     const parsed = JSON.parse(raw) as { choices?: Array<{ message?: { content?: string } }> };
     const text = parsed.choices?.[0]?.message?.content;
     if (!text) throw new Error("VISION_EMPTY_RESPONSE");
-    writeJson(response, 200, { text, model, provider: "local-vision" });
+    const normalizedText = text.trim().slice(0, 6_000);
+    if (enqueue) {
+      queuePerception(this.db, "vision", normalizedText, { model, mimeType });
+      this.onWake?.();
+    }
+    writeJson(response, 200, { text: normalizedText, model, provider: "local-vision", queued: enqueue });
   }
 }
