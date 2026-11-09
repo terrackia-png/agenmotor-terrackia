@@ -78,6 +78,7 @@ export interface AgentLoopOptions {
   spendTracker?: SpendTrackerInterface;
   onStateChange?: (state: AgentState) => void;
   onTurnComplete?: (turn: AgentTurn) => void;
+  onWorkerPoolReady?: (pool: LocalWorkerPool) => void;
 }
 
 /**
@@ -196,6 +197,7 @@ export async function runAgentLoop(
         workerId: `pool-${identity.name}`,
         maxConcurrentWorkers: config.maxChildren,
       });
+      options.onWorkerPoolReady?.(workerPool);
 
       orchestrator = new Orchestrator({
         db: db.raw,
