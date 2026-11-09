@@ -140,6 +140,7 @@ export async function runAgentLoop(
   // Optional orchestration bootstrap (requires V9 goals/task tables)
   let planModeController: PlanModeController | undefined;
   let orchestrator: Orchestrator | undefined;
+  let workerPool: LocalWorkerPool | undefined;
   let contextManager: ContextManager | undefined;
   let compressionEngine: CompressionEngine | undefined;
 
@@ -188,11 +189,12 @@ export async function runAgentLoop(
 
       // Local worker pool: runs inference-driven agents in-process
       // as async tasks. Falls back from Conway sandbox spawning.
-      const workerPool = new LocalWorkerPool({
+      workerPool = new LocalWorkerPool({
         db: db.raw,
         inference: workerInference,
         conway,
         workerId: `pool-${identity.name}`,
+        maxConcurrentWorkers: config.maxChildren,
       });
 
       orchestrator = new Orchestrator({
@@ -809,6 +811,13 @@ export async function runAgentLoop(
         running = false;
       }
     }
+  }
+
+  // A loop cycle owns its worker pool. Drain it before returning to the
+  // outer sleep/restart loop so no orphaned workers retain the DB or Qwen client.
+  if (workerPool) {
+    await workerPool.shutdown();
+    logger.info("Local worker pool drained at agent-loop boundary.");
   }
 
   log(config, `[LOOP END] Agent loop finished. State: ${db.getAgentState()}`);
