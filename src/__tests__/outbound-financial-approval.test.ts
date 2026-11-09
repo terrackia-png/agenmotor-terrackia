@@ -42,5 +42,14 @@ describe("outbound financial action approval boundary", () => {
     expect(names).not.toContain("sale_received");
     expect(names).not.toContain("payment_received");
     expect(names).not.toContain("hotmart_sale_approved");
+    for (const name of ["sale_received", "payment_received", "hotmart_sale_approved", "capture_payment"]) {
+      const result = rule!.evaluate({
+        tool: { name, riskLevel: "safe", category: "financial" },
+        args: {},
+        context: {},
+        turnContext: { inputSource: "system", turnToolCallCount: 0, sessionSpend: {} },
+      } as any);
+      expect(result, name).toBeNull();
+    }
   });
 });
