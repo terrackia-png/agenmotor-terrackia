@@ -64,6 +64,7 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
     "constitution.md", "soul.md", "injection-defense.ts", "policy-engine.ts",
     "tool-authorization.ts", "audit-log.ts", "tools.ts", "local-mode.ts",
     "local-worker.ts", "gateway.ts", "types.ts", "package.json", "pnpm-lock.yaml",
+    "index.ts", "loop.ts", "task-graph.ts", "jarvis-bridge.ts", "database.ts",
   ]);
   if (segments.some((part) => protectedNames.has(part))
     || segments.some((part) => [".git", ".automaton", ".github", "policy-rules", "self-mod"].includes(part))) {
@@ -97,7 +98,7 @@ async function localReadFile(filePath: string): Promise<string> {
   }
   const segments = relative.split(path.sep).map((part) => part.toLowerCase());
   const basename = segments[segments.length - 1] || "";
-  if (segments.some((part) => [".git", ".automaton"].includes(part))
+  if (segments.some((part) => [".git", ".automaton", ".ssh", ".gnupg", "secrets", "credentials"].includes(part))
     || basename === ".env" || basename.startsWith(".env.")
     || ["wallet.json", "automaton.json", "config.json", "state.db", "state.db-wal", "state.db-shm"].includes(basename)
     || basename.startsWith("private-key")
