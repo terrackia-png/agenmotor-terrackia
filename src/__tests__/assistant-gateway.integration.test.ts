@@ -200,6 +200,8 @@ describe("AssistantGateway HTTP integration", () => {
     });
     expect(approved.status).toBe(200);
     expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("pending");
+    expect(raw.prepare("SELECT source, reason FROM wake_events WHERE consumed_at IS NULL ORDER BY id DESC LIMIT 1").get())
+      .toMatchObject({ source: "creator", reason: "JARVIS task approved" });
     raw.close();
   });
 
