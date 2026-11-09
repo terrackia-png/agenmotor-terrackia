@@ -38,7 +38,7 @@ import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
 import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
-import { isLocalOnlyMode } from "./runtime/local-mode.js";
+import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -370,7 +370,12 @@ async function run(): Promise<void> {
   // disabled until local Whisper, TTS, or vision endpoints are configured.
   let assistantGateway: AssistantGateway | undefined;
   try {
-    assistantGateway = new AssistantGateway({ inference: unifiedInference, db, jarvisBridge: new JarvisBridge({ db: db.raw }) });
+    assistantGateway = new AssistantGateway({
+      inference: unifiedInference,
+      db,
+      host: resolveAssistantApiHost(),
+      jarvisBridge: new JarvisBridge({ db: db.raw }),
+    });
     const assistantStatus = await assistantGateway.start();
     logger.info(
       `[${new Date().toISOString()}] Assistant API listening at http://${assistantStatus.host}:${assistantStatus.port}`,
