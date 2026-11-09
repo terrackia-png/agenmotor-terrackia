@@ -76,8 +76,9 @@ export async function resolveWorkerFilePath(
 
   if (mode === "read") {
     const resolved = await fs.realpath(candidate);
-    if (!isInside(root, resolved) || resolved === root) {
-      throw new Error("Blocked: read path escapes the workspace");
+    const resolvedRelative = path.relative(root, resolved);
+    if (!isInside(root, resolved) || resolved === root || isSensitivePath(resolvedRelative)) {
+      throw new Error("Blocked: read path escapes the workspace or targets sensitive data");
     }
     const stat = await fs.stat(resolved);
     if (!stat.isFile()) throw new Error("Blocked: only regular files can be read");
@@ -103,14 +104,15 @@ export async function resolveWorkerFilePath(
 
   await fs.mkdir(path.dirname(candidate), { recursive: true });
   const realParent = await fs.realpath(path.dirname(candidate));
-  if (!isInside(root, realParent)) {
-    throw new Error("Blocked: write path escapes the workspace");
+  if (!isInside(root, realParent) || isSensitivePath(path.relative(root, realParent))) {
+    throw new Error("Blocked: write path escapes the workspace or targets a protected folder");
   }
 
   try {
     const existing = await fs.realpath(candidate);
-    if (!isInside(root, existing) || existing === root) {
-      throw new Error("Blocked: write target escapes the workspace");
+    const existingRelative = path.relative(root, existing);
+    if (!isInside(root, existing) || existing === root || isSensitivePath(existingRelative)) {
+      throw new Error("Blocked: write target escapes the workspace or targets sensitive data");
     }
     const stat = await fs.stat(existing);
     if (!stat.isFile()) throw new Error("Blocked: only regular files can be overwritten");
