@@ -186,6 +186,12 @@ export class JarvisBridge {
         WHERE id = ? AND status = 'awaiting_approval'
       `).run(taskId);
       if (updated.changes !== 1) throw new Error("JARVIS_TASK_NOT_AWAITING_APPROVAL");
+
+      // Persist the wake-up in the same transaction as approval so an accepted
+      // task cannot be left pending without notifying a sleeping local runtime.
+      this.db.prepare(
+        "INSERT INTO wake_events (source, reason, payload) VALUES (?, ?, ?)",
+      ).run("creator", "JARVIS task approved", JSON.stringify({ taskId }));
     });
 
     transaction();
