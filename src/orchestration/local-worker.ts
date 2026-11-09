@@ -13,11 +13,9 @@
 import { ulid } from "ulid";
 import { executeSafeWorkerCommand, readWorkerFile, writeWorkerFile } from "./local-worker-security.js";
 import { createLogger } from "../observability/logger.js";
-import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
-import type { ConwayClient } from "../types.js";
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -46,8 +44,6 @@ interface WorkerInferenceClient {
 interface LocalWorkerConfig {
   db: Database;
   inference: WorkerInferenceClient;
-  conway: ConwayClient;
-  workerId: string;
   maxTurns?: number;
 }
 
