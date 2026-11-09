@@ -433,9 +433,8 @@ complete this task using the tools available to you and then provide your final 
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- Use exec to run shell commands (install packages, run scripts, etc.)
-- Use write_file to create or modify files.
 - Use read_file to inspect existing files.
+- Do not use exec or write_file; those capabilities are blocked until central authorization and approval controls are implemented.
 - When done, provide a clear summary of what you accomplished as your final message.
 - If you cannot complete the task, explain why in your final message.
 - Do NOT call tools after you are done. Just give your final text response.
