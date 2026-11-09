@@ -226,7 +226,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 10,
     maxTokensPerMinute: 100000,
     priority: 2,
-    enabled: false,
+    enabled: true,
     freeTierOnly: true,
   },
   {
