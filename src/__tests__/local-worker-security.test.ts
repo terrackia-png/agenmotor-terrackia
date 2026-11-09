@@ -54,6 +54,9 @@ describe("local worker execution boundary", () => {
     await expect(resolveWorkerFilePath(root, "src/__tests__/malicious.test.ts", "write")).rejects.toThrow(/Blocked/);
     await expect(resolveWorkerFilePath(root, "src/agent.test.ts", "write")).rejects.toThrow(/Blocked/);
     await expect(resolveWorkerFilePath(root, "docs/wallet.json", "read")).rejects.toThrow(/Blocked/);
+    await expect(resolveWorkerFilePath(root, "src/agent/tools.ts", "write")).rejects.toThrow(/security-critical/);
+    await expect(resolveWorkerFilePath(root, "src/orchestration/local-worker-security.ts", "write")).rejects.toThrow(/security-critical/);
+    await expect(resolveWorkerFilePath(root, "scripts/run-local.ps1", "write")).rejects.toThrow(/only under src and docs/);
   });
 
   it("rejects symlinks that escape the workspace for reads and writes", async () => {
