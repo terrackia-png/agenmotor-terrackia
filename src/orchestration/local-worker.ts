@@ -560,6 +560,7 @@ RULES:
           const authorization = authorizeToolAction(this.config.db, "exec", args, {
             actor: workerId,
             taskId: task.id,
+            allowSafeLocalExec: true,
           });
           if (!authorization.allowed) {
             return `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`;
