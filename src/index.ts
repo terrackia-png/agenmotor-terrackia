@@ -376,7 +376,7 @@ async function run(): Promise<void> {
     perceptionWakeResolver?.();
   };
   const waitForPerceptionWake = (timeoutMs: number): Promise<boolean> => {
-    if (perceptionWakePending && !db.getKV("jarvis_perception_latest")) {
+    if (perceptionWakePending && !db.getKV("terry_perception_latest") && !db.getKV("jarvis_perception_latest")) {
       // The active agent loop already consumed this observation.
       perceptionWakePending = false;
     }

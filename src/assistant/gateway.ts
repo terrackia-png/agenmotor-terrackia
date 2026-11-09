@@ -7,7 +7,7 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
-import { JarvisBridge } from "../orchestration/terry-bridge.js";
+import { TerryBridge } from "../orchestration/terry-bridge.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 import { insertWakeEvent } from "../state/database.js";
 import { queuePerception } from "./perception.js";
@@ -24,7 +24,7 @@ export interface AssistantGatewayOptions {
   port?: number;
   token?: string;
   fetcher?: typeof fetch;
-  jarvisBridge?: JarvisBridge;
+  terryBridge?: TerryBridge;
   onWake?: () => void;
 }
 
@@ -120,7 +120,7 @@ export class AssistantGateway {
   private readonly port: number;
   private readonly token?: string;
   private readonly fetcher: typeof fetch;
-  private readonly jarvisBridge?: JarvisBridge;
+  private readonly terryBridge?: TerryBridge;
   private readonly onWake?: () => void;
   private server?: Server;
 
@@ -129,9 +129,9 @@ export class AssistantGateway {
     this.db = options.db;
     this.host = options.host || process.env.ASSISTANT_API_HOST || "127.0.0.1";
     this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
-    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
+    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.TERRY_SECURE_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
     this.fetcher = options.fetcher || fetch;
-    this.jarvisBridge = options.jarvisBridge;
+    this.terryBridge = options.terryBridge;
     this.onWake = options.onWake;
 
     // Port 0 asks the operating system for an ephemeral port; useful for safe tests.
@@ -277,24 +277,24 @@ export class AssistantGateway {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const status = message === "REQUEST_TOO_LARGE" ? 413
-        : message.startsWith("CAPABILITY_NOT_CONFIGURED") || message === "JARVIS_NOT_CONFIGURED" ? 503
+        : message.startsWith("CAPABILITY_NOT_CONFIGURED") || message === "TERRY_NOT_CONFIGURED" ? 503
         : message.startsWith("INVALID_") ? 400
-        : message.startsWith("JARVIS_UNAUTHORIZED") ? 401
+        : message.startsWith("TERRY_UNAUTHORIZED") ? 401
         : message.includes("NOT_FOUND") ? 404
         : message.includes("AWAITING_APPROVAL") || message.includes("DUPLICATE_TASK") || message.includes("TOOL_APPROVAL_NOT_PENDING") ? 409
         : message.includes("EXPIRED") ? 410
         : message.startsWith("TOOL_APPROVALS_NOT_CONFIGURED") ? 503
-        : message.startsWith("TOOL_APPROVAL_") || message.startsWith("JARVIS_") || message.startsWith("TERRACKIA_") ? 400
+        : message.startsWith("TOOL_APPROVAL_") || message.startsWith("TERRY_") || message.startsWith("TERRACKIA_") ? 400
         : 502;
       writeJson(response, status, { error: message });
     }
   }
 
-  private requireJarvisBridge(): JarvisBridge {
-    if (!this.jarvisBridge || !process.env.JARVIS_SECURE_TOKEN) {
-      throw new Error("JARVIS_NOT_CONFIGURED");
+  private requireTerryBridge(): TerryBridge {
+    if (!this.terryBridge || !(process.env.TERRY_SECURE_TOKEN || process.env.JARVIS_SECURE_TOKEN)) {
+      throw new Error("TERRY_NOT_CONFIGURED");
     }
-    return this.jarvisBridge;
+    return this.terryBridge;
   }
 
   private requireToolApprovalChannel(): void {
@@ -328,7 +328,7 @@ export class AssistantGateway {
   }
 
   private listGoals(response: ServerResponse): void {
-    this.requireJarvisBridge();
+    this.requireTerryBridge();
     const rows = this.db.raw.prepare(
       "SELECT id, title, description, status, created_at AS createdAt, deadline FROM goals WHERE status = 'active' ORDER BY created_at DESC LIMIT 100",
     ).all();
@@ -336,7 +336,7 @@ export class AssistantGateway {
   }
 
   private listTasks(response: ServerResponse): void {
-    this.requireJarvisBridge();
+    this.requireTerryBridge();
     const rows = this.db.raw.prepare(
       "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt FROM task_graph ORDER BY created_at DESC LIMIT 100",
     ).all();
@@ -344,11 +344,11 @@ export class AssistantGateway {
   }
 
   private getTask(response: ServerResponse, taskId: string): void {
-    this.requireJarvisBridge();
+    this.requireTerryBridge();
     const task = this.db.raw.prepare(
       "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt FROM task_graph WHERE id = ?",
     ).get(taskId);
-    if (!task) throw new Error("JARVIS_TASK_NOT_FOUND");
+    if (!task) throw new Error("TERRY_TASK_NOT_FOUND");
     writeJson(response, 200, { task });
   }
 
@@ -360,8 +360,8 @@ export class AssistantGateway {
     }
     const metadata = body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)
       ? body.metadata as Record<string, unknown> : undefined;
-    const result = await this.requireJarvisBridge().submitTask({
-      token: process.env.JARVIS_SECURE_TOKEN!,
+    const result = await this.requireTerryBridge().submitTask({
+      token: (process.env.TERRY_SECURE_TOKEN ?? process.env.JARVIS_SECURE_TOKEN)!,
       goalId: body.goalId,
       title: body.title.trim(),
       agentRole: typeof body.agentRole === "string" ? body.agentRole.slice(0, 80) : undefined,
@@ -380,13 +380,13 @@ export class AssistantGateway {
 
   private async approveTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
-    const result = this.requireJarvisBridge().approveTask(taskId, token);
+    const result = this.requireTerryBridge().approveTask(taskId, token);
     writeJson(response, 200, result);
   }
 
   private async rejectTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
-    const result = this.requireJarvisBridge().rejectTask(taskId, token);
+    const result = this.requireTerryBridge().rejectTask(taskId, token);
     writeJson(response, 200, result);
   }
 
