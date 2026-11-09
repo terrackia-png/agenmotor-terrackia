@@ -236,9 +236,9 @@ export class AssistantGateway {
         this.listTasks(response);
       } else if (method === "GET" && pathname === "/v1/tool-approvals") {
         this.listToolApprovals(response);
-      } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\\/approve$/i.test(pathname)) {
+      } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\/approve$/i.test(pathname)) {
         await this.approveToolAction(request, response, pathname.split("/")[3]);
-      } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\\/reject$/i.test(pathname)) {
+      } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\/reject$/i.test(pathname)) {
         await this.rejectToolAction(request, response, pathname.split("/")[3]);
       } else if (method === "GET" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+$/.test(pathname)) {
         this.getTask(response, pathname.split("/").pop()!);
