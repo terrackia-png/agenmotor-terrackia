@@ -185,6 +185,9 @@ export class UnifiedInferenceClient {
     let retries = 0;
 
     while (true) {
+      if (params.signal?.aborted) {
+        throw new Error("Inference request aborted");
+      }
       try {
         const result = await this.executeSingleRequest(
           resolved.client,
