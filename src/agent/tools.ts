@@ -3383,7 +3383,9 @@ export async function executeTool(
     };
   }
 
-  // Policy evaluation (if engine is provided)
+  // Evaluate hard policy denials before creating/consuming an approval.
+  // Quarantine is translated into a human-approval requirement, not a bypass.
+  let policyQuarantined = false;
   if (policyEngine && turnContext) {
     const request: PolicyRequest = {
       tool,
@@ -3393,21 +3395,20 @@ export async function executeTool(
     };
     const decision = policyEngine.evaluate(request);
     policyEngine.logDecision(decision);
-
-    if (decision.action !== "allow") {
+    if (decision.action === "deny") {
       return {
-        id: ulid(),
-        name: toolName,
-        arguments: args,
-        result: "",
+        id: ulid(), name: toolName, arguments: args, result: "",
         durationMs: Date.now() - startTime,
         error: `Policy denied: ${decision.reasonCode} — ${decision.humanMessage}`,
       };
     }
+    policyQuarantined = decision.action === "quarantine";
   }
 
-  if (requiresHumanApproval(toolName) || tool.riskLevel === "dangerous") {
-    const authorization = authorizeToolAction(context.db.raw, toolName, args, { forceApproval: tool.riskLevel === "dangerous" });
+  if (requiresHumanApproval(toolName) || tool.riskLevel === "dangerous" || policyQuarantined) {
+    const authorization = authorizeToolAction(context.db.raw, toolName, args, {
+      forceApproval: tool.riskLevel === "dangerous" || policyQuarantined,
+    });
     if (!authorization.allowed) {
       return {
         id: ulid(), name: toolName, arguments: args, result: "",
