@@ -468,7 +468,7 @@ export class AssistantGateway {
     const base = process.env.WHISPER_BASE_URL;
     if (!base) throw new Error("CAPABILITY_NOT_CONFIGURED: set WHISPER_BASE_URL to a local Whisper-compatible server.");
     const upstream = assertLoopbackUrl(base, "WHISPER_BASE_URL");
-    const body = await readJson(request);
+    const body = await readJson(request, 34 * 1024 * 1024);
     if (typeof body.audioBase64 !== "string" || !body.audioBase64.trim()) throw new Error("INVALID_AUDIO");
     const audio = Buffer.from(body.audioBase64, "base64");
     if (audio.length === 0 || audio.length > AUDIO_BODY_LIMIT) throw new Error("REQUEST_TOO_LARGE");
