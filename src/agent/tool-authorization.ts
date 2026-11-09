@@ -111,7 +111,9 @@ function safeApprovalArgs(args: Record<string, unknown>): Record<string, unknown
       safe[key] = "[REDACTED]";
     } else if (typeof value === "string") {
       safe[key] = value.slice(0, 4000)
-        .replace(/((?:api[_-]?key|token|password|secret)\s*[=:]\s*)[^\s;&]+/gi, "$1[REDACTED]");
+        .replace(/((?:api[_-]?key|token|password|secret)\s*[=:]\s*)[^\s;&]+/gi, "$1[REDACTED]")
+        .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
+        .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/gi, "$1[REDACTED]@");
     } else {
       safe[key] = value;
     }
