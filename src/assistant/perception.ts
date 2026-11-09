@@ -68,11 +68,18 @@ export function consumePerceptionContext(db: AutomatonDatabase): PerceptionConte
     if ((parsed.source !== "audio" && parsed.source !== "vision")
       || typeof parsed.text !== "string" || !parsed.text.trim()
       || typeof parsed.capturedAt !== "string") return undefined;
+    const metadata = parsed.metadata && typeof parsed.metadata === "object"
+      ? Object.fromEntries(
+        Object.entries(parsed.metadata).filter(([key, value]) =>
+          /^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(key) && typeof value === "string",
+        ).map(([key, value]) => [key, String(value).slice(0, 120)] as const),
+      )
+      : {};
     return {
       source: parsed.source,
       text: parsed.text.slice(0, MAX_CONTEXT_CHARS),
       capturedAt: parsed.capturedAt,
-      metadata: parsed.metadata && typeof parsed.metadata === "object" ? parsed.metadata : {},
+      metadata,
     };
   } catch {
     return undefined;
