@@ -122,6 +122,15 @@ export class LocalWorkerPool {
   }
 
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
+    const workerAddress = "local://" + workerId;
+    const claimed = this.config.db.prepare(
+      "UPDATE task_graph SET status = " + "'running'" + ", started_at = COALESCE(started_at, ?) WHERE id = ? AND status = " + "'assigned'" + " AND assigned_to = ?",
+    ).run(new Date().toISOString(), task.id, workerAddress);
+    if (claimed.changes !== 1) {
+      logger.warn("Worker refused task without a persisted assignment", { workerId, taskId: task.id });
+      return;
+    }
+
     const maxTurns = this.config.maxTurns ?? MAX_TURNS;
     const tools = this.buildWorkerTools();
     const toolDefs = tools.map((t) => ({
@@ -307,8 +316,11 @@ RULES:
           },
           required: ["command"],
         },
-        execute: async (_args) => {
-          return "Blocked: ejecución deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          const command = args.command as string;
+          const timeoutMs = typeof args.timeout_ms === "number" ? args.timeout_ms : 30_000;
+          const result = await executeSafeWorkerCommand(command, timeoutMs, process.cwd());
+          return truncateOutput("exit_code: " + result.exitCode + "\nstdout: " + result.stdout + "\nstderr: " + result.stderr, 12_000);
         },
       },
       {
@@ -322,8 +334,11 @@ RULES:
           },
           required: ["path", "content"],
         },
-        execute: async (_args) => {
-          return "Blocked: escritura deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          const filePath = args.path as string;
+          const content = args.content as string;
+          await writeWorkerFile(process.cwd(), filePath, content);
+          return "File written inside workspace: " + filePath;
         },
       },
       {
@@ -338,7 +353,7 @@ RULES:
         },
         execute: async (args) => {
           try {
-            const content = await localReadFile(args.path as string);
+            const content = await readWorkerFile(process.cwd(), args.path as string);
             return content.slice(0, 10_000) || "(empty file)";
           } catch (error) {
             return `read error: ${error instanceof Error ? error.message : String(error)}`;
