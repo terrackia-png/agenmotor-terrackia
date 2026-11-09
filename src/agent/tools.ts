@@ -3383,17 +3383,6 @@ export async function executeTool(
     };
   }
 
-  if (requiresHumanApproval(toolName) || tool.riskLevel === "dangerous") {
-    const authorization = authorizeToolAction(context.db.raw, toolName, args, { forceApproval: tool.riskLevel === "dangerous" });
-    if (!authorization.allowed) {
-      return {
-        id: ulid(), name: toolName, arguments: args, result: "",
-        durationMs: Date.now() - startTime,
-        error: `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}. Review it through the authenticated local approval API.`,
-      };
-    }
-  }
-
   // Policy evaluation (if engine is provided)
   if (policyEngine && turnContext) {
     const request: PolicyRequest = {
@@ -3413,6 +3402,17 @@ export async function executeTool(
         result: "",
         durationMs: Date.now() - startTime,
         error: `Policy denied: ${decision.reasonCode} — ${decision.humanMessage}`,
+      };
+    }
+  }
+
+  if (requiresHumanApproval(toolName) || tool.riskLevel === "dangerous") {
+    const authorization = authorizeToolAction(context.db.raw, toolName, args, { forceApproval: tool.riskLevel === "dangerous" });
+    if (!authorization.allowed) {
+      return {
+        id: ulid(), name: toolName, arguments: args, result: "",
+        durationMs: Date.now() - startTime,
+        error: `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}. Review it through the authenticated local approval API.`,
       };
     }
   }
