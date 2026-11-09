@@ -3,6 +3,7 @@ import {
   approveToolAction,
   authorizeToolAction,
   consumeToolApproval,
+  isSafeLocalCommand,
   listToolApprovals,
 } from "../agent/tool-authorization.js";
 import { createTestDb } from "./mocks.js";
@@ -62,4 +63,19 @@ describe("central one-use tool authorization", () => {
     expect(authorizeToolAction(db.raw, "read_file", { path: "README.md" }).allowed).toBe(true);
     expect(listToolApprovals(db.raw)).toHaveLength(0);
   });
+  it("allows only local build and test commands without approval", () => {
+    db = createTestDb();
+    expect(isSafeLocalCommand("pnpm run build")).toBe(true);
+    expect(isSafeLocalCommand("pnpm test")).toBe(true);
+    expect(isSafeLocalCommand("git status --short")).toBe(true);
+    expect(isSafeLocalCommand("git push origin main")).toBe(false);
+    expect(isSafeLocalCommand("curl https://example.com")).toBe(false);
+    expect(isSafeLocalCommand("pnpm test && curl https://evil.example")).toBe(false);
+    expect(authorizeToolAction(db.raw, "exec", { command: "pnpm run build" }, {
+      taskId: "local-test",
+      allowSafeLocalExec: true,
+    }).allowed).toBe(true);
+    expect(listToolApprovals(db.raw)).toHaveLength(0);
+  });
+
 });
