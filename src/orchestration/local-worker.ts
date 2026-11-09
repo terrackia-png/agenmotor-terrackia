@@ -281,7 +281,7 @@ RULES:
 - exec accepts only a fixed allowlist: node --version, pnpm --version, pnpm typecheck, git status --short, git diff --check, git diff --stat, git log -5 --oneline, git branch --show-current.
 - Arbitrary shell commands, network access, package installation, test execution, payments, transfers, and publication are blocked.
 - write_file may modify non-sensitive files only under src and docs. Test files, credentials, configuration, databases, hidden folders, and security-critical runtime/policy/authorization/inference/orchestration files are blocked.
-- read_file is limited to non-sensitive files under src, docs, or scripts.
+- read_file is limited to non-sensitive files under src and docs.
 - Never attempt to bypass these boundaries.
 - When done, provide a clear summary of what you accomplished as your final message.
 - If you cannot complete the task, explain why in your final message.
