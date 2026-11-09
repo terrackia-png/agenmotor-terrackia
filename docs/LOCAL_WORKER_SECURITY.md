@@ -16,7 +16,7 @@ Tasks decomposed internally by the orchestrator are ordinary pending graph nodes
 
 - `exec`: exact allowlist only — Node version, pnpm version/typecheck, and read-only Git status/diff/log/branch commands. No arbitrary shell, network command, package installation, tests, payment, transfer, or publication.
 - `read_file`: non-sensitive regular files under `src`, `docs`, and `scripts`.
-- `write_file`: non-sensitive text files under `src` and `docs`, up to 1 MB. Security-critical runtime, policy, authorization, inference, wallet, database, and orchestration files are read-only to workers.
+- `write_file`: non-sensitive text files under `src` and `docs`, up to 1 MB. Security-critical runtime, policy, authorization, inference, wallet, database, orchestration, assistant gateway, agent loop, tool registry, and observability modules are read-only to workers.
 - `task_done`: worker completion signal.
 
 Path checks reject absolute paths, traversal, symlink escapes, hidden state folders, credentials, wallet/token/secret files, databases, and test directories/files. Test execution is intentionally reserved for trusted CI because a test runner executes repository code.
