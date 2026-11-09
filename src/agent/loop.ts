@@ -168,7 +168,7 @@ export async function runAgentLoop(
       // Default local provider is Qwen served by llama.cpp; cloud providers
       // are disabled in the default registry to preserve zero-spend operation.
       const workerInference = {
-        chat: async (params: { tier?: string; messages: any[]; tools?: any[]; maxTokens?: number; temperature?: number; toolChoice?: any }) => {
+        chat: async (params: { tier?: string; messages: any[]; tools?: any[]; maxTokens?: number; temperature?: number; toolChoice?: any; signal?: AbortSignal }) => {
           const tier = params.tier === "reasoning" || params.tier === "cheap" ? params.tier : "fast";
           const response = await unifiedInference.chat({
             tier,
@@ -177,6 +177,7 @@ export async function runAgentLoop(
             maxTokens: params.maxTokens,
             temperature: params.temperature,
             toolChoice: params.toolChoice,
+            signal: params.signal,
           });
           return {
             content: response.content ?? "",
