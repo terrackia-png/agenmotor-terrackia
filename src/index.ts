@@ -385,7 +385,7 @@ async function run(): Promise<void> {
       return Promise.resolve(true);
     }
     return new Promise((resolve) => {
-      let timer: ReturnType<typeof setTimeout>;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (woke: boolean) => {
         if (timer) clearTimeout(timer);
         perceptionWakeResolver = undefined;
