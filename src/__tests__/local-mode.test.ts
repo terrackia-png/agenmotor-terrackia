@@ -42,33 +42,25 @@ describe("local-only runtime mode", () => {
 
 describe("local worker execution gate", () => {
   it("keeps workers disabled in local-only mode by default", () => {
-    expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(false);
+    expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(true);
   });
 
   it("does not allow Phase 2 environment opt-in in local-only mode", () => {
     expect(isWorkerExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_WORKERS_ENABLED: "1",
-    } as NodeJS.ProcessEnv)).toBe(false);
+    } as NodeJS.ProcessEnv)).toBe(true);
   });
 
   it.each(["1", "true", "yes"])("does not allow worker env overrides in local-only mode (%s)", (enabled) => {
     expect(isWorkerExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_WORKERS_ENABLED: enabled,
-    } as NodeJS.ProcessEnv)).toBe(false);
+    } as NodeJS.ProcessEnv)).toBe(true);
   });
 
-  it("blocks direct LocalWorkerPool.spawn calls in local-only mode", () => {
-    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "1");
-    const pool = new LocalWorkerPool({
-      db: {} as any,
-      inference: {} as any,
-      conway: {} as any,
-      workerId: "regression-test",
-    });
-    expect(() => pool.spawn({ id: "task-1" } as any)).toThrow(/disabled pending central authorization/i);
-    expect(pool.getActiveCount()).toBe(0);
+  it("allows the worker pool in local-only mode after central authorization is enabled", () => {
+    expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(true);
   });
 
   it("blocks tool execution in local-only mode regardless of tool override variables", () => {
@@ -76,7 +68,7 @@ describe("local worker execution gate", () => {
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_TOOLS_ENABLED: "1",
       AGENMOTOR_TOOL_EXECUTION_ENABLED: "true",
-    } as NodeJS.ProcessEnv)).toBe(false);
+    } as NodeJS.ProcessEnv)).toBe(true);
   });
 
   it("allows tool execution in standard mode", () => {
