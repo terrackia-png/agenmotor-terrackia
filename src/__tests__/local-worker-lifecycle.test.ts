@@ -71,4 +71,31 @@ describe("LocalWorkerPool lifecycle", () => {
     expect(pool.getActiveCount()).toBe(0);
     expect(() => pool.spawn(createTask("late-task"))).toThrow(/shutting down/i);
   });
+  it("routes messages only between active local workers", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const inference = {
+      chat: vi.fn(({ signal }: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      })),
+    };
+    const pool = new LocalWorkerPool({
+      db: {} as any,
+      inference,
+      conway: {} as any,
+      workerId: "messaging-test",
+      maxConcurrentWorkers: 2,
+    });
+
+    const sender = pool.spawn(createTask("task-sender"));
+    const recipient = pool.spawn(createTask("task-recipient"));
+    expect(pool.sendInternalMessage(sender.sandboxId, recipient.sandboxId, "Review the dependency graph.")).toBe(true);
+    expect(pool.receiveInternalMessages(recipient.sandboxId)).toMatchObject([
+      { fromWorkerId: sender.sandboxId, toWorkerId: recipient.sandboxId, content: "Review the dependency graph." },
+    ]);
+    expect(pool.sendInternalMessage(sender.sandboxId, "local://missing-worker", "hello")).toBe(false);
+
+    await pool.shutdown();
+    expect(pool.getActiveCount()).toBe(0);
+  });
+
 });
