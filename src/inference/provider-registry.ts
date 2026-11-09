@@ -13,6 +13,8 @@ export interface ProviderConfig {
   maxTokensPerMinute: number;
   priority: number;
   enabled: boolean;
+  /** True only when this endpoint is intended to be used under a provider's free tier. */
+  freeTierOnly?: boolean;
 }
 
 export interface ModelConfig {
@@ -205,6 +207,50 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     enabled: false,
   },
   {
+    id: "gemini",
+    name: "Google Gemini API (free tier)",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+    apiKeyEnvVar: "GEMINI_API_KEY",
+    models: (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+      id: "gemini-3.1-flash-lite",
+      tier,
+      contextWindow: 1000000,
+      maxOutputTokens: 8192,
+      costPerInputToken: 0,
+      costPerOutputToken: 0,
+      supportsTools: true,
+      supportsVision: true,
+      supportsStreaming: true,
+    })),
+    maxRequestsPerMinute: 10,
+    maxTokensPerMinute: 100000,
+    priority: 2,
+    enabled: false,
+    freeTierOnly: true,
+  },
+  {
+    id: "groq",
+    name: "Groq API (free plan only)",
+    baseUrl: "https://api.groq.com/openai/v1",
+    apiKeyEnvVar: "GROQ_API_KEY",
+    models: (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+      id: "openai/gpt-oss-20b",
+      tier,
+      contextWindow: 131072,
+      maxOutputTokens: 8192,
+      costPerInputToken: 0,
+      costPerOutputToken: 0,
+      supportsTools: true,
+      supportsVision: false,
+      supportsStreaming: true,
+    })),
+    maxRequestsPerMinute: 30,
+    maxTokensPerMinute: 8000,
+    priority: 3,
+    enabled: false,
+    freeTierOnly: true,
+  },
+  {
     id: "local",
     name: "Local llama.cpp (Qwen3-Coder)",
     baseUrl: process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1",
@@ -241,6 +287,46 @@ export class ProviderRegistry {
       cheap: normalizeTierDefault(tierDefaults.cheap, DEFAULT_TIER_DEFAULTS.cheap),
     };
     this.emergencyStopCredits = emergencyStopCredits;
+  }
+
+  /**
+   * Enables only explicitly configured, credentialed, zero-cost free-tier
+   * providers. Local Qwen remains first; cloud providers are failover only.
+   * This is an opt-in path and never enables paid providers.
+   */
+  configureFreeTierFailover(): void {
+    const cloudOptIn = process.env.AGENMOTOR_CLOUD_PROVIDERS_ENABLED === "1";
+    for (const provider of this.providers) {
+      if (provider.id === "local") {
+        provider.enabled = true;
+        continue;
+      }
+
+      const hasKey = Boolean(process.env[provider.apiKeyEnvVar]?.trim());
+      const hasOnlyZeroCostModels = provider.models.length > 0 &&
+        provider.models.every((model) =>
+          model.costPerInputToken === 0 && model.costPerOutputToken === 0
+        );
+      provider.enabled = cloudOptIn &&
+        provider.enabled &&
+        provider.freeTierOnly === true &&
+        hasKey &&
+        hasOnlyZeroCostModels;
+    }
+
+    const activeFallbacks = this.providers
+      .filter((provider) => provider.id !== "local" && provider.enabled)
+      .sort((a, b) => a.priority - b.priority)
+      .map((provider) => provider.id);
+    const preferredProvider = this.providers.some((provider) => provider.id === "local" && provider.enabled)
+      ? "local"
+      : (activeFallbacks[0] ?? "local");
+
+    this.tierDefaults = {
+      reasoning: { preferredProvider, fallbackOrder: activeFallbacks.filter((id) => id !== preferredProvider) },
+      fast: { preferredProvider, fallbackOrder: activeFallbacks.filter((id) => id !== preferredProvider) },
+      cheap: { preferredProvider, fallbackOrder: activeFallbacks.filter((id) => id !== preferredProvider) },
+    };
   }
 
   configureQwenLocalOnly(): void {
@@ -587,6 +673,7 @@ function normalizeProviders(input: unknown): ProviderConfig[] {
       maxTokensPerMinute: numberOr(candidate.maxTokensPerMinute, fallback?.maxTokensPerMinute ?? 200000),
       priority: numberOr(candidate.priority, fallback?.priority ?? 100),
       enabled: booleanOr(candidate.enabled, fallback?.enabled ?? true),
+      freeTierOnly: booleanOr(candidate.freeTierOnly, fallback?.freeTierOnly ?? false),
     });
   }
 
