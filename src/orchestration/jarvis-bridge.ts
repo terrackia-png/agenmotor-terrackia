@@ -114,26 +114,36 @@ export class JarvisBridge {
     }
 
     const taskId = `task_${ulid()}`;
-    const approvalToken = randomBytes(32).toString("hex");
-    const tokenHash = hashToken(approvalToken);
+    const requiresApproval = request.metadata?.requiresHumanApproval === true;
+    const approvalToken = requiresApproval ? randomBytes(32).toString("hex") : undefined;
+    const tokenHash = approvalToken ? hashToken(approvalToken) : undefined;
     const expiresAt = Date.now() + this.approvalTokenTtlMs;
 
     const transaction = this.db.transaction(() => {
       this.db.prepare(`
         INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at)
-        VALUES (?, ?, ?, ?, 'awaiting_approval', ?, datetime('now'))
+        VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
       `).run(
         taskId,
         request.goalId,
         request.title,
         request.metadata?.description || request.title,
+        requiresApproval ? "awaiting_approval" : "pending",
         request.agentRole || "generalist",
       );
 
-      this.db.prepare(`
-        INSERT INTO jarvis_approval_tokens (task_id, token_hash, expires_at, consumed_at)
-        VALUES (?, ?, ?, NULL)
-      `).run(taskId, tokenHash, expiresAt);
+      if (requiresApproval && tokenHash) {
+        this.db.prepare(`
+          INSERT INTO jarvis_approval_tokens (task_id, token_hash, expires_at, consumed_at)
+          VALUES (?, ?, ?, NULL)
+        `).run(taskId, tokenHash, expiresAt);
+      } else {
+        // Internal work enters the queue immediately; it must not wait for a
+        // second human confirmation. The worker tool boundary prevents external actions.
+        this.db.prepare(
+          "INSERT INTO wake_events (source, reason, payload) VALUES (?, ?, ?)",
+        ).run("creator", "JARVIS task submitted", JSON.stringify({ taskId }));
+      }
     });
 
     try {
@@ -145,9 +155,11 @@ export class JarvisBridge {
 
     return {
       taskId,
-      status: "awaiting_approval",
-      approvalToken,
-      message: `Tarea validada y guardada. La aprobación requiere el token de un solo uso, válido durante ${Math.ceil(this.approvalTokenTtlMs / 60000)} minutos.`,
+      status: requiresApproval ? "awaiting_approval" : "queued",
+      ...(approvalToken ? { approvalToken } : {}),
+      message: requiresApproval
+        ? `Tarea validada y guardada. La aprobación requiere el token de un solo uso, válido durante ${Math.ceil(this.approvalTokenTtlMs / 60000)} minutos.`
+        : "Tarea validada y encolada. La ejecución interna comienza automáticamente; las operaciones externas críticas requieren aprobación en su punto de ejecución.",
     };
   }
 
