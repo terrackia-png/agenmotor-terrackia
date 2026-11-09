@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLocalOnlyMode, resolveAssistantApiHost, isToolExecutionEnabled, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
-import { LocalWorkerPool } from "../orchestration/local-worker.js";
 
 describe("local-only runtime mode", () => {
   const previous = process.env.AGENMOTOR_LOCAL_ONLY;
@@ -41,18 +40,18 @@ describe("local-only runtime mode", () => {
 });
 
 describe("local worker execution gate", () => {
-  it("keeps workers disabled in local-only mode by default", () => {
+  it("enables workers behind central authorization in local-only mode", () => {
     expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(true);
   });
 
-  it("does not allow Phase 2 environment opt-in in local-only mode", () => {
+  it("does not use environment overrides to weaken worker authorization", () => {
     expect(isWorkerExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_WORKERS_ENABLED: "1",
     } as NodeJS.ProcessEnv)).toBe(true);
   });
 
-  it.each(["1", "true", "yes"])("does not allow worker env overrides in local-only mode (%s)", (enabled) => {
+  it.each(["1", "true", "yes"])("keeps central authorization independent of worker env overrides (%s)", (enabled) => {
     expect(isWorkerExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_WORKERS_ENABLED: enabled,
@@ -63,12 +62,12 @@ describe("local worker execution gate", () => {
     expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(true);
   });
 
-  it("blocks tool execution in local-only mode regardless of tool override variables", () => {
+  it("keeps the legacy broad tool gate closed in local-only mode", () => {
     expect(isToolExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_TOOLS_ENABLED: "1",
       AGENMOTOR_TOOL_EXECUTION_ENABLED: "true",
-    } as NodeJS.ProcessEnv)).toBe(true);
+    } as NodeJS.ProcessEnv)).toBe(false);
   });
 
   it("allows tool execution in standard mode", () => {
