@@ -90,6 +90,14 @@ interface WorkerToolResult {
   error?: string;
 }
 
+export interface LocalWorkerMessage {
+  id: string;
+  fromWorkerId: string;
+  toWorkerId: string;
+  content: string;
+  createdAt: string;
+}
+
 // Minimal tool set available to local workers
 interface WorkerTool {
   name: string;
@@ -115,6 +123,7 @@ interface ActiveLocalWorker {
 
 export class LocalWorkerPool {
   private activeWorkers = new Map<string, ActiveLocalWorker>();
+  private readonly messageQueues = new Map<string, LocalWorkerMessage[]>();
   private shuttingDown = false;
   private shutdownPromise?: Promise<void>;
   private readonly maxConcurrentWorkers: number;
@@ -160,6 +169,7 @@ export class LocalWorkerPool {
       })
       .finally(() => {
         this.activeWorkers.delete(workerId);
+        this.messageQueues.delete(workerId);
       });
 
     this.activeWorkers.set(workerId, { promise: workerPromise, taskId: task.id, abortController, startedAt });
@@ -218,6 +228,36 @@ export class LocalWorkerPool {
     }
   }
 
+  /** Deliver an in-process message to another active local worker. */
+  sendInternalMessage(fromWorkerId: string, toWorkerId: string, content: string): boolean {
+    const from = fromWorkerId.replace(/^local:\/\//, "");
+    const to = toWorkerId.replace(/^local:\/\//, "");
+    const body = typeof content === "string" ? content.trim() : "";
+    if (!body || body.length > 8_000 || from === to || !this.activeWorkers.has(from) || !this.activeWorkers.has(to)) {
+      return false;
+    }
+
+    const queue = this.messageQueues.get(to) ?? [];
+    queue.push({
+      id: ulid(),
+      fromWorkerId: from,
+      toWorkerId: to,
+      content: body,
+      createdAt: new Date().toISOString(),
+    });
+    this.messageQueues.set(to, queue);
+    return true;
+  }
+
+  /** Drain the messages addressed to one active worker. */
+  receiveInternalMessages(workerId: string): LocalWorkerMessage[] {
+    const id = workerId.replace(/^local:\/\//, "");
+    if (!this.activeWorkers.has(id)) return [];
+    const messages = this.messageQueues.get(id) ?? [];
+    this.messageQueues.delete(id);
+    return messages;
+  }
+
   /** Idempotent, graceful shutdown: reject new work, abort current work, then drain. */
   shutdown(): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
@@ -231,7 +271,7 @@ export class LocalWorkerPool {
 
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
     const maxTurns = this.config.maxTurns ?? MAX_TURNS;
-    const tools = this.buildWorkerTools();
+    const tools = this.buildWorkerTools(workerId);
     const toolDefs = tools.map((t) => ({
       type: "function" as const,
       function: {
@@ -244,7 +284,7 @@ export class LocalWorkerPool {
     const systemPrompt = this.buildWorkerSystemPrompt(task);
     const messages: Array<{ role: string; content: string; tool_calls?: any[]; tool_call_id?: string }> = [
       { role: "system", content: systemPrompt },
-      { role: "user", content: this.buildTaskPrompt(task) },
+      { role: "user", content: this.buildTaskPrompt(task, workerId) },
     ];
 
     const artifacts: string[] = [];
@@ -402,13 +442,20 @@ RULES:
 - Be efficient. Minimize unnecessary tool calls.
 - You have a limited number of turns. Do not waste them.
 - read_file is read-only and confined to the workspace.
+- send_message can communicate only with another currently active local worker; messages stay in this process.
+- read_messages retrieves messages addressed to you.
 - exec and write_file are intentionally blocked until central authorization and approval controls are implemented.
 - Never claim that a blocked command or write operation succeeded.`;
   }
 
-  private buildTaskPrompt(task: TaskNode): string {
+  private buildTaskPrompt(task: TaskNode, workerId: string): string {
+    const peerIds = this.getSnapshot()
+      .map((worker) => worker.workerId)
+      .filter((id) => id !== workerId);
     const lines = [
       `# Task Assignment`,
+      `**Worker ID:** ${workerId}`,
+      `**Active peer worker IDs:** ${peerIds.length > 0 ? peerIds.join(", ") : "none"}`,
       `**Title:** ${task.title}`,
       `**Description:** ${task.description}`,
       `**Role:** ${task.agentRole ?? "generalist"}`,
@@ -424,7 +471,7 @@ RULES:
     return lines.join("\n");
   }
 
-  private buildWorkerTools(): WorkerTool[] {
+  private buildWorkerTools(workerId: string): WorkerTool[] {
     return [
       {
         name: "exec",
@@ -474,6 +521,34 @@ RULES:
             return `read error: ${error instanceof Error ? error.message : String(error)}`;
           }
         },
+      },
+      {
+        name: "send_message",
+        description: "Send an internal message to another active local worker. No external delivery is performed.",
+        parameters: {
+          type: "object",
+          properties: {
+            to_worker_id: { type: "string", description: "The recipient's active worker ID" },
+            content: { type: "string", description: "Internal message content (maximum 8000 characters)" },
+          },
+          required: ["to_worker_id", "content"],
+        },
+        execute: async (args) => {
+          const delivered = this.sendInternalMessage(
+            workerId,
+            args.to_worker_id as string,
+            args.content as string,
+          );
+          return delivered
+            ? "Internal message queued for the recipient."
+            : "Message not delivered: recipient must be active and content must be valid.";
+        },
+      },
+      {
+        name: "read_messages",
+        description: "Retrieve and consume internal messages addressed to this worker.",
+        parameters: { type: "object", properties: {} },
+        execute: async () => JSON.stringify(this.receiveInternalMessages(workerId)),
       },
       {
         name: "task_done",
