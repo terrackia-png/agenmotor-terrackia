@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { isLocalOnlyMode, resolveAssistantApiHost, isToolExecutionEnabled, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
+import { LocalWorkerPool } from "../orchestration/local-worker.js";
 
 describe("local-only runtime mode", () => {
   const previous = process.env.AGENMOTOR_LOCAL_ONLY;
@@ -55,6 +56,17 @@ describe("local worker execution gate", () => {
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_WORKERS_ENABLED: enabled,
     } as NodeJS.ProcessEnv)).toBe(false);
+  });
+
+  it("blocks direct LocalWorkerPool.spawn calls in local-only mode", () => {
+    const pool = new LocalWorkerPool({
+      db: {} as any,
+      inference: {} as any,
+      conway: {} as any,
+      workerId: "regression-test",
+    });
+    expect(() => pool.spawn({ id: "task-1" } as any)).toThrow(/disabled pending central authorization/i);
+    expect(pool.getActiveCount()).toBe(0);
   });
 
   it("blocks tool execution in local-only mode regardless of tool override variables", () => {
