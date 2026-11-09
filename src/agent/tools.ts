@@ -23,7 +23,7 @@ import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
 import { isLocalOnlyMode, isToolExecutionEnabled } from "../runtime/local-mode.js";
-import { authorizeToolAction, LOCAL_MODE_TOOL_ALLOWLIST, requiresHumanApproval } from "./tool-authorization.js";
+import { authorizeToolAction, LOCAL_MODE_TOOL_ALLOWLIST, requiresHumanApproval, validateToolActionInput } from "./tool-authorization.js";
 
 const logger = createLogger("tools");
 const ORIGINAL_TOOL_EXECUTORS = new WeakMap<AutomatonTool, AutomatonTool["execute"]>();
@@ -38,6 +38,8 @@ function protectDirectToolExecution(tools: AutomatonTool[]): AutomatonTool[] {
     const original = tool.execute;
     ORIGINAL_TOOL_EXECUTORS.set(tool, original);
     tool.execute = async (args, context) => {
+      const validationError = validateToolActionInput(tool.name, args);
+      if (validationError) return `Blocked: ${validationError}`;
       if (isLocalOnlyMode() && !LOCAL_MODE_TOOL_ALLOWLIST.has(tool.name)
         && !requiresHumanApproval(tool.name) && tool.riskLevel !== "dangerous") {
         return "Blocked: LOCAL_ONLY_TOOL_NOT_ALLOWLISTED";
@@ -3352,6 +3354,14 @@ export async function executeTool(
       result: "",
       durationMs: 0,
       error: `Unknown tool: ${toolName}`,
+    };
+  }
+
+  const validationError = validateToolActionInput(toolName, args);
+  if (validationError) {
+    return {
+      id: ulid(), name: toolName, arguments: args, result: "",
+      durationMs: Date.now() - startTime, error: validationError,
     };
   }
 
