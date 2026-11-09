@@ -27,6 +27,13 @@ const HUMAN_APPROVAL_TOOLS = new Set([
   "install_mcp_server", "install_skill", "remove_skill",
 ]);
 
+export const LOCAL_MODE_TOOL_ALLOWLIST = new Set([
+  "read_file", "list_skills", "list_goals", "get_plan",
+  "orchestrator_status", "recall_facts", "remember_fact",
+  "view_soul", "view_soul_history", "recall_procedure",
+  "review_memory", "automl_predict",
+]);
+
 const DANGEROUS_TOOLS = new Set([
   "exec", "write_file", "edit_own_file", "revert_last_edit", "reset_to_upstream",
   "pull_upstream", "update_genesis_prompt", "update_soul",
