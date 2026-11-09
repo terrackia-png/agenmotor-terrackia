@@ -62,7 +62,7 @@ export function requiresHumanApproval(toolName: string): boolean {
 /** Commands limited to local inspection and validation; no network, writes, or shell composition. */
 export function isSafeLocalCommand(command: string): boolean {
   const value = command.trim();
-  if (!value || value.length > 500 || /[\\r\\n;|&><`$(){}]/.test(value)) return false;
+  if (!value || value.length > 500 || /[\r\n;|&><`$(){}]/.test(value)) return false;
   return /^(?:pwd|ls|dir|git status(?: --short)?|git diff(?: --stat| --cached)?|git log(?: -[1-9][0-9]?)?(?: --oneline)?|git branch --show-current|pnpm test|pnpm run (?:build|typecheck|lint)|pnpm exec (?:vitest run|tsc --noEmit)|npm test|npm run (?:build|typecheck|lint)|tsc --noEmit)$/.test(value);
 }
 
