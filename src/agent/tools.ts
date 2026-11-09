@@ -3344,7 +3344,7 @@ export async function executeTool(
     };
   }
 
-  if (requiresHumanApproval(toolName)) {
+  if (requiresHumanApproval(toolName) || tool.riskLevel === "dangerous") {
     const authorization = authorizeToolAction(context.db.raw, toolName, args);
     if (!authorization.allowed) {
       return {
