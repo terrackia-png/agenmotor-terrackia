@@ -23,7 +23,7 @@ const HUMAN_APPROVAL_TOOLS = new Set([
   "git_push", "send_message", "update_agent_card",
   "give_feedback", "register_erc8004", "create_sandbox",
   "install_npm_package", "install_mcp_server", "install_skill", "remove_skill",
-  "spawn_child", "delete_sandbox",
+  "spawn_child", "start_child", "delete_sandbox", "git_clone",
   "publish_product", "publish_listing", "create_listing", "publish_course",
   "publish_campaign", "post_social", "launch_campaign", "publish_content",
   "publish_marketplace_listing", "hotmart_publish", "hotmart_create_product",
