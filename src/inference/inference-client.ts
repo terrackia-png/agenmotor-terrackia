@@ -7,7 +7,7 @@ import {
   type ResolvedModel,
 } from "./provider-registry.js";
 
-const RETRYABLE_STATUS_CODES = new Set([429, 500, 503]);
+const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504]);
 const RETRY_BACKOFF_MS = [1000, 2000, 4000] as const;
 const CIRCUIT_BREAKER_FAILURE_THRESHOLD = 5;
 const CIRCUIT_BREAKER_DISABLE_MS = 5 * 60_000;
@@ -134,7 +134,7 @@ export class UnifiedInferenceClient {
         failedProviders.push(resolved.provider.id);
         this.markProviderFailure(resolved.provider.id);
 
-        if (error.retryable) {
+        if (error.retryable || shouldFailoverProviderError(error.originalError)) {
           continue;
         }
 
@@ -412,7 +412,8 @@ export class UnifiedInferenceClient {
 
   private isRetryableError(error: unknown): boolean {
     const status = getStatusCode(error);
-    return status !== undefined && RETRYABLE_STATUS_CODES.has(status);
+    if (status !== undefined && RETRYABLE_STATUS_CODES.has(status)) return true;
+    return isTransientNetworkError(error);
   }
 
   private isProviderCircuitOpen(providerId: string): boolean {
@@ -520,6 +521,27 @@ function normalizeToolCalls(toolCalls: unknown): unknown[] | undefined {
   }
 
   return toolCalls;
+}
+
+function shouldFailoverProviderError(error: unknown): boolean {
+  const status = getStatusCode(error);
+  if (status !== undefined) return status >= 400 && status < 600;
+  return isTransientNetworkError(error);
+}
+
+function isTransientNetworkError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return typeof error === "string" && /fetch failed|network|timeout|socket hang up/i.test(error);
+  }
+  const candidate = error as { code?: unknown; cause?: { code?: unknown }; message?: unknown };
+  const code = typeof candidate.code === "string"
+    ? candidate.code
+    : typeof candidate.cause?.code === "string" ? candidate.cause.code : "";
+  if (["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT"].includes(code)) {
+    return true;
+  }
+  return typeof candidate.message === "string" &&
+    /fetch failed|network error|timed? ?out|socket hang up|connection reset|connection refused/i.test(candidate.message);
 }
 
 function getStatusCode(error: unknown): number | undefined {
