@@ -22,7 +22,8 @@ import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
-import { isToolExecutionEnabled } from "../runtime/local-mode.js";
+import { isLocalOnlyMode, isToolExecutionEnabled } from "../runtime/local-mode.js";
+import { authorizeToolAction, LOCAL_MODE_TOOL_ALLOWLIST, requiresHumanApproval } from "./tool-authorization.js";
 
 const logger = createLogger("tools");
 
@@ -3312,19 +3313,6 @@ export async function executeTool(
 ): Promise<ToolCallResult> {
   const startTime = Date.now();
 
-  // Enforce local-only restrictions at the execution boundary, not only in
-  // the tool list sent to the model. This also blocks direct/internal callers.
-  if (!isToolExecutionEnabled()) {
-    return {
-      id: ulid(),
-      name: toolName,
-      arguments: args,
-      result: "",
-      durationMs: Date.now() - startTime,
-      error: "Tool execution disabled in local-only mode pending central authorization.",
-    };
-  }
-
   const tool = tools.find((t) => t.name === toolName);
 
   if (!tool) {
@@ -3336,6 +3324,35 @@ export async function executeTool(
       durationMs: 0,
       error: `Unknown tool: ${toolName}`,
     };
+  }
+
+  // Central authorization applies to every entry path, including direct
+  // executeTool callers. Local-only mode exposes only a least-privilege set;
+  // high-impact operations can proceed only with an exact, one-use approval.
+  if (isLocalOnlyMode() && !LOCAL_MODE_TOOL_ALLOWLIST.has(toolName) && !requiresHumanApproval(toolName)) {
+    return {
+      id: ulid(), name: toolName, arguments: args, result: "",
+      durationMs: Date.now() - startTime,
+      error: "LOCAL_ONLY_TOOL_NOT_ALLOWLISTED: operation is not available in local-only mode.",
+    };
+  }
+  if (!isToolExecutionEnabled() && !isLocalOnlyMode()) {
+    return {
+      id: ulid(), name: toolName, arguments: args, result: "",
+      durationMs: Date.now() - startTime,
+      error: "Tool execution is disabled by runtime policy.",
+    };
+  }
+
+  if (requiresHumanApproval(toolName)) {
+    const authorization = authorizeToolAction(context.db.raw, toolName, args);
+    if (!authorization.allowed) {
+      return {
+        id: ulid(), name: toolName, arguments: args, result: "",
+        durationMs: Date.now() - startTime,
+        error: `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}. Review it through the authenticated local approval API.`,
+      };
+    }
   }
 
   // Policy evaluation (if engine is provided)
