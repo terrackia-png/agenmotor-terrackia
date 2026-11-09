@@ -8,6 +8,7 @@ import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { JarvisBridge } from "../orchestration/jarvis-bridge.js";
+import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -233,6 +234,12 @@ export class AssistantGateway {
         this.listGoals(response);
       } else if (method === "GET" && pathname === "/v1/tasks") {
         this.listTasks(response);
+      } else if (method === "GET" && pathname === "/v1/tool-approvals") {
+        this.listToolApprovals(response);
+      } else if (method === "POST" && /^\\/v1\\/tool-approvals\\/[a-f0-9-]+\\/approve$/i.test(pathname)) {
+        await this.approveToolAction(request, response, pathname.split("/")[3]);
+      } else if (method === "POST" && /^\\/v1\\/tool-approvals\\/[a-f0-9-]+\\/reject$/i.test(pathname)) {
+        await this.rejectToolAction(request, response, pathname.split("/")[3]);
       } else if (method === "GET" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+$/.test(pathname)) {
         this.getTask(response, pathname.split("/").pop()!);
       } else if (method === "POST" && pathname === "/v1/tasks") {
@@ -276,6 +283,31 @@ export class AssistantGateway {
       throw new Error("JARVIS_NOT_CONFIGURED");
     }
     return this.jarvisBridge;
+  }
+
+  private requireToolApprovalChannel(): void {
+    if (!this.token) throw new Error("TOOL_APPROVALS_NOT_CONFIGURED: authenticated API token required");
+  }
+
+  private listToolApprovals(response: ServerResponse): void {
+    this.requireToolApprovalChannel();
+    writeJson(response, 200, { approvals: listToolApprovals(this.db.raw) });
+  }
+
+  private async approveToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string): Promise<void> {
+    this.requireToolApprovalChannel();
+    const body = await readJson(request);
+    if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
+    const approval = approveToolAction(this.db.raw, approvalId);
+    writeJson(response, 200, { approval, message: "One-use approval granted for the exact recorded action." });
+  }
+
+  private async rejectToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string): Promise<void> {
+    this.requireToolApprovalChannel();
+    const body = await readJson(request);
+    if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
+    rejectToolAction(this.db.raw, approvalId);
+    writeJson(response, 200, { approvalId, status: "rejected" });
   }
 
   private listGoals(response: ServerResponse): void {
