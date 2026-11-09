@@ -56,7 +56,8 @@ export function hashToolAction(toolName: string, args: Record<string, unknown>, 
 }
 
 export function requiresHumanApproval(toolName: string): boolean {
-  return HUMAN_APPROVAL_TOOLS.has(toolName) || DANGEROUS_TOOLS.has(toolName);
+  const externalEffect = /^(?:publish|post|create_listing|launch_campaign|deploy|release|withdraw|payout|transfer|payment|pay|purchase|charge|topup|fund|send_email|send_message|schedule_post)/i.test(toolName);
+  return externalEffect || HUMAN_APPROVAL_TOOLS.has(toolName) || DANGEROUS_TOOLS.has(toolName);
 }
 
 /** Commands limited to local inspection and validation; no network, writes, or shell composition. */
