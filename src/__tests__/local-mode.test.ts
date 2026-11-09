@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { isLocalOnlyMode, resolveAssistantApiHost } from "../runtime/local-mode.js";
+import { isLocalOnlyMode, resolveAssistantApiHost, isToolExecutionEnabled } from "../runtime/local-mode.js";
 
 describe("local-only runtime mode", () => {
   const previous = process.env.AGENMOTOR_LOCAL_ONLY;
@@ -49,7 +49,26 @@ describe("local worker execution gate", () => {
     expect(isWorkerExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_WORKERS_ENABLED: "1",
-    } as NodeJS.ProcessEnv)).toBe(true);
+    } as NodeJS.ProcessEnv)).toBe(false);
+  });
+
+  it.each(["1", "true", "yes"])("does not allow worker env overrides in local-only mode (%s)", (enabled) => {
+    expect(isWorkerExecutionEnabled({
+      AGENMOTOR_LOCAL_ONLY: "1",
+      AGENMOTOR_WORKERS_ENABLED: enabled,
+    } as NodeJS.ProcessEnv)).toBe(false);
+  });
+
+  it("blocks tool execution in local-only mode regardless of tool override variables", () => {
+    expect(isToolExecutionEnabled({
+      AGENMOTOR_LOCAL_ONLY: "1",
+      AGENMOTOR_TOOLS_ENABLED: "1",
+      AGENMOTOR_TOOL_EXECUTION_ENABLED: "true",
+    } as NodeJS.ProcessEnv)).toBe(false);
+  });
+
+  it("allows tool execution in standard mode", () => {
+    expect(isToolExecutionEnabled({} as NodeJS.ProcessEnv)).toBe(true);
   });
 
   it("preserves standard runtime behavior outside local-only mode", async () => {
