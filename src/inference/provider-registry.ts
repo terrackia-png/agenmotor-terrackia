@@ -13,6 +13,8 @@ export interface ProviderConfig {
   maxTokensPerMinute: number;
   priority: number;
   enabled: boolean;
+  /** True only when this endpoint is intended to be used under a provider's free tier. */
+  freeTierOnly?: boolean;
 }
 
 export interface ModelConfig {
@@ -121,34 +123,34 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     apiKeyEnvVar: "GROQ_API_KEY",
     models: [
       {
-        id: "llama-3.3-70b-versatile",
+        id: "openai/gpt-oss-20b",
         tier: "reasoning",
         contextWindow: 131072,
         maxOutputTokens: 8192,
-        costPerInputToken: 0.2,
-        costPerOutputToken: 0.2,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
         supportsTools: true,
         supportsVision: false,
         supportsStreaming: true,
       },
       {
-        id: "llama-3.3-70b-versatile",
+        id: "openai/gpt-oss-20b",
         tier: "fast",
         contextWindow: 131072,
         maxOutputTokens: 8192,
-        costPerInputToken: 0.2,
-        costPerOutputToken: 0.2,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
         supportsTools: true,
         supportsVision: false,
         supportsStreaming: true,
       },
       {
-        id: "llama-3.1-8b-instant",
+        id: "openai/gpt-oss-20b",
         tier: "cheap",
         contextWindow: 131072,
         maxOutputTokens: 4096,
-        costPerInputToken: 0.05,
-        costPerOutputToken: 0.08,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
         supportsTools: true,
         supportsVision: false,
         supportsStreaming: true,
@@ -157,7 +159,8 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 14400,
     maxTokensPerMinute: 500000,
     priority: 2,
-    enabled: false,
+    enabled: true,
+    freeTierOnly: true,
   },
   {
     id: "together",
@@ -205,6 +208,28 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     enabled: false,
   },
   {
+    id: "gemini",
+    name: "Google Gemini API (free tier)",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+    apiKeyEnvVar: "GEMINI_API_KEY",
+    models: (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+      id: "gemini-3.1-flash-lite",
+      tier,
+      contextWindow: 1000000,
+      maxOutputTokens: 8192,
+      costPerInputToken: 0,
+      costPerOutputToken: 0,
+      supportsTools: true,
+      supportsVision: true,
+      supportsStreaming: true,
+    })),
+    maxRequestsPerMinute: 10,
+    maxTokensPerMinute: 100000,
+    priority: 2,
+    enabled: true,
+    freeTierOnly: true,
+  },
+  {
     id: "local",
     name: "Local llama.cpp (Qwen3-Coder)",
     baseUrl: process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1",
@@ -223,7 +248,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
 
 export class ProviderRegistry {
   private readonly providers: ProviderConfig[];
-  private readonly tierDefaults: Record<ModelTier, TierDefault>;
+  private tierDefaults: Record<ModelTier, TierDefault>;
   private readonly disablements = new Map<string, ProviderDisablement>();
   private readonly emergencyStopCredits: number;
 
@@ -243,7 +268,47 @@ export class ProviderRegistry {
     this.emergencyStopCredits = emergencyStopCredits;
   }
 
-  configureQwenLocalOnly(): void {
+  /**
+   * Enables only explicitly configured, credentialed, zero-cost free-tier
+   * providers. Local Qwen remains first; cloud providers are failover only.
+   * This is an opt-in path and never enables paid providers.
+   */
+  configureFreeTierFailover(): void {
+    const cloudOptIn = process.env.AGENMOTOR_CLOUD_PROVIDERS_ENABLED === "1";
+    for (const provider of this.providers) {
+      if (provider.id === "local") {
+        provider.enabled = true;
+        continue;
+      }
+
+      const hasKey = Boolean(process.env[provider.apiKeyEnvVar]?.trim());
+      const hasOnlyZeroCostModels = provider.models.length > 0 &&
+        provider.models.every((model) =>
+          model.costPerInputToken === 0 && model.costPerOutputToken === 0
+        );
+      provider.enabled = cloudOptIn &&
+        provider.enabled &&
+        provider.freeTierOnly === true &&
+        hasKey &&
+        hasOnlyZeroCostModels;
+    }
+
+    const activeFallbacks = this.providers
+      .filter((provider) => provider.id !== "local" && provider.enabled)
+      .sort((a, b) => a.priority - b.priority)
+      .map((provider) => provider.id);
+    const preferredProvider = this.providers.some((provider) => provider.id === "local" && provider.enabled)
+      ? "local"
+      : (activeFallbacks[0] ?? "local");
+
+    this.tierDefaults = {
+      reasoning: { preferredProvider, fallbackOrder: activeFallbacks.filter((id) => id !== preferredProvider) },
+      fast: { preferredProvider, fallbackOrder: activeFallbacks.filter((id) => id !== preferredProvider) },
+      cheap: { preferredProvider, fallbackOrder: activeFallbacks.filter((id) => id !== preferredProvider) },
+    };
+  }
+
+  configureQwenLocalOnly(allowCloudProviders = false): void {
     const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
     const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
     const normalizedBaseUrl = configuredBaseUrl.replace(/\/+$/, "");
@@ -284,9 +349,11 @@ export class ProviderRegistry {
       supportsStreaming: true,
     }));
 
-    for (const provider of this.providers) {
-      if (provider.id !== "local") {
-        provider.enabled = false;
+    if (!allowCloudProviders) {
+      for (const provider of this.providers) {
+        if (provider.id !== "local") {
+          provider.enabled = false;
+        }
       }
     }
 
@@ -315,7 +382,12 @@ export class ProviderRegistry {
       const raw = JSON.parse(fs.readFileSync(configPath, "utf-8")) as ProviderConfigFile;
       const configuredProviders = normalizeProviders(raw.providers);
       if (configuredProviders.length > 0) {
-        providers = configuredProviders;
+        const configuredIds = new Set(configuredProviders.map((provider) => provider.id));
+        const localDefault = DEFAULT_PROVIDERS.find((provider) => provider.id === "local");
+        providers = [
+          ...configuredProviders,
+          ...(localDefault && !configuredIds.has("local") ? [deepCloneProvider(localDefault)] : []),
+        ];
       }
 
       if (raw.tierDefaults && typeof raw.tierDefaults === "object") {
@@ -587,6 +659,7 @@ function normalizeProviders(input: unknown): ProviderConfig[] {
       maxTokensPerMinute: numberOr(candidate.maxTokensPerMinute, fallback?.maxTokensPerMinute ?? 200000),
       priority: numberOr(candidate.priority, fallback?.priority ?? 100),
       enabled: booleanOr(candidate.enabled, fallback?.enabled ?? true),
+      freeTierOnly: booleanOr(candidate.freeTierOnly, fallback?.freeTierOnly ?? false),
     });
   }
 
