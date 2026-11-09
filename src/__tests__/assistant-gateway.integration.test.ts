@@ -105,8 +105,7 @@ describe("AssistantGateway HTTP integration", () => {
     expect(response.status).toBe(403);
     expect(inferenceChat).not.toHaveBeenCalled();
   });
-});
-
+)
 
   it("forwards an image to the configured local vision model and returns its answer", async () => {
     await gateway.stop();
@@ -234,3 +233,4 @@ describe("AssistantGateway HTTP integration", () => {
     expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("cancelled");
     raw.close();
   });
+});
