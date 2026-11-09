@@ -59,6 +59,13 @@ export function requiresHumanApproval(toolName: string): boolean {
   return HUMAN_APPROVAL_TOOLS.has(toolName) || DANGEROUS_TOOLS.has(toolName);
 }
 
+/** Commands limited to local inspection and validation; no network, writes, or shell composition. */
+export function isSafeLocalCommand(command: string): boolean {
+  const value = command.trim();
+  if (!value || value.length > 500 || /[\\r\\n;|&><`$(){}]/.test(value)) return false;
+  return /^(?:pwd|ls|dir|git status(?: --short)?|git diff(?: --stat| --cached)?|git log(?: -[1-9][0-9]?)?(?: --oneline)?|git branch --show-current|pnpm test|pnpm run (?:build|typecheck|lint)|pnpm exec (?:vitest run|tsc --noEmit)|npm test|npm run (?:build|typecheck|lint)|tsc --noEmit)$/.test(value);
+}
+
 export function validateToolActionInput(toolName: string, args: Record<string, unknown>): string | null {
   if (toolName === "transfer_credits") {
     const amount = args.amount_cents;
@@ -175,9 +182,12 @@ export function authorizeToolAction(
   db: Database.Database,
   toolName: string,
   args: Record<string, unknown>,
-  options: { actor?: string; taskId?: string; allowLocalWrite?: boolean; forceApproval?: boolean } = {},
+  options: { actor?: string; taskId?: string; allowLocalWrite?: boolean; allowSafeLocalExec?: boolean; forceApproval?: boolean } = {},
 ): { allowed: true } | { allowed: false; reason: string; approvalId?: string } {
   if (toolName === "write_file" && options.allowLocalWrite) return { allowed: true };
+  if (toolName === "exec" && options.allowSafeLocalExec && isSafeLocalCommand(String(args.command ?? ""))) {
+    return { allowed: true };
+  }
   if (!requiresHumanApproval(toolName) && !options.forceApproval) return { allowed: true };
   if (consumeToolApproval(db, toolName, args, options.taskId)) return { allowed: true };
   const pending = requestToolApproval(db, toolName, args, options.actor, options.taskId);
