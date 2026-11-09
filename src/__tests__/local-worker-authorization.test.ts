@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalWorkerPool } from "../orchestration/local-worker.js";
+import { assignTask, createGoal, decomposeGoal, getReadyTasks } from "../orchestration/task-graph.js";
 import type { TaskNode } from "../orchestration/task-graph.js";
 
 describe("local worker task authorization", () => {
@@ -54,6 +55,43 @@ describe("local worker task authorization", () => {
 
     expect(chat).not.toHaveBeenCalled();
     expect(db!.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.id)).toEqual({ status: "pending" });
+  });
+
+  it("executes a task after the orchestrator persists the matching worker assignment", async () => {
+    const { MIGRATION_V9 } = await import("../state/schema.js");
+    db = new Database(":memory:");
+    db.exec(MIGRATION_V9);
+    const goal = createGoal(db, "Worker integration", "Verify an assigned worker can complete a task");
+    decomposeGoal(db, goal.id, [{
+      parentId: null,
+      goalId: goal.id,
+      title: "Complete assigned work",
+      description: "Return a final response without external actions",
+      status: "pending",
+      assignedTo: null,
+      agentRole: "generalist",
+      priority: 50,
+      dependencies: [],
+      result: null,
+    }]);
+    const task = getReadyTasks(db)[0];
+    const chat = vi.fn(async () => ({ content: "Worker completed the assigned task", toolCalls: [] }));
+    const pool = new LocalWorkerPool({ db, inference: { chat } as any });
+    const worker = pool.spawn(task);
+    assignTask(db, task.id, worker.address);
+
+    const deadline = Date.now() + 2_000;
+    let status = "pending";
+    while (Date.now() < deadline) {
+      const row = db.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.id) as { status: string };
+      status = row.status;
+      if (status === "completed" || status === "failed") break;
+      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    }
+
+    expect(chat).toHaveBeenCalledOnce();
+    expect(status).toBe("completed");
+    expect(db.prepare("SELECT status FROM goals WHERE id = ?").get(goal.id)).toEqual({ status: "completed" });
   });
 
   it("refuses an assignment owned by a different worker", async () => {
