@@ -255,7 +255,7 @@ export class ProviderRegistry {
     const hostname = parsedBaseUrl.hostname.toLowerCase();
     const isLoopback = hostname === "localhost" || hostname === "127.0.0.1"
       || hostname === "[::1]" || hostname === "::1";
-    const basePath = parsedBaseUrl.pathname.replace(/\\/+$/, "");
+    const basePath = parsedBaseUrl.pathname.replace(/\/+$/, "");
     if (!isLoopback || !["http:", "https:"].includes(parsedBaseUrl.protocol)
       || parsedBaseUrl.username || parsedBaseUrl.password
       || parsedBaseUrl.search || parsedBaseUrl.hash
@@ -263,7 +263,7 @@ export class ProviderRegistry {
       throw new Error("QWEN_BASE_URL must use HTTP(S) on localhost, 127.0.0.1, or ::1 with no credentials, query, or custom path.");
     }
     parsedBaseUrl.pathname = "/v1";
-    const baseUrl = parsedBaseUrl.toString().replace(/\\/$/, "");
+    const baseUrl = parsedBaseUrl.toString().replace(/\/$/, "");
 
     let local = this.providers.find((provider) => provider.id === "local");
     if (!local) {
