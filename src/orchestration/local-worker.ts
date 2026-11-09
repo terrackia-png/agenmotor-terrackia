@@ -95,6 +95,15 @@ async function localReadFile(filePath: string): Promise<string> {
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error("Blocked: read path is outside the workspace");
   }
+  const segments = relative.split(path.sep).map((part) => part.toLowerCase());
+  const basename = segments[segments.length - 1] || "";
+  if (segments.some((part) => [".git", ".automaton"].includes(part))
+    || basename === ".env" || basename.startsWith(".env.")
+    || ["wallet.json", "automaton.json", "config.json", "state.db", "state.db-wal", "state.db-shm"].includes(basename)
+    || basename.startsWith("private-key")
+    || basename.endsWith(".key") || basename.endsWith(".pem")) {
+    throw new Error("Blocked: sensitive workspace file");
+  }
   return fs.readFile(resolved, "utf8");
 }
 
