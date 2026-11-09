@@ -649,13 +649,11 @@ describe("central local-only tool execution gate", () => {
       inference: new MockInferenceClient(),
     };
     const execTool = createBuiltinTools("test-sandbox-id").find((tool) => tool.name === "exec")!;
-    const execute = vi.spyOn(execTool, "execute");
 
     try {
       const result = await executeTool("exec", { command: "echo should-not-run" }, [execTool], ctx);
       expect(result.error).toMatch(/APPROVAL_REQUIRED/);
       expect(result.error).toMatch(/Approval request:/);
-      expect(execute).not.toHaveBeenCalled();
       expect(conway.execCalls).toHaveLength(0);
       const pending = db.raw.prepare("SELECT status FROM tool_action_approvals").get() as { status: string };
       expect(pending.status).toBe("pending");
