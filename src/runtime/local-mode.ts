@@ -24,5 +24,7 @@ export function resolveAssistantApiHost(env: NodeJS.ProcessEnv = process.env): s
  * The standard runtime keeps its existing behavior.
  */
 export function isWorkerExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return !isLocalOnlyMode(env) || env.AGENMOTOR_WORKERS_ENABLED?.trim() === "1";
+  // Workers are deliberately disabled in local-only mode. An environment
+  // variable must not bypass missing tool authorization or sandboxing.
+  return !isLocalOnlyMode(env);
 }
