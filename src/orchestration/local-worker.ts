@@ -275,9 +275,11 @@ complete this task using the tools available to you and then provide your final 
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- Use exec to run shell commands (install packages, run scripts, etc.)
-- Use write_file to create or modify files.
-- Use read_file to inspect existing files.
+- exec accepts only a fixed allowlist: node --version, pnpm --version, pnpm typecheck, pnpm build, git status --short, git diff --check, git diff --stat, git log -5 --oneline, git branch --show-current.
+- Arbitrary shell commands, network access, package installation, test execution, payments, transfers, and publication are blocked.
+- write_file may modify non-sensitive files only under src, docs, or scripts. Test files, credentials, configuration, databases, and hidden folders are blocked.
+- read_file is limited to non-sensitive files under src, docs, or scripts.
+- Never attempt to bypass these boundaries.
 - When done, provide a clear summary of what you accomplished as your final message.
 - If you cannot complete the task, explain why in your final message.
 - Do NOT call tools after you are done. Just give your final text response.
@@ -307,7 +309,7 @@ RULES:
     return [
       {
         name: "exec",
-        description: "Execute a shell command and return stdout/stderr. Use for installing packages, running scripts, building code, etc.",
+        description: "Run an exact allowlisted local command; arbitrary shell, network, package installation, and test execution are blocked.",
         parameters: {
           type: "object",
           properties: {
