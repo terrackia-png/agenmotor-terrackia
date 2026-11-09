@@ -69,7 +69,7 @@ Authenticated JARVIS endpoints:
 
 - `POST /v1/perception/audio` — accepts `audioBase64`, optional `mimeType`, `filename`, and `language`; transcribes locally and queues the transcript.
 - `POST /v1/perception/vision` — accepts `imageBase64`, `mimeType` (JPEG/PNG/WebP), and optional `prompt`; queues the local visual summary.
-- `POST /v1/perception/screenshot` — screen-capture alias for the local vision route.
+- `POST /v1/perception/screenshot` — accepts a screenshot captured by the local desktop client and routes it through the vision adapter.
 - `POST /v1/transcribe` and `POST /v1/vision` — standalone processing routes that do not enqueue agent work.
 - `POST /v1/speech` — optional local text-to-speech output.
 
