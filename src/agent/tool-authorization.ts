@@ -110,7 +110,10 @@ function safeApprovalArgs(args: Record<string, unknown>): Record<string, unknown
     if (/token|password|secret|private.?key|credential/i.test(key)) {
       safe[key] = "[REDACTED]";
     } else if (typeof value === "string") {
-      safe[key] = value.slice(0, 4000)
+      if (value.length > 50_000) {
+        throw new Error("TOOL_APPROVAL_PREVIEW_TOO_LARGE: split this action into smaller reviewable operations.");
+      }
+      safe[key] = value
         .replace(/((?:api[_-]?key|token|password|secret)\s*[=:]\s*)[^\s;&]+/gi, "$1[REDACTED]")
         .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
         .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/gi, "$1[REDACTED]@");
