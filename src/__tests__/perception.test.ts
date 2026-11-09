@@ -37,7 +37,9 @@ describe("JARVIS local perception bridge", () => {
     queuePerception(db, "vision", "A person is standing near a doorway.");
     queuePerception(db, "vision", "The doorway is now open.");
 
+    expect(getUnconsumedWakeEvents(db.raw)).toHaveLength(1);
     expect(consumePerceptionContext(db)?.text).toBe("The doorway is now open.");
+    expect(getUnconsumedWakeEvents(db.raw)).toHaveLength(0);
     expect(db.getKV("jarvis_perception_latest")).toBeUndefined();
   });
 
