@@ -3358,7 +3358,7 @@ export async function executeTool(
   // Central authorization applies to every entry path, including direct
   // executeTool callers. Local-only mode exposes only a least-privilege set;
   // high-impact operations can proceed only with an exact, one-use approval.
-  if (isLocalOnlyMode() && !LOCAL_MODE_TOOL_ALLOWLIST.has(toolName) && !requiresHumanApproval(toolName)) {
+  if (isLocalOnlyMode() && !LOCAL_MODE_TOOL_ALLOWLIST.has(toolName) && !requiresHumanApproval(toolName) && tool.riskLevel !== "dangerous") {
     return {
       id: ulid(), name: toolName, arguments: args, result: "",
       durationMs: Date.now() - startTime,
