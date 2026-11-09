@@ -3264,17 +3264,18 @@ export function loadInstalledTools(db: {
 }): AutomatonTool[] {
   try {
     const installed = db.getInstalledTools();
-    return installed.map((tool) => ({
+    const tools = installed.map((tool) => ({
       name: tool.name,
       description: `Installed tool: ${tool.name}`,
       category: (tool.type === "mcp" ? "conway" : "vm") as ToolCategory,
-      riskLevel: "caution" as RiskLevel,
+      riskLevel: "dangerous" as RiskLevel,
       parameters: (tool.config?.parameters as Record<string, unknown>) || {
         type: "object",
         properties: {},
       },
       execute: createInstalledToolExecutor(tool),
     }));
+    return protectDirectToolExecution(tools);
   } catch (error) {
     logger.error(
       "Failed to load installed tools",
