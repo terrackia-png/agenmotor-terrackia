@@ -11,9 +11,7 @@
  */
 
 import { ulid } from "ulid";
-import { exec as execCb } from "node:child_process";
-import { promises as fs } from "node:fs";
-import path from "node:path";
+import { executeSafeWorkerCommand, readWorkerFile, writeWorkerFile } from "./local-worker-security.js";
 import { createLogger } from "../observability/logger.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
@@ -24,35 +22,6 @@ import type { ConwayClient } from "../types.js";
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
-}
-
-function localExec(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const proc = execCb(command, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error && !stdout && !stderr) {
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
-    });
-  });
-}
-
-async function localWriteFile(filePath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, content, "utf8");
-}
-
-async function localReadFile(filePath: string): Promise<string> {
-  // Confine reads to the process workspace and reject traversal/symlink escapes.
-  const root = await fs.realpath(process.cwd());
-  const candidate = path.resolve(root, filePath);
-  const resolved = await fs.realpath(candidate);
-  const relative = path.relative(root, resolved);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error("Blocked: read path is outside the workspace");
-  }
-  return fs.readFile(resolved, "utf8");
 }
 
 const logger = createLogger("orchestration.local-worker");
@@ -111,8 +80,9 @@ export class LocalWorkerPool {
     const address = `local://${workerId}`;
     const abortController = new AbortController();
 
-    const workerPromise = this.runWorker(workerId, task, abortController.signal)
-      .catch((error) => {
+    const workerPromise = new Promise<void>((resolve, reject) => {
+      setImmediate(() => this.runWorker(workerId, task, abortController.signal).then(resolve, reject));
+    }).catch((error) => {
         logger.error("Local worker crashed", error instanceof Error ? error : new Error(String(error)), {
           workerId,
           taskId: task.id,
