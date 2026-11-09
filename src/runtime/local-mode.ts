@@ -24,8 +24,8 @@ export function resolveAssistantApiHost(env: NodeJS.ProcessEnv = process.env): s
  * a one-use human approval; workspace file writes remain path-confined.
  */
 export function isWorkerExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  // Workers remain disabled in local-only mode until authorization and sandboxing exist.
-  // No environment variable may override this safety boundary.
+  // Worker tools are now guarded individually by the central authorization layer.
+  // No environment variable can disable those per-action checks.
   return true;
 }
 
