@@ -157,7 +157,10 @@ export class LocalWorkerPool {
     const abortController = new AbortController();
 
     const startedAt = Date.now();
-    const workerPromise = this.runWorker(workerId, task, abortController.signal)
+    // Defer execution one microtask so the worker is registered before it
+    // builds its prompt or discovers peers.
+    const workerPromise = Promise.resolve()
+      .then(() => this.runWorker(workerId, task, abortController.signal))
       .catch((error) => {
         logger.error("Local worker crashed", error instanceof Error ? error : new Error(String(error)), {
           workerId,
@@ -449,6 +452,7 @@ RULES:
 - You have a limited number of turns. Do not waste them.
 - read_file is read-only and confined to the workspace.
 - send_message can communicate only with another currently active local worker; messages stay in this process.
+- list_workers discovers currently active peer worker IDs.
 - read_messages retrieves messages addressed to you.
 - exec and write_file are intentionally blocked until central authorization and approval controls are implemented.
 - Never claim that a blocked command or write operation succeeded.`;
@@ -549,6 +553,16 @@ RULES:
             ? "Internal message queued for the recipient."
             : "Message not delivered: recipient must be active and content must be valid.";
         },
+      },
+      {
+        name: "list_workers",
+        description: "List active local peer workers that can receive internal messages.",
+        parameters: { type: "object", properties: {} },
+        execute: async () => JSON.stringify(
+          this.getSnapshot()
+            .filter((worker) => worker.workerId !== workerId)
+            .map(({ workerId: peerId, taskId, status }) => ({ workerId: peerId, taskId, status })),
+        ),
       },
       {
         name: "read_messages",
