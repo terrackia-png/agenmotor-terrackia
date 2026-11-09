@@ -376,19 +376,24 @@ async function run(): Promise<void> {
     perceptionWakeResolver?.();
   };
   const waitForPerceptionWake = (timeoutMs: number): Promise<boolean> => {
+    if (perceptionWakePending && !db.getKV("jarvis_perception_latest")) {
+      // The active agent loop already consumed this observation.
+      perceptionWakePending = false;
+    }
     if (perceptionWakePending) {
       perceptionWakePending = false;
       return Promise.resolve(true);
     }
     return new Promise((resolve) => {
-      const timer = setTimeout(() => finish(false), timeoutMs);
+      let timer: ReturnType<typeof setTimeout>;
       const finish = (woke: boolean) => {
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         perceptionWakeResolver = undefined;
         if (woke) perceptionWakePending = false;
         resolve(woke);
       };
       perceptionWakeResolver = () => finish(true);
+      timer = setTimeout(() => finish(false), timeoutMs);
     });
   };
 
