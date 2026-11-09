@@ -89,6 +89,7 @@ describe("local worker task authorization", () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 10));
     }
 
+    await pool.shutdown();
     expect(chat).toHaveBeenCalledOnce();
     expect(status).toBe("completed");
     expect(db.prepare("SELECT status FROM goals WHERE id = ?").get(goal.id)).toEqual({ status: "completed" });
