@@ -5,7 +5,7 @@ Cliente local PowerShell 5.1+ sin Electron ni dependencias npm. Requiere FFmpeg 
 ## Seguridad y privacidad
 
 - Solo acepta HTTP en 127.0.0.1, localhost o ::1; rechaza direcciones LAN y públicas.
-- Token: TERRY_SECURE_TOKEN, ASSISTANT_API_TOKEN o %USERPROFILE%\\.automaton\\terry-secure-token. Durante la transición lee el token heredado jarvis-secure-token/JARVIS_SECURE_TOKEN, sin mostrarlo ni reescribirlo.
+- Token: ASSISTANT_API_TOKEN (gateway bearer), TERRY_SECURE_TOKEN o %USERPROFILE%\\.automaton\\terry-secure-token. Durante la transición lee el token heredado jarvis-secure-token/JARVIS_SECURE_TOKEN, sin mostrarlo ni reescribirlo.
 - No se instala como servicio ni se inicia con Windows. El usuario inicia el script y lo detiene con Ctrl+C.
 - La pantalla solo se captura con -CaptureScreen o modo watch. Las capturas se reducen a 1280 px y JPEG calidad 65.
 - Audio e imágenes se guardan temporalmente y se eliminan al terminar cada operación. El gateway no persiste los bytes originales.
