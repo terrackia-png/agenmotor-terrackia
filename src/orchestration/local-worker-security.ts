@@ -1,0 +1,178 @@
+import { execFile } from "node:child_process";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+
+export type WorkerFileMode = "read" | "write";
+
+export interface SafeWorkerCommand {
+  executable: string;
+  args: string[];
+}
+
+const SAFE_COMMANDS: Record<string, SafeWorkerCommand> = {
+  "node --version": { executable: "node", args: ["--version"] },
+  "pnpm --version": { executable: "pnpm", args: ["--version"] },
+  "pnpm typecheck": { executable: "pnpm", args: ["typecheck"] },
+  "pnpm test": { executable: "pnpm", args: ["test"] },
+  "pnpm test:security": { executable: "pnpm", args: ["test:security"] },
+  "pnpm test:financial": { executable: "pnpm", args: ["test:financial"] },
+  "pnpm build": { executable: "pnpm", args: ["build"] },
+  "git status --short": { executable: "git", args: ["status", "--short"] },
+  "git diff --check": { executable: "git", args: ["diff", "--check"] },
+  "git diff --stat": { executable: "git", args: ["diff", "--stat"] },
+  "git log -5 --oneline": { executable: "git", args: ["log", "-5", "--oneline"] },
+  "git branch --show-current": { executable: "git", args: ["branch", "--show-current"] },
+};
+
+const WRITABLE_ROOTS = new Set(["src", "docs", "scripts"]);
+const BLOCKED_SEGMENTS = new Set([".git", ".automaton", "node_modules", ".ssh", ".gnupg"]);
+
+function isInside(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate);
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+function isSensitivePath(relativePath: string): boolean {
+  const segments = relativePath.split(/[\\/]+/).filter(Boolean);
+  if (segments.some((segment) => BLOCKED_SEGMENTS.has(segment.toLowerCase()))) return true;
+  return segments.some((segment) =>
+    /^(?:\.env(?:\..*)?|.*(?:^|[._-])(?:wallet|secret|token|credential|credentials)(?:[._-].*)?|.*\.(?:pem|key|p12|pfx))$/i.test(segment)
+    || /^(?:state|wallet)\.db$/i.test(segment),
+  );
+}
+
+export function resolveSafeWorkerCommand(command: string): SafeWorkerCommand | null {
+  const normalized = typeof command === "string" ? command.trim() : "";
+  const match = SAFE_COMMANDS[normalized];
+  return match ? { executable: match.executable, args: [...match.args] } : null;
+}
+
+export async function resolveWorkerFilePath(
+  workspaceRoot: string,
+  requestedPath: string,
+  mode: WorkerFileMode,
+): Promise<string> {
+  if (typeof requestedPath !== "string" || requestedPath.length === 0 || requestedPath.length > 240 || requestedPath.includes("\0")) {
+    throw new Error("Blocked: invalid workspace path");
+  }
+  if (path.isAbsolute(requestedPath) || path.win32.isAbsolute(requestedPath)) {
+    throw new Error("Blocked: absolute paths are not allowed");
+  }
+
+  const normalized = path.normalize(requestedPath);
+  const segments = normalized.split(/[\\/]+/).filter(Boolean);
+  if (segments.length === 0 || segments.some((segment) => segment === ".." || segment === ".")) {
+    throw new Error("Blocked: path traversal is not allowed");
+  }
+  if (!WRITABLE_ROOTS.has(segments[0])) {
+    throw new Error("Blocked: workers may access only src, docs, and scripts");
+  }
+  if (isSensitivePath(normalized)) {
+    throw new Error("Blocked: sensitive workspace paths are not accessible");
+  }
+
+  const root = await fs.realpath(workspaceRoot);
+  const candidate = path.resolve(root, normalized);
+  if (!isInside(root, candidate) || candidate === root) {
+    throw new Error("Blocked: path is outside the workspace");
+  }
+
+  if (mode === "read") {
+    const resolved = await fs.realpath(candidate);
+    if (!isInside(root, resolved) || resolved === root) {
+      throw new Error("Blocked: read path escapes the workspace");
+    }
+    const stat = await fs.stat(resolved);
+    if (!stat.isFile()) throw new Error("Blocked: only regular files can be read");
+    return resolved;
+  }
+
+  // Validate the nearest existing ancestor before creating missing directories.
+  let ancestor = path.dirname(candidate);
+  while (true) {
+    try {
+      const realAncestor = await fs.realpath(ancestor);
+      if (!isInside(root, realAncestor)) {
+        throw new Error("Blocked: write path escapes the workspace");
+      }
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const parent = path.dirname(ancestor);
+      if (parent === ancestor) throw new Error("Blocked: cannot resolve workspace parent");
+      ancestor = parent;
+    }
+  }
+
+  await fs.mkdir(path.dirname(candidate), { recursive: true });
+  const realParent = await fs.realpath(path.dirname(candidate));
+  if (!isInside(root, realParent)) {
+    throw new Error("Blocked: write path escapes the workspace");
+  }
+
+  try {
+    const existing = await fs.realpath(candidate);
+    if (!isInside(root, existing) || existing === root) {
+      throw new Error("Blocked: write target escapes the workspace");
+    }
+    const stat = await fs.stat(existing);
+    if (!stat.isFile()) throw new Error("Blocked: only regular files can be overwritten");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+
+  return candidate;
+}
+
+export async function readWorkerFile(workspaceRoot: string, requestedPath: string): Promise<string> {
+  const resolved = await resolveWorkerFilePath(workspaceRoot, requestedPath, "read");
+  return fs.readFile(resolved, "utf8");
+}
+
+export async function writeWorkerFile(
+  workspaceRoot: string,
+  requestedPath: string,
+  content: string,
+): Promise<void> {
+  if (typeof content !== "string" || Buffer.byteLength(content, "utf8") > 1_000_000) {
+    throw new Error("Blocked: file content must be text smaller than 1 MB");
+  }
+  const resolved = await resolveWorkerFilePath(workspaceRoot, requestedPath, "write");
+  await fs.writeFile(resolved, content, { encoding: "utf8", flag: "w" });
+}
+
+export async function executeSafeWorkerCommand(
+  command: string,
+  timeoutMs = 30_000,
+  cwd = process.cwd(),
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const safeCommand = resolveSafeWorkerCommand(command);
+  if (!safeCommand) {
+    throw new Error("Blocked: command is not in the local worker allowlist");
+  }
+
+  const timeout = Number.isFinite(timeoutMs) ? Math.max(1_000, Math.min(Math.floor(timeoutMs), 120_000)) : 30_000;
+  return new Promise((resolve, reject) => {
+    const executable = process.platform === "win32" ? "cmd.exe" : safeCommand.executable;
+    const args = process.platform === "win32"
+      ? ["/d", "/s", "/c", [safeCommand.executable, ...safeCommand.args].join(" ")]
+      : safeCommand.args;
+    execFile(executable, args, {
+      cwd,
+      timeout,
+      windowsHide: true,
+      maxBuffer: 1_000_000,
+      shell: false,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", CI: "1" },
+    }, (error, stdout, stderr) => {
+      const exitCode = typeof (error as NodeJS.ErrnoException | null)?.code === "number"
+        ? Number((error as NodeJS.ErrnoException).code)
+        : error ? 1 : 0;
+      if (error && !stdout && !stderr && exitCode === 1 && !(error as NodeJS.ErrnoException).code) {
+        reject(error);
+        return;
+      }
+      resolve({ stdout: stdout ?? "", stderr: stderr ?? "", exitCode });
+    });
+  });
+}
