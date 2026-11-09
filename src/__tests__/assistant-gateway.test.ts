@@ -102,6 +102,7 @@ describe("local assistant gateway foundations", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ text: "Check the front entrance.", queued: true });
       expect(wakeCount).toBe(1);
+      expect(db.getKV("jarvis_perception_latest")).not.toContain("fake-audio");
       expect(consumePerceptionContext(db)?.text).toBe("Check the front entrance.");
     } finally {
       await gateway.stop();
@@ -127,7 +128,7 @@ describe("local assistant gateway foundations", () => {
     });
     const status = await gateway.start();
     try {
-      const response = await fetch(`http://127.0.0.1:${status.port}/v1/perception/vision`, {
+      const response = await fetch(`http://127.0.0.1:${status.port}/v1/perception/screenshot`, {
         method: "POST",
         headers: {
           Authorization: "Bearer vision-test-token",
@@ -138,6 +139,7 @@ describe("local assistant gateway foundations", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ text: "A red vehicle is parked outside.", queued: true });
       expect(wakeCount).toBe(1);
+      expect(db.getKV("jarvis_perception_latest")).not.toContain("fake-image");
       expect(consumePerceptionContext(db)).toMatchObject({
         source: "vision",
         text: "A red vehicle is parked outside.",
