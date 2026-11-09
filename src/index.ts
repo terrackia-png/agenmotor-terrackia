@@ -245,11 +245,11 @@ async function run(): Promise<void> {
     logger.info(`Terry API token initialized locally at ${secretPath}; existing token material was preserved.`);
   }
 
-  // A fresh local database needs an active goal before TERRY can enqueue tasks.
+  // A fresh local database needs an active goal before Terry can enqueue tasks.
   if (localOnly && db.raw.prepare("SELECT id FROM goals WHERE status = 'active' LIMIT 1").get() === undefined) {
     db.raw.prepare(
       "INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, 'active', datetime('now'))",
-    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de TERRY.");
+    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de Terry.");
   }
 
   // One Qwen-only inference client is shared by the main agent, orchestrator,
@@ -397,7 +397,7 @@ async function run(): Promise<void> {
     });
   };
 
-  // Start TERRY local speech/vision adapters and connect perception to the runtime.
+  // Start Terry local speech/vision adapters and connect perception to the runtime.
   let assistantGateway: AssistantGateway | undefined;
   try {
     assistantGateway = new AssistantGateway({

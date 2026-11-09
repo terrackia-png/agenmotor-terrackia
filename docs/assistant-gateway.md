@@ -100,11 +100,11 @@ worker. Only a separate human approval moves a task from `awaiting_approval` to
 before worker execution is considered verified.
 
 
-## First-run local TERRY setup
+## First-run local Terry setup
 
 In `--run-local` mode, the runtime creates an active default goal
 (`goal_local_default`) when the database has no active goals. It also creates
-a random 256-bit TERRY API token on first startup and stores it in
+a random 256-bit Terry API token on first startup and stores it in
 `~/.automaton/terry-secure-token`. The token is reused on later starts and is not logged or sent to a remote service. Use the file contents as the gateway Bearer token. `TERRY_SECURE_TOKEN` takes precedence. Existing `JARVIS_SECURE_TOKEN` values and `jarvis-secure-token` files are accepted as migration inputs and copied to the Terry token file without rotation.
 
 

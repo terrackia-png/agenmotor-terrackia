@@ -50,6 +50,19 @@ describe("Terry local perception bridge", () => {
     expect(consumePerceptionContext(db)).toBeUndefined();
   });
 
+  it("consumes a queued observation from the legacy storage key", () => {
+    db = createTestDb();
+    db.setKV("jarvis_perception_latest", JSON.stringify({
+      source: "audio", text: "legacy audio context", capturedAt: new Date().toISOString(),
+    }));
+    db.raw.prepare("INSERT INTO wake_events (source, reason, payload, created_at) VALUES (?, ?, ?, datetime('now'))")
+      .run("jarvis_perception", "legacy perception ready", "{}");
+    expect(consumePerceptionContext(db)?.text).toBe("legacy audio context");
+    expect(db.getKV("jarvis_perception_latest")).toBeUndefined();
+    const wake = db.raw.prepare("SELECT consumed_at FROM wake_events WHERE source='jarvis_perception'").get() as {consumed_at:string|null};
+    expect(wake.consumed_at).not.toBeNull();
+  });
+
   it("drops malformed persisted perception context safely", () => {
     db = createTestDb();
     db.setKV("terry_perception_latest", JSON.stringify({ source: "camera", text: "bad" }));
