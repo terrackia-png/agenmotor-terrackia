@@ -159,7 +159,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 14400,
     maxTokensPerMinute: 500000,
     priority: 2,
-    enabled: false,
+    enabled: true,
     freeTierOnly: true,
   },
   {
@@ -380,7 +380,12 @@ export class ProviderRegistry {
       const raw = JSON.parse(fs.readFileSync(configPath, "utf-8")) as ProviderConfigFile;
       const configuredProviders = normalizeProviders(raw.providers);
       if (configuredProviders.length > 0) {
-        providers = configuredProviders;
+        const configuredIds = new Set(configuredProviders.map((provider) => provider.id));
+        const localDefault = DEFAULT_PROVIDERS.find((provider) => provider.id === "local");
+        providers = [
+          ...configuredProviders,
+          ...(localDefault && !configuredIds.has("local") ? [deepCloneProvider(localDefault)] : []),
+        ];
       }
 
       if (raw.tierDefaults && typeof raw.tierDefaults === "object") {
