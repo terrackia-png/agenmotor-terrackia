@@ -631,7 +631,7 @@ describe("central local-only tool execution gate", () => {
     vi.unstubAllEnvs();
   });
 
-  it("blocks direct executeTool calls even when a tool is supplied and env overrides are set", async () => {
+  it("requires a separate one-use human approval for direct dangerous tool calls in local-only mode", async () => {
     vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "1");
     vi.stubEnv("AGENMOTOR_TOOLS_ENABLED", "1");
     vi.stubEnv("AGENMOTOR_TOOL_EXECUTION_ENABLED", "true");
@@ -650,9 +650,12 @@ describe("central local-only tool execution gate", () => {
 
     try {
       const result = await executeTool("exec", { command: "echo should-not-run" }, [execTool], ctx);
-      expect(result.error).toMatch(/disabled in local-only mode/i);
+      expect(result.error).toMatch(/APPROVAL_REQUIRED/);
+      expect(result.error).toMatch(/Approval request:/);
       expect(execute).not.toHaveBeenCalled();
       expect(conway.execCalls).toHaveLength(0);
+      const pending = db.raw.prepare("SELECT status FROM tool_action_approvals").get() as { status: string };
+      expect(pending.status).toBe("pending");
     } finally {
       db.close();
     }
