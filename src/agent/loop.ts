@@ -195,14 +195,15 @@ export async function runAgentLoop(
 
       // Local worker pool: runs inference-driven agents in-process
       // as async tasks. Falls back from Conway sandbox spawning.
-      workerPool = new LocalWorkerPool({
+      const activeWorkerPool = new LocalWorkerPool({
         db: db.raw,
         inference: workerInference,
         conway,
         workerId: `pool-${identity.name}`,
         maxConcurrentWorkers: config.maxChildren,
       });
-      options.onWorkerPoolReady?.(workerPool);
+      workerPool = activeWorkerPool;
+      options.onWorkerPoolReady?.(activeWorkerPool);
 
       orchestrator = new Orchestrator({
         db: db.raw,
@@ -212,7 +213,7 @@ export async function runAgentLoop(
         inference: unifiedInference,
         identity,
         isWorkerAlive: (address: string) =>
-          address.startsWith("local://") && workerPool.hasWorker(address),
+          address.startsWith("local://") && activeWorkerPool.hasWorker(address),
         config: {
           ...config,
           // Always spawn an in-process worker. No Conway sandbox creation,
@@ -227,7 +228,7 @@ export async function runAgentLoop(
               return null;
             }
             try {
-              return workerPool.spawn(task);
+              return activeWorkerPool.spawn(task);
             } catch (error) {
               logger.warn("Local worker spawn failed", {
                 taskId: task.id,
