@@ -43,7 +43,7 @@ function protectDirectToolExecution(tools: AutomatonTool[]): AutomatonTool[] {
         return "Blocked: LOCAL_ONLY_TOOL_NOT_ALLOWLISTED";
       }
       if (requiresHumanApproval(tool.name) || tool.riskLevel === "dangerous") {
-        const authorization = authorizeToolAction(context.db.raw, tool.name, args);
+        const authorization = authorizeToolAction(context.db.raw, tool.name, args, { forceApproval: tool.riskLevel === "dangerous" });
         if (!authorization.allowed) {
           return `Blocked: APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`;
         }
@@ -3374,7 +3374,7 @@ export async function executeTool(
   }
 
   if (requiresHumanApproval(toolName) || tool.riskLevel === "dangerous") {
-    const authorization = authorizeToolAction(context.db.raw, toolName, args);
+    const authorization = authorizeToolAction(context.db.raw, toolName, args, { forceApproval: tool.riskLevel === "dangerous" });
     if (!authorization.allowed) {
       return {
         id: ulid(), name: toolName, arguments: args, result: "",
