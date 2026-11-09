@@ -283,7 +283,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
       description:
         "Buy Conway compute credits by paying USDC from your wallet via x402. Valid tier amounts: $5, $25, $100, $500, $1000, $2500. Check your USDC balance first with check_usdc_balance.",
       category: "financial",
-      riskLevel: "caution",
+      riskLevel: "dangerous",
       parameters: {
         type: "object",
         properties: {
