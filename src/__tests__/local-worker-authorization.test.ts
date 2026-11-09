@@ -2,7 +2,6 @@ import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalWorkerPool } from "../orchestration/local-worker.js";
 import type { TaskNode } from "../orchestration/task-graph.js";
-import type { ConwayClient } from "../types.js";
 
 describe("local worker task authorization", () => {
   let db: Database.Database | undefined;
@@ -19,8 +18,6 @@ describe("local worker task authorization", () => {
     const pool = new LocalWorkerPool({
       db,
       inference: { chat } as any,
-      conway: {} as ConwayClient,
-      workerId: "authorization-test",
     });
     const task = {
       id: "task-auth-check",
