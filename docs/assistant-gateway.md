@@ -75,7 +75,7 @@ When `ASSISTANT_API_TOKEN` is set, send `Authorization: Bearer <token>` on POST 
 The gateway supplies the backend contract and local adapters. A microphone/speaker UI, a selected licensed voice, and local Whisper/TTS/Vision model installation remain separate integration/deployment steps. The API reports these optional services as unconfigured until their local endpoints are provided.
 
 
-## TERRY task and approval API
+## Terry task and approval API
 
 Task endpoints are available only when the runtime wires a `TerryBridge` and
 `TERRY_SECURE_TOKEN` is configured. Requests must also pass the gateway bearer
@@ -115,3 +115,10 @@ El cliente de consola PowerShell se encuentra en `apps/terry-windows/terry.ps1`.
 La transcripción de audio se envía a /v1/perception/audio, que encola la observación para el ciclo del agente. Después, el cliente usa /v1/chat para generar una respuesta conversacional y /v1/speech para reproducirla; /v1/chat no ejecuta herramientas ni concede aprobaciones. Las capturas visuales se envían a /v1/perception/screenshot. El usuario inicia y detiene explícitamente el cliente; no se instala como servicio ni se inicia automáticamente con Windows.
 
 La captura visual es opt-in. Las imágenes se reducen a un máximo de 1280 px, se codifican como JPEG y se envían al servicio de visión local. El cliente no archiva los archivos de audio o imagen y elimina los temporales tras cada operación. La instalación/configuración de Whisper, visión y TTS sigue siendo responsabilidad del despliegue local.
+
+
+## SQLite identity migration
+
+On startup, `TerryBridge` creates `terry_approval_tokens` and checks for the prior approval table. If the legacy table exists, its task IDs, token hashes, expiry times, and consumed timestamps are copied inside one SQLite transaction before the old table is dropped. If both tables contain the same task ID, the migration keeps the canonical row's hash, uses the earlier expiry, and preserves a consumed timestamp from either row. A failed migration rolls back rather than partially moving the approval state.
+
+The perception queue similarly writes to `terry_perception_latest` and `terry_perception`. A pending context under the former key/source is still consumed and marked complete, preventing observations from being lost during an upgrade.
