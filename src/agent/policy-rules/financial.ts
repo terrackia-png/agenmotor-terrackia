@@ -28,8 +28,9 @@ function deny(
 const OUTBOUND_APPROVAL_TOOLS = [
   "transfer_credits", "fund_child", "x402_fetch", "topup_credits",
   "register_erc8004", "spawn_child",
-  "publish_product", "publish_course", "publish_content", "publish_hotmart_product",
-  "pay_invoice", "pay_supplier", "send_payment", "transfer_funds",
+  "publish_product", "publish_course", "publish_content", "publish_hotmart_product", "publish_to_hotmart", "hotmart_publish_product",
+  "pay_invoice", "pay_supplier", "send_payment", "send_money", "make_payment", "transfer_funds",
+  "withdraw", "withdraw_funds", "payout", "create_payout", "refund_payment", "issue_refund", "refund_sale",
 ];
 
 function createHumanApprovalRequiredRule(): PolicyRule {
