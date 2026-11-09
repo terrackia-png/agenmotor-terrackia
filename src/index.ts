@@ -124,6 +124,13 @@ Environment:
     process.exit(0);
   }
 
+  if (args.includes("--run-cloud")) {
+    process.env.AGENMOTOR_LOCAL_ONLY = "1";
+    process.env.AGENMOTOR_CLOUD_PROVIDERS_ENABLED = "1";
+    await run();
+    return;
+  }
+
   if (args.includes("--run-local")) {
     process.env.AGENMOTOR_LOCAL_ONLY = "1";
     await run();
@@ -210,7 +217,7 @@ async function run(): Promise<void> {
   }
   if (localOnly) {
     config = { ...config, sandboxId: "", socialRelayUrl: undefined };
-    logger.info("LOCAL-ONLY MODE: Qwen inference only; Conway registration, cloud services, social relay, and payments are disabled.");
+    logger.info("LOCAL-FIRST MODE: Conway registration, remote sandbox, social relay, and payments are disabled.");
   }
 
   // Load wallet (local identity only; no transaction is signed in local-only mode).
@@ -255,7 +262,11 @@ async function run(): Promise<void> {
   // local workers, and the conversational assistant API.
   const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
   const providerRegistry = ProviderRegistry.fromConfig(providerConfigPath);
-  providerRegistry.configureQwenLocalOnly();
+  if (localOnly && process.env.AGENMOTOR_CLOUD_PROVIDERS_ENABLED !== "1") {
+    providerRegistry.configureQwenLocalOnly();
+  } else {
+    providerRegistry.configureFreeTierFailover();
+  }
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
 
   // Persist createdAt: only set if not already stored (never overwrite)
