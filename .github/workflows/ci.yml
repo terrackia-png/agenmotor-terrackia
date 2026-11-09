@@ -27,7 +27,7 @@ jobs:
         run: timeout 300 pnpm test
       - name: Run security tests
         timeout-minutes: 10
-        run: timeout 180 pnpm test -- --testNamePattern="security|injection|policy|financial"
+        run: timeout 180 pnpm exec vitest run --testNamePattern="security|injection|policy|financial"
 
   security-audit:
     runs-on: ubuntu-latest
