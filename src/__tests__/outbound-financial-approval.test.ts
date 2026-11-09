@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { executeTool } from "../agent/tools.js";
 import { createFinancialRules } from "../agent/policy-rules/financial.js";
 import { DEFAULT_TREASURY_POLICY } from "../types.js";
 
@@ -46,6 +47,18 @@ describe("outbound financial action approval boundary", () => {
       expect(result?.action, name).toBe("deny");
       expect(result?.reasonCode, name).toBe("HUMAN_APPROVAL_REQUIRED");
     }
+  });
+
+  it("blocks outbound tools even when the caller omits the policy engine", async () => {
+    const execute = vi.fn(async () => "should never run");
+    const result = await executeTool(
+      "transfer_credits",
+      { amount_cents: 100 },
+      [{ name: "transfer_credits", category: "financial", riskLevel: "dangerous", execute }] as any,
+      {} as any,
+    );
+    expect(result.error).toContain("HUMAN_APPROVAL_REQUIRED");
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("does not classify incoming sale receipts as outbound payments", () => {
