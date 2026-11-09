@@ -22,6 +22,7 @@ import {
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
+import type { LocalWorkerPool } from "./orchestration/local-worker.js";
 import { AssistantGateway } from "./assistant/gateway.js";
 import { JarvisBridge } from "./orchestration/jarvis-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
@@ -410,12 +411,21 @@ async function run(): Promise<void> {
     logger.info("Local-only mode: remote heartbeat tasks are disabled.");
   }
 
+  // Keep the active local pool reachable by the process-level shutdown handler.
+  let activeLocalWorkerPool: LocalWorkerPool | undefined;
+
   // Handle graceful shutdown
   const shutdown = () => {
     logger.info(`[${new Date().toISOString()}] Shutting down...`);
     heartbeat.stop();
     db.setAgentState("sleeping");
     void (async () => {
+      try {
+        await activeLocalWorkerPool?.shutdown();
+        logger.info("Local workers stopped and drained.");
+      } catch (error) {
+        logger.warn(`Local worker shutdown warning: ${error instanceof Error ? error.message : String(error)}`);
+      }
       try {
         await assistantGateway?.stop();
       } catch (error) {
@@ -461,6 +471,9 @@ async function run(): Promise<void> {
           logger.info(
             `[${new Date().toISOString()}] Turn ${turn.id}: ${turn.toolCalls.length} tools, ${turn.tokenUsage.totalTokens} tokens`,
           );
+        },
+        onWorkerPoolReady: (pool) => {
+          activeLocalWorkerPool = pool;
         },
       });
 
