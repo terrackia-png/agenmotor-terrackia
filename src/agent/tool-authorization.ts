@@ -193,12 +193,19 @@ export function authorizeToolAction(
   }
   if (!requiresHumanApproval(toolName) && !options.forceApproval) return { allowed: true };
   if (consumeToolApproval(db, toolName, args, options.taskId)) return { allowed: true };
-  const pending = requestToolApproval(db, toolName, args, options.actor, options.taskId);
-  return {
-    allowed: false,
-    reason: "This operation requires explicit human approval. No side effect was performed.",
-    approvalId: pending.id,
-  };
+  try {
+    const pending = requestToolApproval(db, toolName, args, options.actor, options.taskId);
+    return {
+      allowed: false,
+      reason: "This operation requires explicit human approval. No side effect was performed.",
+      approvalId: pending.id,
+    };
+  } catch (error) {
+    return {
+      allowed: false,
+      reason: error instanceof Error ? error.message : "Approval request could not be recorded.",
+    };
+  }
 }
 
 export function listToolApprovals(db: Database.Database, status: ToolApprovalStatus = "pending"): ToolApprovalRecord[] {
