@@ -28,15 +28,26 @@ function truncateOutput(text: string, maxLen: number): string {
   return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
 }
 
-function localExec(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
+function localExec(command: string, timeoutMs: number, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Worker execution aborted"));
+      return;
+    }
     const proc = execCb(command, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+      signal?.removeEventListener("abort", onAbort);
+      if (signal?.aborted) {
+        reject(new Error("Worker execution aborted"));
+        return;
+      }
       if (error && !stdout && !stderr) {
         reject(error);
         return;
       }
       resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
     });
+    const onAbort = () => proc.kill();
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -102,6 +113,7 @@ interface WorkerInferenceClient {
     maxTokens?: number;
     temperature?: number;
     responseFormat?: { type: string };
+    signal?: AbortSignal;
   }): Promise<{ content: string; toolCalls?: unknown[] }>;
 }
 
@@ -305,7 +317,7 @@ export class LocalWorkerPool {
 
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
     const maxTurns = this.config.maxTurns ?? MAX_TURNS;
-    const tools = this.buildWorkerTools(workerId);
+    const tools = this.buildWorkerTools(workerId, task.id, signal);
     const toolDefs = tools.map((t) => ({
       type: "function" as const,
       function: {
@@ -521,7 +533,7 @@ RULES:
     return lines.join("\n");
   }
 
-  private buildWorkerTools(workerId: string): WorkerTool[] {
+  private buildWorkerTools(workerId: string, taskId: string, signal: AbortSignal): WorkerTool[] {
     return [
       {
         name: "exec",
@@ -543,7 +555,7 @@ RULES:
             return `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`;
           }
           const timeout = Math.min(Math.max(Number(args.timeout_ms) || 30_000, 1_000), 120_000);
-          const result = await localExec(String(args.command || ""), timeout);
+          const result = await localExec(String(args.command || ""), timeout, signal);
           return `stdout: ${truncateOutput(result.stdout, 8_000)}\nstderr: ${truncateOutput(result.stderr, 4_000)}`;
         },
       },
@@ -559,6 +571,14 @@ RULES:
           required: ["path", "content"],
         },
         execute: async (args) => {
+          const authorization = authorizeToolAction(this.config.db, "write_file", args, {
+            actor: workerId,
+            taskId,
+            allowLocalWrite: true,
+          });
+          if (!authorization.allowed) {
+            return `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`;
+          }
           try {
             await localWriteFile(String(args.path || ""), String(args.content || ""));
             return `File written inside workspace: ${String(args.path)}`;
