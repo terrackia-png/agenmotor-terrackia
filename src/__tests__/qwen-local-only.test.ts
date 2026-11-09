@@ -61,7 +61,6 @@ describe("Qwen local-only provider configuration", () => {
     expect(registry.resolveCandidates("reasoning").map((candidate) => candidate.provider.id))
       .toEqual(["local"]);
   });
-});
 
   it.each([
     "https://api.attacker.example/v1",
