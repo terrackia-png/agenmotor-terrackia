@@ -182,10 +182,11 @@ async function run(): Promise<void> {
 
   // Load wallet
   const { account } = await getWallet();
-  const apiKey = config.conwayApiKey || loadApiKeyFromConfig();
+  // Zero-Spend local mode does not require Conway credentials.
+  // Remote Conway operations remain disabled unless explicitly opted in.
+  const apiKey = config.conwayApiKey || loadApiKeyFromConfig() || "";
   if (!apiKey) {
-    logger.error("No API key found. Run: automaton --provision");
-    process.exit(1);
+    logger.info("No Conway API key configured; continuing in local-only Qwen mode.");
   }
 
   // Initialize database
@@ -230,7 +231,7 @@ async function run(): Promise<void> {
 
   // Register automaton identity (one-time, immutable)
   const registrationState = db.getIdentity("conwayRegistrationStatus");
-  if (registrationState !== "registered") {
+  if (process.env.ALLOW_CONWAY_REGISTRATION === "true" && registrationState !== "registered") {
     try {
       const genesisPromptHash = config.genesisPrompt
         ? keccak256(toHex(config.genesisPrompt))
@@ -256,6 +257,9 @@ async function run(): Promise<void> {
         logger.warn(`[${new Date().toISOString()}] Automaton identity registration failed: ${err.message}`);
       }
     }
+  }
+  if (process.env.ALLOW_CONWAY_REGISTRATION !== "true" && registrationState !== "registered") {
+    logger.info("Skipping Conway identity registration; local-only mode is active.");
   }
 
   // Resolve Ollama base URL: env var takes precedence over config
@@ -283,9 +287,11 @@ async function run(): Promise<void> {
 
   // Create social client
   let social: SocialClientInterface | undefined;
-  if (config.socialRelayUrl) {
+  if (process.env.ALLOW_SOCIAL_RELAY === "true" && config.socialRelayUrl) {
     social = createSocialClient(config.socialRelayUrl, account);
     logger.info(`[${new Date().toISOString()}] Social relay: ${config.socialRelayUrl}`);
+  } else if (config.socialRelayUrl) {
+    logger.info("Skipping social relay; external messaging is disabled by Zero-Spend policy.");
   }
 
   // Initialize PolicyEngine + SpendTracker (Phase 1.4)
@@ -312,12 +318,16 @@ async function run(): Promise<void> {
     logger.warn(`[${new Date().toISOString()}] Skills loading failed: ${err.message}`);
   }
 
-  // Initialize state repo (git)
-  try {
-    await initStateRepo(conway);
-    logger.info(`[${new Date().toISOString()}] State repo initialized.`);
-  } catch (err: any) {
-    logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+  // Remote state-repository creation is disabled unless explicitly approved.
+  if (process.env.ALLOW_REMOTE_STATE_REPO === "true") {
+    try {
+      await initStateRepo(conway);
+      logger.info(`[${new Date().toISOString()}] State repo initialized.`);
+    } catch (err: any) {
+      logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+    }
+  } else {
+    logger.info("Skipping remote state repository initialization; local state only.");
   }
 
   // Start heartbeat daemon (Phase 1.1: DurableScheduler)
