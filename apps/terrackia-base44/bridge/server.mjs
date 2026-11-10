@@ -2,11 +2,13 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { homedir } from "node:os";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.BRIDGE_PORT || 8787);
 const DATA_FILE = resolve(process.env.TERRACKIA_DATA_FILE || "./data/state.json");
-const RUN_URL = process.env.AGENMOTOR_RUN_URL || "";
+const RUN_URL = process.env.AGENMOTOR_RUN_URL || "http://127.0.0.1:8788/v1/tasks";
+const TOKEN_FILE = resolve(process.env.JARVIS_TOKEN_FILE || homedir() + "/.automaton/jarvis-bridge.token");
 const allowedOrigins = new Set(["http://127.0.0.1:5173", "http://localhost:5173"]);
 const state = { tasks: [], approvals: [] };
 
@@ -26,6 +28,42 @@ async function body(req) {
   let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > 16_384) throw new Error("Cuerpo demasiado grande"); }
   return raw ? JSON.parse(raw) : {};
 }
+async function readJarvisToken() {
+  return (await readFile(TOKEN_FILE, "utf8")).trim();
+}
+async function monitorAgenmotorTask(task, approval) {
+  const deadline = Date.now() + 10 * 60 * 1000;
+  const statusBase = RUN_URL.replace(/\/$/, "");
+  while (Date.now() < deadline && task.agenmotorTaskId) {
+    try {
+      const token = await readJarvisToken();
+      const response = await fetch(statusBase + "/" + encodeURIComponent(task.agenmotorTaskId), {
+        headers: { authorization: "Bearer " + token },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (response.ok) {
+        const payload = await response.json();
+        if (payload.status === "completed" || payload.status === "failed" || payload.status === "cancelled") {
+          task.status = payload.status === "completed" ? "done" : "failed";
+          task.result = typeof payload.result === "string" ? payload.result : JSON.stringify(payload.result ?? "");
+          approval.status = task.status === "done" ? "completed" : "failed";
+          approval.result = String(task.result).slice(0, 2000);
+          await persist();
+          return;
+        }
+      }
+    } catch { /* transient local polling error; retry until the bounded deadline */ }
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  }
+  if (task.status === "in_progress") {
+    task.status = "failed";
+    task.error = "Tiempo máximo de seguimiento alcanzado; revisá el estado en Agenmotor.";
+    approval.status = "failed";
+    approval.error = task.error;
+    await persist();
+  }
+}
+
 function isLoopbackUrl(value) {
   try { const u = new URL(value); return ["127.0.0.1", "localhost", "::1"].includes(u.hostname) && u.protocol === "http:"; }
   catch { return false; }
@@ -40,8 +78,14 @@ const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   try {
     const url = new URL(req.url, `http://${HOST}:${PORT}`);
-    if (req.method === "GET" && url.pathname === "/api/health")
-      return send(res, 200, { status: "ok", agentConfigured: Boolean(RUN_URL && isLoopbackUrl(RUN_URL)) });
+    if (req.method === "GET" && url.pathname === "/api/health") {
+      let tokenConfigured = false;
+      try { tokenConfigured = Boolean(await readJarvisToken()); } catch {}
+      return send(res, 200, {
+        status: "ok",
+        agentConfigured: Boolean(RUN_URL && isLoopbackUrl(RUN_URL) && tokenConfigured),
+      });
+    }
     if (req.method === "GET" && url.pathname === "/api/tasks") return send(res, 200, { tasks: state.tasks });
     if (req.method === "POST" && url.pathname === "/api/tasks") {
       const input = await body(req); const title = String(input.title || "").trim();
@@ -54,6 +98,8 @@ const server = createServer(async (req, res) => {
       const input = await body(req); const task = state.tasks.find(t => t.id === input.taskId);
       if (!task) return send(res, 404, { error: "Tarea no encontrada" });
       if (!RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "AGENMOTOR_RUN_URL no está configurada como endpoint HTTP local verificado" });
+      try { if (!(await readJarvisToken())) throw new Error("empty"); }
+      catch { return send(res, 503, { error: "Iniciá Agenmotor primero para generar el token local de JARVIS." }); }
       const approval = { id: randomUUID(), taskId: task.id, status: "pending", description: `Autorizar ejecución: ${task.title}`, createdAt: new Date().toISOString() };
       state.approvals.unshift(approval); await persist(); return send(res, 202, { approval });
     }
@@ -64,13 +110,37 @@ const server = createServer(async (req, res) => {
       if (decision[2] === "reject") { approval.status = "rejected"; await persist(); return send(res, 200, { approval }); }
       const task = state.tasks.find(t => t.id === approval.taskId);
       if (!task || !RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "No hay una conexión local válida con Agenmotor" });
-      // Approval is recorded first; the actual endpoint is an explicit operator-supplied local URL.
-      approval.status = "approved"; approval.approvedAt = new Date().toISOString(); await persist();
-      const response = await fetch(RUN_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ task }) });
-      const result = await response.text();
-      if (!response.ok) return send(res, 502, { error: `Agenmotor respondió HTTP ${response.status}`, detail: result.slice(0, 1000), approval });
-      task.status = "in_progress"; approval.result = result.slice(0, 2000); await persist();
-      return send(res, 200, { approval });
+      try {
+        const token = await readJarvisToken();
+        const response = await fetch(RUN_URL, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: "Bearer " + token },
+          body: JSON.stringify({ task }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.taskId) {
+          approval.status = "failed";
+          approval.error = payload.error || "Agenmotor no aceptó la tarea";
+          task.status = "failed";
+          await persist();
+          return send(res, 502, { error: "Agenmotor rechazó la tarea", detail: approval.error, approval });
+        }
+        task.agenmotorTaskId = payload.taskId;
+        task.status = "in_progress";
+        approval.status = "approved";
+        approval.approvedAt = new Date().toISOString();
+        approval.result = JSON.stringify(payload).slice(0, 2000);
+        await persist();
+        void monitorAgenmotorTask(task, approval);
+        return send(res, 200, { approval });
+      } catch (error) {
+        approval.status = "failed";
+        approval.error = error.message || "Error de conexión";
+        task.status = "failed";
+        await persist();
+        return send(res, 502, { error: "No se pudo conectar con Agenmotor", detail: approval.error, approval });
+      }
     }
     return send(res, 404, { error: "Ruta no encontrada" });
   } catch (error) { return send(res, 400, { error: error.message || "Solicitud inválida" }); }
