@@ -60,3 +60,35 @@ GitHub integration: [https://docs.base44.com/developers/app-code/local-developme
 Local development: [https://docs.base44.com/developers/backend/overview/local-dev/local-development-overview](https://docs.base44.com/developers/backend/overview/local-dev/local-development-overview)
 
 Support: [https://app.base44.com/support](https://app.base44.com/support)
+
+
+## Terrackia local runtime
+
+The repository keeps the Agenmotor TypeScript runtime separate from the full Base44 web application and the local approval console.
+
+### Windows one-command startup
+
+From PowerShell 5.1 at the repository root:
+
+```powershell
+.\scripts\start-terrackia.ps1
+```
+
+Stop only the processes started by that script:
+
+```powershell
+.\scripts\stop-terrackia.ps1
+```
+
+The startup script:
+- uses the local llama.cpp Qwen model at `127.0.0.1:8080`;
+- starts Agenmotor/JARVIS on loopback `127.0.0.1:8788`;
+- starts the local task/approval console on `127.0.0.1:5173`;
+- starts the full Base44 UI on `127.0.0.1:5174`;
+- stores logs and process IDs under `%LOCALAPPDATA%\Terrackia`.
+
+### Safety and scope
+
+Local inference is the default. Conway registration, remote state-repository creation, social relay, paid inference, sandbox creation, top-ups, transfers, shell execution, file writes, and external publication remain disabled unless separately authorized. The local task cycle is **task → human approval → Qwen/orchestrator → result**.
+
+This does not yet process real Hotmart payments or automatically publish products. Payment validation and external delivery remain behind human approval until the corresponding Hotmart integration and webhook are configured.
