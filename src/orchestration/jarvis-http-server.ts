@@ -1,11 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type Database from "better-sqlite3";
 import { createLogger } from "../observability/logger.js";
 import { JarvisBridge } from "./jarvis-bridge.js";
+import { getAutomatonDir } from "../identity/wallet.js";
 
 const logger = createLogger("jarvis-http");
 const HOST = "127.0.0.1";
@@ -15,7 +15,7 @@ const MAX_BODY_BYTES = 16_384;
 
 function loadOrCreateSecret(): string {
   const tokenPath = resolve(
-    process.env.JARVIS_TOKEN_FILE || join(homedir(), ".automaton", "jarvis-bridge.token"),
+    process.env.JARVIS_TOKEN_FILE || join(getAutomatonDir(), "jarvis-bridge.token"),
   );
   mkdirSync(dirname(tokenPath), { recursive: true, mode: 0o700 });
 
