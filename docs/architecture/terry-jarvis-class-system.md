@@ -118,6 +118,26 @@ Terry may autonomously complete all permitted internal steps and prepare approva
 - Read-only telemetry first, then allowlisted reversible actions.
 - Explicit per-device safety and failure policies.
 
+
+## Spanish JARVIS-inspired voice identity
+
+Terry's default spoken voice should evoke the *style* of J.A.R.V.I.S. without copying a protected voice performance or pretending to be the film character:
+- Spanish-language male-presenting voice, low-to-mid-low register, warm, composed, polished and confident.
+- Refined, precise diction; measured pace; subtle British-inspired restraint in delivery, while speaking idiomatic, natural Spanish. Do not force a British accent onto Spanish phonetics.
+- Neutral Latin American Spanish as the default pronunciation, with natural Argentine comprehension and vocabulary when speaking with the user.
+- Emotionally controlled and understated; never cartoonish, metallic, exaggerated, or an ordinary GPS/navigation voice.
+- Context-aware delivery: concise confirmations for commands, calm alerts for risks, detailed explanations on request, and short progress updates during long tasks.
+- Full-duplex interaction where supported: speech recognition, streaming speech synthesis, interruption/barge-in, echo cancellation, voice activity detection and optional push-to-talk. Wake-word activation is opt-in and must have a visible microphone/privacy indicator.
+- Voice is a configurable layer: retain text fallback, allow mute/voice selection, and never imply that Terry heard audio when the microphone was not enabled.
+
+Implementation requirements:
+1. Add a voice provider abstraction so local/offline speech-to-text and text-to-speech can be configured first, with external providers only when explicitly enabled.
+2. Evaluate Spanish voices using native-speaker listening tests for intelligibility, naturalness, latency, pronunciation, and long-session fatigue. Do not select by demo quality alone.
+3. Support streaming output and interruption; queue short status messages so they do not talk over the user.
+4. Keep voice generation separate from the language model. Qwen remains the reasoning model; STT/TTS are dedicated replaceable services.
+5. Do not claim the film actor's exact voice or clone a real actor. Target the broad vocal qualities above.
+6. Acceptance test: user gives a multi-step instruction in Spanish by voice; Terry transcribes accurately, confirms only ambiguous/high-impact details, executes permitted work, speaks concise progress, can be interrupted, and reads the final result naturally in Spanish.
+
 ## Definition of JARVIS-class success
 
 A controlled end-to-end demonstration must show Terry receiving a natural-language goal, clarifying only truly missing essentials, planning tasks, researching with citations, delegating to multiple workers, creating a real artifact, running independent QA, correcting a detected defect, operating approved local tools, presenting an external-action approval, executing only after approval, recovering after restart, and producing an auditable report.
