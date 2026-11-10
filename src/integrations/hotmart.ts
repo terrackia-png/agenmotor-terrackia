@@ -23,6 +23,7 @@ export interface HotmartAccessEvent {
       subscriber?: { code?: string };
     };
     subscriber?: { email?: string; code?: string };
+    date_next_charge?: number | string;
     [key: string]: unknown;
   };
 }
@@ -97,11 +98,13 @@ export function normalizeHotmartEvent(payload: unknown): NormalizedHotmartEvent 
     throw new Error("HOTMART_EVENT_MISSING_TRANSACTION");
   }
 
-  const nextCharge = purchase.date_next_charge ?? subscription.date_next_charge;
-  const accessUntil = action === "schedule_revoke" && nextCharge !== undefined
-    ? (typeof nextCharge === "number" ? new Date(nextCharge).toISOString() : new Date(String(nextCharge)).toISOString())
-    : null;
-  if (accessUntil !== null && Number.isNaN(Date.parse(accessUntil))) throw new Error("INVALID_HOTMART_ACCESS_DATE");
+  const nextCharge = data.date_next_charge ?? purchase.date_next_charge ?? subscription.date_next_charge;
+  let accessUntil: string | null = null;
+  if (action === "schedule_revoke" && nextCharge !== undefined) {
+    const date = new Date(nextCharge);
+    if (Number.isNaN(date.getTime())) throw new Error("INVALID_HOTMART_ACCESS_DATE");
+    accessUntil = date.toISOString();
+  }
 
   return { eventId, eventName, occurredAt, transactionId, productId, buyerEmail, action, accessUntil };
 }
