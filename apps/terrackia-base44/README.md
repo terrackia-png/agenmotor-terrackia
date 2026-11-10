@@ -1,14 +1,25 @@
 # Terrackia Base44 UI (aislada)
 
-Esta carpeta contiene una interfaz React/Vite independiente. No modifica las dependencias ni los scripts raíz de Agenmotor.
+Interfaz React/Vite independiente para crear tareas, pedir aprobación humana y seguir la ejecución local de Agenmotor.
 
 ## Requisitos y ejecución
 
 - Node.js 20 o superior.
+- Agenmotor compilado y su base SQLite inicializada.
+- Qwen servido localmente por llama.cpp en `http://127.0.0.1:8080/v1`.
 - Desde esta carpeta: `npm install`.
-- Terminal 1: `npm run bridge` (API local en 127.0.0.1:8787).
-- Terminal 2: `npm run dev` (UI en 127.0.0.1:5173).
+- Terminal 1: iniciar Agenmotor. Su API Jarvis escucha solo en `127.0.0.1:8788` y genera automáticamente el secreto local fuera del repositorio.
+- Terminal 2: `npm run bridge` (API de la interfaz en `127.0.0.1:8787`).
+- Terminal 3: `npm run dev` (UI en `127.0.0.1:5173`).
 - Build aislado: `npm run build`.
+
+## Flujo de ejecución
+
+1. La interfaz crea una tarea local.
+2. Al solicitar ejecución, crea una aprobación pendiente.
+3. Solo al pulsar **Aprobar**, el puente local envía la tarea a Agenmotor con autenticación Bearer.
+4. Agenmotor valida la solicitud, crea la tarea en SQLite y consume un token de aprobación aleatorio, hasheado, de un solo uso y con vencimiento.
+5. El orquestador procesa la tarea con Qwen local; la interfaz consulta el estado y muestra el resultado.
 
 ## API local
 
@@ -17,15 +28,15 @@ Esta carpeta contiene una interfaz React/Vite independiente. No modifica las dep
 - `GET /api/approvals`
 - `POST /api/agent-runs` crea una solicitud pendiente de aprobación.
 - `POST /api/approvals/:id/approve` o `/reject`.
+- Agenmotor: `POST /v1/tasks` y `GET /v1/tasks/:id`, únicamente en loopback.
 
-Las tareas y aprobaciones se guardan en `data/state.json`. El puente solo escucha en loopback y limita CORS a los dos orígenes locales de Vite. No contiene operaciones financieras ni de publicación externa.
+Las tareas y aprobaciones del panel se guardan en `data/state.json`. El secreto de máquina se genera en `%USERPROFILE%\.automaton\jarvis-bridge.token`; no se muestra al navegador ni se sube a GitHub.
 
-## Conexión con Agenmotor
+## Límites de seguridad actuales
 
-El puente no presupone que Agenmotor ya exponga un endpoint HTTP de ejecución. Para habilitar la ejecución, configurar `AGENMOTOR_RUN_URL` con la URL **local real y previamente verificada** del adaptador de Agenmotor. Solo acepta HTTP sobre loopback. Hasta entonces, la UI permite crear tareas y registrar solicitudes, pero no afirma que los agentes se hayan ejecutado.
+- No hay pagos, transferencias, top-ups, contratación ni publicación externa.
+- Los workers pueden leer archivos, pero la ejecución de comandos y la escritura están bloqueadas.
+- Las acciones externas, financieras y de modificación permanecen bloqueadas hasta conectar un flujo de aprobación específico para cada herramienta.
+- El puente no escucha en interfaces públicas y solo acepta URLs HTTP de loopback.
 
-## Separación
-
-- No se copian `.git`, `node_modules`, `dist`, `.env.local` ni el identificador privado `base44/.app.jsonc`.
-- La configuración y las dependencias de esta aplicación son propias de esta carpeta.
-- La importación completa de los 164 archivos originales del ZIP se realizará en una fase de sincronización de fuentes; este primer commit establece una base ejecutable y aislada, no reemplaza la aplicación original completa.
+Esto habilita el ciclo local de **tarea → aprobación → orquestación → resultado**. No equivale todavía a una venta real ni procesa pagos de Hotmart.
