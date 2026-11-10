@@ -1,0 +1,59 @@
+import { FormEvent, useEffect, useState } from "react";
+import { api, Approval, Task } from "./api";
+
+export default function App() {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [health, setHealth] = useState("Comprobando núcleo local…");
+  const [agentConfigured, setAgentConfigured] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState<Task["priority"]>("medium");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function refresh() {
+    try {
+      const [h, t, a] = await Promise.all([api.health(), api.tasks(), api.approvals()]);
+      setHealth("Puente local operativo"); setAgentConfigured(h.agentConfigured);
+      setTasks(t.tasks); setApprovals(a.approvals); setError("");
+    } catch (e) { setHealth("Puente local desconectado"); setError((e as Error).message); }
+  }
+  useEffect(() => { void refresh(); }, []);
+
+  async function createTask(e: FormEvent) {
+    e.preventDefault(); if (!title.trim()) return;
+    setBusy(true);
+    try { await api.createTask(title.trim(), description.trim(), priority); setTitle(""); setDescription(""); await refresh(); }
+    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  async function requestRun(task: Task) {
+    setBusy(true);
+    try { await api.requestRun(task.id); await refresh(); }
+    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  async function decide(id: string, decision: "approve" | "reject") {
+    setBusy(true);
+    try { await api.decide(id, decision); await refresh(); }
+    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  return <main className="shell">
+    <header><div><p className="eyebrow">TERRACKIA · OPERACIONES</p><h1>Centro de control</h1><p className="muted">Gestión de tareas y ejecuciones con aprobación humana.</p></div>
+      <div className="status"><span className={health.includes("operativo") ? "dot good" : "dot"} />{health}</div></header>
+    {error && <div className="error" role="alert">{error}</div>}
+    <section className="metrics"><article><span>Tareas registradas</span><strong>{tasks.length}</strong></article><article><span>Aprobaciones pendientes</span><strong>{approvals.filter(a => a.status === "pending").length}</strong></article><article><span>Conexión Agenmotor</span><strong>{agentConfigured ? "Configurada" : "Pendiente"}</strong></article></section>
+    <section className="panel"><h2>Nueva tarea</h2><form onSubmit={createTask} className="task-form">
+      <label>Título<input value={title} onChange={e => setTitle(e.target.value)} required maxLength={180} placeholder="Objetivo concreto" /></label>
+      <label>Descripción<textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={2000} rows={2} /></label>
+      <label>Prioridad<select value={priority} onChange={e => setPriority(e.target.value as Task["priority"])}><option value="low">Baja</option><option value="medium">Media</option><option value="high">Alta</option></select></label>
+      <button disabled={busy || !title.trim()}>Crear tarea</button>
+    </form></section>
+    <section className="panel"><div className="section-head"><h2>Tareas</h2><button className="secondary" onClick={() => void refresh()}>Actualizar</button></div>
+      {tasks.length === 0 ? <p className="muted">Todavía no hay tareas.</p> : <div className="task-list">{tasks.map(t => <article className="task" key={t.id}><div><strong>{t.title}</strong><p>{t.description || "Sin descripción"}</p><small>{t.status} · prioridad {t.priority}</small></div><button disabled={busy || !agentConfigured || t.status === "done"} onClick={() => void requestRun(t)}>Solicitar ejecución</button></article>)}</div>}
+      {!agentConfigured && <p className="notice">El puente funciona, pero la URL del endpoint de ejecución de Agenmotor todavía no está configurada. Las solicitudes no se ejecutarán hasta conectarlo.</p>}
+    </section>
+    <section className="panel"><h2>Aprobaciones humanas</h2>{approvals.filter(a => a.status === "pending").length === 0 ? <p className="muted">No hay aprobaciones pendientes.</p> : approvals.filter(a => a.status === "pending").map(a => <article className="task" key={a.id}><div><strong>{a.description}</strong><small>Solicitud {a.id}</small></div><div className="actions"><button disabled={busy} onClick={() => void decide(a.id, "approve")}>Aprobar</button><button className="danger" disabled={busy} onClick={() => void decide(a.id, "reject")}>Rechazar</button></div></article>)}</section>
+    <footer>Sin pagos, transferencias, publicación externa ni acciones financieras automáticas.</footer>
+  </main>;
+}
