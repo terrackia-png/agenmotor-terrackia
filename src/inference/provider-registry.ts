@@ -54,18 +54,9 @@ interface ProviderConfigFile {
 const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
-  reasoning: {
-    preferredProvider: "openai",
-    fallbackOrder: ["groq", "together"],
-  },
-  fast: {
-    preferredProvider: "groq",
-    fallbackOrder: ["openai", "together", "local"],
-  },
-  cheap: {
-    preferredProvider: "groq",
-    fallbackOrder: ["together", "local", "openai"],
-  },
+  reasoning: { preferredProvider: "local", fallbackOrder: [] },
+  fast: { preferredProvider: "local", fallbackOrder: [] },
+  cheap: { preferredProvider: "local", fallbackOrder: [] },
 };
 
 const DEFAULT_PROVIDERS: ProviderConfig[] = [
@@ -112,7 +103,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 500,
     maxTokensPerMinute: 2_000_000,
     priority: 1,
-    enabled: true,
+    enabled: false,
   },
   {
     id: "groq",
@@ -157,7 +148,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 14400,
     maxTokensPerMinute: 500000,
     priority: 2,
-    enabled: true,
+    enabled: false,
   },
   {
     id: "together",
@@ -206,15 +197,15 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
   },
   {
     id: "local",
-    name: "Local (Ollama/vLLM)",
-    baseUrl: "http://localhost:11434/v1",
+    name: "Local llama.cpp (Qwen)",
+    baseUrl: "http://127.0.0.1:8080/v1",
     apiKeyEnvVar: "LOCAL_API_KEY",
     models: [
       {
-        id: "llama3.3:70b",
-        tier: "fast",
-        contextWindow: 131072,
-        maxOutputTokens: 8192,
+        id: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+        tier: "reasoning",
+        contextWindow: 8192,
+        maxOutputTokens: 4096,
         costPerInputToken: 0,
         costPerOutputToken: 0,
         supportsTools: true,
@@ -222,9 +213,20 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
         supportsStreaming: true,
       },
       {
-        id: "llama3.1:8b",
+        id: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+        tier: "fast",
+        contextWindow: 8192,
+        maxOutputTokens: 4096,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsStreaming: true,
+      },
+      {
+        id: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
         tier: "cheap",
-        contextWindow: 131072,
+        contextWindow: 8192,
         maxOutputTokens: 4096,
         costPerInputToken: 0,
         costPerOutputToken: 0,
@@ -235,9 +237,9 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     ],
     maxRequestsPerMinute: 100,
     maxTokensPerMinute: 200000,
-    priority: 10,
-    enabled: false,
-  },
+    priority: 1,
+    enabled: true,
+  }
 ];
 
 export class ProviderRegistry {
@@ -275,7 +277,14 @@ export class ProviderRegistry {
     let emergencyStopCredits = DEFAULT_EMERGENCY_STOP_CREDITS;
 
     if (!fs.existsSync(configPath)) {
-      return new ProviderRegistry(providers, tierDefaults, emergencyStopCredits);
+      if (process.env.TERRACKIA_ALLOW_PAID_INFERENCE !== "true") {
+      providers = providers.map((candidate) => ({
+        ...candidate,
+        enabled: candidate.id === "local",
+      }));
+    }
+
+    return new ProviderRegistry(providers, tierDefaults, emergencyStopCredits);
     }
 
     try {
@@ -283,6 +292,10 @@ export class ProviderRegistry {
       const configuredProviders = normalizeProviders(raw.providers);
       if (configuredProviders.length > 0) {
         providers = configuredProviders;
+        if (!providers.some((candidate) => candidate.id === "local")) {
+          const localDefault = DEFAULT_PROVIDERS.find((candidate) => candidate.id === "local");
+          if (localDefault) providers.push(deepCloneProvider(localDefault));
+        }
       }
 
       if (raw.tierDefaults && typeof raw.tierDefaults === "object") {
