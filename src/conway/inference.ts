@@ -27,39 +27,34 @@ interface InferenceClientOptions {
   openaiApiKey?: string;
   anthropicApiKey?: string;
   ollamaBaseUrl?: string;
-  localBaseUrl?: string;
-  localModel?: string;
   /** Optional registry lookup — if provided, used before name heuristics */
   getModelProvider?: (modelId: string) => string | undefined;
 }
 
-type InferenceBackend = "conway" | "openai" | "anthropic" | "ollama" | "local";
+type InferenceBackend = "conway" | "openai" | "anthropic" | "ollama";
 
 export function createInferenceClient(
   options: InferenceClientOptions,
 ): InferenceClient {
-  const { apiUrl, apiKey, openaiApiKey, anthropicApiKey, ollamaBaseUrl, localBaseUrl, localModel, getModelProvider } = options;
-  const localOnly = Boolean(localBaseUrl);
-  const selectedLocalModel = localModel || options.defaultModel;
+  const { apiUrl, apiKey, openaiApiKey, anthropicApiKey, ollamaBaseUrl, getModelProvider } = options;
   const httpClient = new ResilientHttpClient({
     baseTimeout: INFERENCE_TIMEOUT_MS,
     retryableStatuses: [429, 500, 502, 503, 504],
   });
-  let currentModel = localOnly ? selectedLocalModel : options.defaultModel;
+  let currentModel = options.defaultModel;
   let maxTokens = options.maxTokens;
 
   const chat = async (
     messages: ChatMessage[],
     opts?: InferenceOptions,
   ): Promise<InferenceResponse> => {
-    const model = localOnly ? selectedLocalModel : opts?.model || currentModel;
+    const model = opts?.model || currentModel;
     const tools = opts?.tools;
 
-    const backend: InferenceBackend = localOnly ? "local" : resolveInferenceBackend(model, {
+    const backend = resolveInferenceBackend(model, {
       openaiApiKey,
       anthropicApiKey,
       ollamaBaseUrl,
-      localBaseUrl,
       getModelProvider,
     });
 
@@ -105,12 +100,10 @@ export function createInferenceClient(
     const openAiLikeApiUrl =
       backend === "openai" ? "https://api.openai.com" :
       backend === "ollama" ? (ollamaBaseUrl as string).replace(/\/$/, "") :
-      backend === "local" ? (localBaseUrl as string).replace(/\/v1\/?$/, "") :
       apiUrl;
     const openAiLikeApiKey =
       backend === "openai" ? (openaiApiKey as string) :
       backend === "ollama" ? "ollama" :
-      backend === "local" ? "local" :
       apiKey;
 
     return chatViaOpenAiCompatible({
@@ -129,10 +122,10 @@ export function createInferenceClient(
    */
   const setLowComputeMode = (enabled: boolean): void => {
     if (enabled) {
-      currentModel = localOnly ? selectedLocalModel : options.lowComputeModel || "gpt-5-mini";
+      currentModel = options.lowComputeModel || "gpt-5-mini";
       maxTokens = 4096;
     } else {
-      currentModel = localOnly ? selectedLocalModel : options.defaultModel;
+      currentModel = options.defaultModel;
       maxTokens = options.maxTokens;
     }
   };
@@ -174,7 +167,6 @@ function resolveInferenceBackend(
     openaiApiKey?: string;
     anthropicApiKey?: string;
     ollamaBaseUrl?: string;
-    localBaseUrl?: string;
     getModelProvider?: (modelId: string) => string | undefined;
   },
 ): InferenceBackend {
@@ -182,10 +174,6 @@ function resolveInferenceBackend(
   if (keys.getModelProvider) {
     const provider = keys.getModelProvider(model);
     if (provider === "ollama" && keys.ollamaBaseUrl) return "ollama";
-    if (provider === "local") {
-      if (!keys.localBaseUrl) throw new Error("Local model selected but LOCAL_LLM_BASE_URL is not configured");
-      return "local";
-    }
     if (provider === "anthropic" && keys.anthropicApiKey) return "anthropic";
     if (provider === "openai" && keys.openaiApiKey) return "openai";
     if (provider === "conway") return "conway";
@@ -204,7 +192,7 @@ async function chatViaOpenAiCompatible(params: {
   body: Record<string, unknown>;
   apiUrl: string;
   apiKey: string;
-  backend: "conway" | "openai" | "ollama" | "local";
+  backend: "conway" | "openai" | "ollama";
   httpClient: ResilientHttpClient;
 }): Promise<InferenceResponse> {
   const resp = await params.httpClient.request(`${params.apiUrl}/v1/chat/completions`, {
@@ -212,7 +200,7 @@ async function chatViaOpenAiCompatible(params: {
     headers: {
       "Content-Type": "application/json",
       Authorization:
-        params.backend === "openai" || params.backend === "ollama" || params.backend === "local"
+        params.backend === "openai" || params.backend === "ollama"
           ? `Bearer ${params.apiKey}`
           : params.apiKey,
     },
