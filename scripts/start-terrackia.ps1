@@ -47,6 +47,9 @@ function Start-ManagedProcess([string]$Name, [string]$FilePath, [string[]]$Argum
 
 $Node = (Get-Command node.exe -ErrorAction Stop).Source
 $Npm = (Get-Command npm.cmd -ErrorAction Stop).Source
+$Base44Command = Get-Command base44.cmd -ErrorAction SilentlyContinue
+$DenoCommand = Get-Command deno.exe -ErrorAction SilentlyContinue
+$Base44Linked = Test-Path (Join-Path $RepoRoot "base44\.app.jsonc")
 $CorepackCommand = Get-Command corepack.cmd -ErrorAction SilentlyContinue
 if ($CorepackCommand) {
     $Pnpm = $CorepackCommand.Source
@@ -68,10 +71,14 @@ try {
         & $Npm --prefix "apps/terrackia-base44" install --no-audit --no-fund
         if ($LASTEXITCODE -ne 0) { throw "Falló la instalación de la consola local." }
     }
-    if (-not (Test-Path (Join-Path $RepoRoot "apps\terrackia-base44-web\node_modules\.bin\vite.cmd"))) {
-        Write-Host "Instalando interfaz web Base44..."
-        & $Npm --prefix "apps/terrackia-base44-web" install --no-audit --no-fund
-        if ($LASTEXITCODE -ne 0) { throw "Falló la instalación de la interfaz Base44." }
+    if ($Base44Command -and $DenoCommand -and $Base44Linked) {
+        if (-not (Test-Path (Join-Path $RepoRoot "apps\terrackia-base44-web\node_modules\.bin\vite.cmd"))) {
+            Write-Host "Instalando interfaz web Base44..."
+            & $Npm --prefix "apps/terrackia-base44-web" install --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "Falló la instalación de la interfaz Base44." }
+        }
+    } else {
+        Write-Host "Base44 web omitido: requiere Deno, Base44 CLI y base44 link previo."
     }
 
     Write-Host "Compilando Agenmotor..."
@@ -122,9 +129,7 @@ try {
     }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:5174/")) {
-        $Base44Command = Get-Command base44.cmd -ErrorAction SilentlyContinue
-        $DenoCommand = Get-Command deno.exe -ErrorAction SilentlyContinue
-        if ($Base44Command -and $DenoCommand -and (Test-Path (Join-Path $RepoRoot "base44\.app.jsonc"))) {
+        if ($Base44Command -and $DenoCommand -and $Base44Linked) {
             Start-ManagedProcess "Terrackia-Base44-dev" $Base44Command.Source @("dev") $RepoRoot
             if (-not (Wait-HttpEndpoint "http://127.0.0.1:5174/" 120)) {
                 Write-Warning "Base44 dev no levantó el frontend; revisá los logs y la sesión CLI."
@@ -138,7 +143,11 @@ try {
     Write-Host ""
     Write-Host "TERRACKIA LOCAL ESTÁ ACTIVA"
     Write-Host "Consola de tareas y aprobaciones: http://127.0.0.1:5173"
-    Write-Host "Interfaz web Terrackia Base44:    http://127.0.0.1:5174"
+    if (Test-HttpEndpoint "http://127.0.0.1:5174/") {
+        Write-Host "Interfaz web Terrackia Base44:    http://127.0.0.1:5174"
+    } else {
+        Write-Host "Interfaz Base44: no iniciada (requiere Base44 CLI, Deno y enlace previo)."
+    }
     Write-Host "Qwen llama.cpp:                   http://127.0.0.1:8080"
     Write-Host "Agenmotor/JARVIS API:             http://127.0.0.1:8788/health"
     Write-Host ("Logs: {0}" -f $LogDir)
