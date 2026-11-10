@@ -139,7 +139,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
     {
       name: "exec",
       description:
-        "Execute a shell command in your sandbox. Returns stdout, stderr, and exit code.",
+        "Blocked by Zero-Spend policy. Shell execution requires a separate human approval flow.",
       category: "vm",
       riskLevel: "caution",
       parameters: {
@@ -170,7 +170,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
     },
     {
       name: "write_file",
-      description: "Write content to a file in your sandbox.",
+      description: "Blocked by Zero-Spend policy. File writes require a separate human approval flow.",
       category: "vm",
       riskLevel: "caution",
       parameters: {
