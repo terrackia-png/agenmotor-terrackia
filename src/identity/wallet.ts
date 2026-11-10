@@ -10,12 +10,20 @@ import type { PrivateKeyAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import fs from "fs";
 import path from "path";
+import { homedir } from "node:os";
 import type { WalletData } from "../types.js";
 
-const AUTOMATON_DIR = path.join(
-  process.env.HOME || "/root",
-  ".automaton",
-);
+const homeDir = process.env.HOME || homedir();
+const primaryAutomatonDir = path.join(homeDir, ".automaton");
+const legacyAutomatonDir = path.join("/root", ".automaton");
+const hasExistingIdentity = (dir: string) =>
+  fs.existsSync(path.join(dir, "automaton.json")) || fs.existsSync(path.join(dir, "wallet.json"));
+const AUTOMATON_DIR = process.env.AUTOMATON_HOME ||
+  (hasExistingIdentity(primaryAutomatonDir)
+    ? primaryAutomatonDir
+    : hasExistingIdentity(legacyAutomatonDir)
+      ? legacyAutomatonDir
+      : primaryAutomatonDir);
 const WALLET_FILE = path.join(AUTOMATON_DIR, "wallet.json");
 
 export function getAutomatonDir(): string {
