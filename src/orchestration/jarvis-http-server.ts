@@ -1,0 +1,176 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import type Database from "better-sqlite3";
+import { createLogger } from "../observability/logger.js";
+import { JarvisBridge } from "./jarvis-bridge.js";
+
+const logger = createLogger("jarvis-http");
+const HOST = "127.0.0.1";
+const DEFAULT_PORT = 8788;
+const DEFAULT_GOAL_ID = "terrackia-local-bridge";
+const MAX_BODY_BYTES = 16_384;
+
+function loadOrCreateSecret(): string {
+  const tokenPath = resolve(
+    process.env.JARVIS_TOKEN_FILE || join(homedir(), ".automaton", "jarvis-bridge.token"),
+  );
+  mkdirSync(dirname(tokenPath), { recursive: true, mode: 0o700 });
+
+  let token = process.env.JARVIS_SECURE_TOKEN?.trim();
+  if (!token) {
+    try {
+      token = readFileSync(tokenPath, "utf8").trim();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  if (!token) token = randomBytes(32).toString("hex");
+
+  writeFileSync(tokenPath, token, { encoding: "utf8", mode: 0o600 });
+  try { chmodSync(tokenPath, 0o600); } catch { /* Windows ACLs govern access on Windows. */ }
+  process.env.JARVIS_SECURE_TOKEN = token;
+  return token;
+}
+
+function send(res: ServerResponse, status: number, payload: unknown): void {
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(JSON.stringify(payload));
+}
+
+async function readBody(req: IncomingMessage): Promise<any> {
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk.toString();
+    if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
+      throw new Error("Request body too large");
+    }
+  }
+  return raw ? JSON.parse(raw) : {};
+}
+
+function bearerToken(req: IncomingMessage): string {
+  const value = req.headers.authorization || "";
+  return value.startsWith("Bearer ") ? value.slice(7) : "";
+}
+
+function ensureDefaultGoal(db: Database): string {
+  db.prepare("INSERT OR IGNORE INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, 'active', datetime('now'))")
+    .run(
+      DEFAULT_GOAL_ID,
+      "Terrackia local operations",
+      "Tasks explicitly approved in the local Terrackia control center.",
+    );
+  return DEFAULT_GOAL_ID;
+}
+
+export function startJarvisHttpServer(config: {
+  db: Database;
+  port?: number;
+}): { close: () => void; port: number } {
+  loadOrCreateSecret();
+  const port = config.port ?? Number(process.env.JARVIS_BRIDGE_PORT || DEFAULT_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("JARVIS_BRIDGE_PORT must be a valid TCP port");
+  }
+
+  const bridge = new JarvisBridge({ db: config.db });
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
+
+      if (req.method === "GET" && url.pathname === "/health") {
+        return send(res, 200, { status: "ok", mode: "local-only" });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/tasks") {
+        const token = bearerToken(req);
+        if (!token) return send(res, 401, { error: "Bearer token required" });
+
+        const input = await readBody(req);
+        const task = input?.task && typeof input.task === "object" ? input.task : input;
+        const title = typeof task?.title === "string" ? task.title.trim() : "";
+        const description = typeof task?.description === "string" ? task.description.slice(0, 2000) : "";
+        if (!title || title.length > 180) {
+          return send(res, 400, { error: "Task title is required (maximum 180 characters)" });
+        }
+
+        const priority = task.priority === "high" ? 80 : task.priority === "low" ? 25 : 50;
+        const submitted = await bridge.submitTask({
+          token,
+          goalId: ensureDefaultGoal(config.db),
+          title,
+          agentRole: "generalist",
+          priority,
+          metadata: {
+            description,
+            stage: typeof task.stage === "string" ? task.stage : undefined,
+            evidence: typeof task.evidence === "string" ? task.evidence : undefined,
+          },
+        });
+        if (!submitted.approvalToken) {
+          return send(res, 500, { error: "A one-use approval token was not issued" });
+        }
+
+        // This endpoint is called only after the local UI records the human approval.
+        const approved = bridge.approveTask(submitted.taskId, submitted.approvalToken);
+        return send(res, 202, {
+          taskId: submitted.taskId,
+          status: "pending",
+          approval: approved.status,
+        });
+      }
+
+      const taskMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)$/);
+      if (req.method === "GET" && taskMatch) {
+        const taskId = decodeURIComponent(taskMatch[1]);
+        const row = config.db.prepare(
+          "SELECT id, status, result, started_at, completed_at FROM task_graph WHERE id = ?",
+        ).get(taskId) as {
+          id: string; status: string; result: string | null;
+          started_at: string | null; completed_at: string | null;
+        } | undefined;
+        if (!row) return send(res, 404, { error: "Task not found" });
+
+        let result: unknown = row.result;
+        if (row.result) {
+          try { result = JSON.parse(row.result); } catch { /* return raw text */ }
+        }
+        return send(res, 200, {
+          taskId: row.id,
+          status: row.status,
+          result,
+          startedAt: row.started_at,
+          completedAt: row.completed_at,
+        });
+      }
+
+      return send(res, 404, { error: "Route not found" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Request failed";
+      const status = message.startsWith("JARVIS_UNAUTHORIZED") ? 401
+        : message.startsWith("JARVIS_DUPLICATE_TASK") ? 409
+        : message.startsWith("JARVIS_") || message.startsWith("TERRACKIA_") ? 422
+        : 400;
+      return send(res, status, { error: message });
+    }
+  });
+
+  server.on("error", (error) => {
+    logger.error("Jarvis HTTP bridge failed", error instanceof Error ? error : undefined);
+  });
+  server.listen(port, HOST, () => {
+    logger.info("Jarvis HTTP bridge listening on http://" + HOST + ":" + port + "; token stored outside repository.");
+  });
+
+  return {
+    port,
+    close: () => { server.close(); },
+  };
+}
