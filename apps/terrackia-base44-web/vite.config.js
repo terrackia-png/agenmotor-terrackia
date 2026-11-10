@@ -50,7 +50,7 @@ export default defineConfig({
     alias: { "@": resolve(repoRoot, "src") },
     dedupe: ["react", "react-dom"],
   },
-  server: { host: "127.0.0.1" },
+  server: { host: "127.0.0.1", port: 5174, strictPort: true },
   build: {
     outDir: resolve(appDir, "dist"),
     emptyOutDir: true,
