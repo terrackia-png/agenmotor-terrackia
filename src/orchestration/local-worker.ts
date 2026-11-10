@@ -288,9 +288,9 @@ complete this task using the tools available to you and then provide your final 
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- Use exec to run shell commands (install packages, run scripts, etc.)
-- Use write_file to create or modify files.
-- Use read_file to inspect existing files.
+- Use read_file only to inspect existing files.
+- exec and write_file are intentionally blocked by the Zero-Spend policy; do not call them.
+- Return proposed code or content in your final response; never claim it was saved to disk.
 - When done, provide a clear summary of what you accomplished as your final message.
 - If you cannot complete the task, explain why in your final message.
 - Do NOT call tools after you are done. Just give your final text response.
@@ -320,7 +320,7 @@ RULES:
     return [
       {
         name: "exec",
-        description: "Execute a shell command and return stdout/stderr. Use for installing packages, running scripts, building code, etc.",
+        description: "Blocked by Zero-Spend policy. Do not call; shell execution requires a separate human approval flow.",
         parameters: {
           type: "object",
           properties: {
@@ -335,7 +335,7 @@ RULES:
       },
       {
         name: "write_file",
-        description: "Write content to a file. Creates parent directories if needed.",
+        description: "Blocked by Zero-Spend policy. Do not call; file writes require a separate human approval flow.",
         parameters: {
           type: "object",
           properties: {
