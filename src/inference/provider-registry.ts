@@ -314,6 +314,13 @@ export class ProviderRegistry {
       // Keep defaults if config is invalid.
     }
 
+    if (process.env.TERRACKIA_ALLOW_PAID_INFERENCE !== "true") {
+      providers = providers.map((candidate) => ({
+        ...candidate,
+        enabled: candidate.id === "local",
+      }));
+    }
+
     return new ProviderRegistry(providers, tierDefaults, emergencyStopCredits);
   }
 
