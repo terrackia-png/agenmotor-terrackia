@@ -8,7 +8,8 @@ const HOST = "127.0.0.1";
 const PORT = Number(process.env.BRIDGE_PORT || 8787);
 const DATA_FILE = resolve(process.env.TERRACKIA_DATA_FILE || "./data/state.json");
 const RUN_URL = process.env.AGENMOTOR_RUN_URL || "http://127.0.0.1:8788/v1/tasks";
-const TOKEN_FILE = resolve(process.env.JARVIS_TOKEN_FILE || homedir() + "/.automaton/jarvis-bridge.token");
+const AUTOMATON_DIR = resolve(process.env.AUTOMATON_HOME || (process.env.HOME || homedir()) + "/.automaton");
+const TOKEN_FILE = resolve(process.env.JARVIS_TOKEN_FILE || AUTOMATON_DIR + "/jarvis-bridge.token");
 const allowedOrigins = new Set(["http://127.0.0.1:5173", "http://localhost:5173"]);
 const state = { tasks: [], approvals: [] };
 
