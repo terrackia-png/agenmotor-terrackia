@@ -80,10 +80,18 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${HOST}:${PORT}`);
     if (req.method === "GET" && url.pathname === "/api/health") {
       let tokenConfigured = false;
+      let agentReachable = false;
       try { tokenConfigured = Boolean(await readJarvisToken()); } catch {}
+      if (RUN_URL && isLoopbackUrl(RUN_URL) && tokenConfigured) {
+        try {
+          const healthUrl = RUN_URL.replace(/\/v1\/tasks\/?$/, "/health");
+          const healthResponse = await fetch(healthUrl, { signal: AbortSignal.timeout(3000) });
+          agentReachable = healthResponse.ok;
+        } catch {}
+      }
       return send(res, 200, {
         status: "ok",
-        agentConfigured: Boolean(RUN_URL && isLoopbackUrl(RUN_URL) && tokenConfigured),
+        agentConfigured: Boolean(RUN_URL && isLoopbackUrl(RUN_URL) && tokenConfigured && agentReachable),
       });
     }
     if (req.method === "GET" && url.pathname === "/api/tasks") return send(res, 200, { tasks: state.tasks });
