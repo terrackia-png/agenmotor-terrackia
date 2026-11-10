@@ -116,6 +116,7 @@ export async function runAgentLoop(
   };
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
+  modelRegistry.setEnabled("Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", true);
 
   // Discover Ollama models if configured
   if (ollamaBaseUrl) {
