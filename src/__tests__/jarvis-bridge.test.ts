@@ -80,6 +80,18 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
     expect(taskInDb.status).toBe("awaiting_approval");
   });
 
+  it("debe consumir el token de aprobación y rechazar su reutilización", async () => {
+    const res = await bridge.submitTask({
+      token: MOCK_TOKEN,
+      goalId: "goal_001",
+      title: "Aprobación de un solo uso"
+    });
+
+    expect(res.approvalToken).toBeDefined();
+    bridge.approveTask(res.taskId, res.approvalToken!);
+    expect(() => bridge.approveTask(res.taskId, res.approvalToken!)).toThrow("JARVIS_TASK_NOT_AWAITING_APPROVAL");
+  });
+
   it("debe prevenir tareas duplicadas bajo el mismo objetivo (idempotencia)", async () => {
     const payload = {
       token: MOCK_TOKEN,
@@ -101,7 +113,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
       title: "Tarea para Aprobar"
     });
 
-    const approveRes = bridge.approveTask(res.taskId, MOCK_TOKEN);
+    const approveRes = bridge.approveTask(res.taskId, res.approvalToken!);
     expect(approveRes.status).toBe("accepted");
 
     const taskInDb = db.prepare("SELECT status FROM task_graph WHERE id = ?").get(res.taskId);
