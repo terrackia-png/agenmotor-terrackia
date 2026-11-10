@@ -52,17 +52,26 @@ async function invokeTerrackiaModel(base44, request) {
 
   let baseUrl = terrackiaEnv("QWEN_BASE_URL") || "http://127.0.0.1:8080/v1";
   while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
-  const model = terrackiaEnv("QWEN_MODEL") || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+  let model = terrackiaEnv("QWEN_MODEL");
+  if (!model) {
+    try {
+      const modelResponse = await fetch(baseUrl + "/models", { signal: AbortSignal.timeout(5000) });
+      const modelPayload = await modelResponse.json();
+      model = modelPayload.data?.[0]?.id || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+    } catch {
+      model = "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+    }
+  }
   const schema = request.response_json_schema
-    ? "\\n\\nJSON schema (must be followed exactly):\\n" + JSON.stringify(request.response_json_schema)
+    ? "\n\nJSON schema (must be followed exactly):\n" + JSON.stringify(request.response_json_schema)
     : "";
   const localPolicy = [
     "LOCAL-ONLY MODE: no internet access or external source verification is available.",
     "Do not invent URLs, citations, current prices, legal facts, or market statistics.",
     "Mark all research findings as unverified hypotheses unless source text is included in the input.",
     "Return only valid JSON. Do not wrap it in Markdown fences.",
-  ].join("\\n");
-  const prompt = String(request.prompt || "") + "\\n\\n" + localPolicy + schema;
+  ].join("\n");
+  const prompt = String(request.prompt || "") + "\n\n" + localPolicy + schema;
 
   const response = await fetch(baseUrl + "/chat/completions", {
     method: "POST",
@@ -87,9 +96,9 @@ async function invokeTerrackiaModel(base44, request) {
     throw new Error("LOCAL_QWEN_ERROR: The local model returned an empty response.");
   }
   const fence = String.fromCharCode(96, 96, 96);
-  const cleaned = content.split("\\n")
+  const cleaned = content.split("\n")
     .filter((line) => line.trim() !== fence && line.trim() !== fence + "json")
-    .join("\\n")
+    .join("\n")
     .trim();
   try {
     return JSON.parse(cleaned);
@@ -200,10 +209,12 @@ async function executeResearch(base44, agent, triggeredBy) {
         agent_name: agent.name,
         title: String(f.title || "Hallazgo sin título").slice(0, 300),
         summary: String(f.summary || "").slice(0, 2000),
-        source_url: String(f.source_url || "").slice(0, 500),
+        source_url: terrackiaEnv("TERRACKIA_LOCAL_ONLY") !== "false" ? "" : String(f.source_url || "").slice(0, 500),
         severity: ["info", "warning", "critical"].includes(f.severity) ? f.severity : "info",
         validation_status: validStatus,
-        evidence: String(f.evidence || "").slice(0, 2000),
+        evidence: terrackiaEnv("TERRACKIA_LOCAL_ONLY") !== "false"
+          ? "Hipótesis generada por Qwen local; sin verificación externa."
+          : String(f.evidence || "").slice(0, 2000),
         consulted_at: now,
         requires_approval: requiresApproval,
         approval_status: requiresApproval ? "pending" : null,
@@ -245,7 +256,7 @@ function buildResearchPrompt(agent, maxFindings) {
     `- No puedes tomar decisiones financieras, legales ni tributarias. Si un hallazgo implica una decisión de ese tipo, márcalo con requires_approval=true.`,
     `- No inventes información, URLs, fechas ni datos. Si no encuentras una fuente verificable, marca validation_status="hypothesis" y deja source_url vacío.`,
     "",
-    `Busca en la web información reciente y relevante. Para cada hallazgo: title, summary, source_url, severity (info/warning/critical), validation_status (verified/hypothesis/unverified), evidence (cita textual), requires_approval.`,
+    `En modo local no tienes acceso web. Analiza solo el contexto suministrado; no inventes URLs ni afirmes verificación. Usa validation_status=unverified y source_url vacío.`,
     `Devuelve hasta ${maxFindings} hallazgos priorizados. Distingue datos verificados de hipótesis. Si no hay nada relevante, devuelve lista vacía.`,
   ].filter(Boolean).join("\n");
 }
@@ -311,7 +322,9 @@ async function executeBusinessDiscovery(base44, agent, triggeredBy) {
       recurring_revenue_potential: Number(o.recurring_revenue_potential) || 0,
       startup_cost: ["low", "medium", "high"].includes(o.startup_cost) ? o.startup_cost : "low",
       maintenance_cost: ["low", "medium", "high"].includes(o.maintenance_cost) ? o.maintenance_cost : "low",
-      verified_demand: String(o.verified_demand || "").slice(0, 1000),
+      verified_demand: terrackiaEnv("TERRACKIA_LOCAL_ONLY") !== "false"
+        ? "No verificada: requiere fuentes externas antes de considerarse demanda confirmada."
+        : String(o.verified_demand || "").slice(0, 1000),
       competition_level: ["low", "medium", "high"].includes(o.competition_level) ? o.competition_level : "medium",
       differentiation: String(o.differentiation || "").slice(0, 1000),
       development_time: String(o.development_time || "").slice(0, 200),
@@ -323,8 +336,10 @@ async function executeBusinessDiscovery(base44, agent, triggeredBy) {
       overall_score: Math.min(Math.max(Number(o.overall_score) || 0, 0), 100),
       priority: ["high", "medium", "low"].includes(o.priority) ? o.priority : "medium",
       status: "discovered",
-      source_urls: String(o.source_urls || "").slice(0, 1000),
-      evidence: String(o.evidence || "").slice(0, 2000),
+      source_urls: terrackiaEnv("TERRACKIA_LOCAL_ONLY") !== "false" ? "" : String(o.source_urls || "").slice(0, 1000),
+      evidence: terrackiaEnv("TERRACKIA_LOCAL_ONLY") !== "false"
+        ? "Hipótesis generada con Qwen local; sin verificación externa."
+        : String(o.evidence || "").slice(0, 2000),
       consulted_at: now,
     }));
 
@@ -563,7 +578,10 @@ async function executeMonetization(base44, agent, triggeredBy) {
     const raw = Array.isArray(result?.strategies) ? result.strategies : [];
     const strategies = raw.slice(0, maxItems).map((s) => {
       const requiresApproval = s.requires_approval === true;
-      const type = ["confirmed", "projected", "cost"].includes(s.type) ? s.type : "projected";
+      const localOnly = terrackiaEnv("TERRACKIA_LOCAL_ONLY") !== "false";
+      const type = localOnly
+        ? (s.type === "cost" ? "cost" : "projected")
+        : (["confirmed", "projected", "cost"].includes(s.type) ? s.type : "projected");
       return {
         product_id: String(s.product_id || "").slice(0, 100),
         product_name: products.find((p) => p.id === s.product_id)?.name || "",
@@ -575,8 +593,8 @@ async function executeMonetization(base44, agent, triggeredBy) {
         model: String(s.model || "").slice(0, 200),
         period: String(s.period || "").slice(0, 100),
         description: String(s.description || "").slice(0, 2000),
-        evidence: type === "confirmed" ? String(s.evidence || "").slice(0, 2000) : "",
-        source_url: String(s.source_url || "").slice(0, 500),
+        evidence: !localOnly && type === "confirmed" ? String(s.evidence || "").slice(0, 2000) : "",
+        source_url: localOnly ? "" : String(s.source_url || "").slice(0, 500),
         platform: String(s.platform || "").slice(0, 200),
         platform_fee_pct: Number(s.platform_fee_pct) || 0,
         tax_notes: String(s.tax_notes || "").slice(0, 1000),
