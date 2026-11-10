@@ -9,7 +9,10 @@ Allow Terry to recognize and record a real incoming sale, reconcile its lifecycl
 ## Evidence reviewed
 
 - `sciencebased/hotmart-webhook` demonstrates parsing Hotmart JSON v2 and legacy form-urlencoded postbacks, and normalizing purchase/refund/subscription events. Its README explicitly says `x-hotmart-hottok` validation is not enforced; that omission is a security blocker, not reusable production behavior.
+- `trichains/hotmart-webhooks` (MIT, Node.js) provides typed v2 event schemas, fixtures, constant-time `X-HOTMART-HOTTOK` verification, and framework-neutral request handling. Its in-memory idempotency store is explicitly for local tests/single-process development only. Its handler's separate `has()` then business-handler then `set()` calls are not an atomic concurrency boundary, so Terry must use a SQLite unique constraint and transaction rather than copying that sequence as the production dedupe mechanism. The package currently brings Zod 4; do not add it to Agenmotor's dependency graph until Node/TypeScript compatibility, lockfile impact, license attribution, and test coverage are verified.
 - `vic9511/hotmart-subscriptions-sync` demonstrates separating current subscription state from an append-only subscription-event history, and handling purchase approval, protest/chargeback/delay, and cancellation events. Its implementation depends on Supabase and privileged service-role credentials, so Terrackia should reuse the data model concepts, not the hosted stack or credentials.
+- `trichains/webhook-relay` demonstrates durable event queues, retry/backoff, dead-letter handling, audit trails, and replay. Its dashboard/database/hosting stack is not a Zero-Spend fit to adopt wholesale; only the durable outbox and retry concepts are relevant.
+- `SantinoSpingola/aula-plataforma-cursos` demonstrates a self-hosted course/membership architecture with server-side access checks and payment-event idempotency. It requires a VPS, PostgreSQL, media storage and video processing, so it is a future architectural reference, not an immediate dependency or deployment target.
 
 ## Required processing pipeline
 
