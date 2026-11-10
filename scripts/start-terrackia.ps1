@@ -122,9 +122,15 @@ try {
     }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:5174/")) {
-        Start-ManagedProcess "Terrackia-Base44-web" $Npm @("--prefix", "apps/terrackia-base44-web", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5174", "--strictPort") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:5174/" 90)) {
-            throw "La interfaz web Base44 no respondió en el puerto 5174."
+        $Base44Command = Get-Command base44.cmd -ErrorAction SilentlyContinue
+        $DenoCommand = Get-Command deno.exe -ErrorAction SilentlyContinue
+        if ($Base44Command -and $DenoCommand -and (Test-Path (Join-Path $RepoRoot "base44\.app.jsonc"))) {
+            Start-ManagedProcess "Terrackia-Base44-dev" $Base44Command.Source @("dev") $RepoRoot
+            if (-not (Wait-HttpEndpoint "http://127.0.0.1:5174/" 120)) {
+                Write-Warning "Base44 dev no levantó el frontend; revisá los logs y la sesión CLI."
+            }
+        } else {
+            Write-Warning "Base44 dev se omite: requiere Deno, Base44 CLI instalado, base44 login y base44 link. La consola local de aprobaciones sigue disponible."
         }
     }
 
