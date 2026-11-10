@@ -6,6 +6,7 @@
 
 import fs from "fs";
 import path from "path";
+import { homedir } from "node:os";
 import type { AutomatonConfig, TreasuryPolicy, ModelStrategyConfig, SoulConfig } from "./types.js";
 import type { Address } from "viem";
 import { DEFAULT_CONFIG, DEFAULT_TREASURY_POLICY, DEFAULT_MODEL_STRATEGY_CONFIG, DEFAULT_SOUL_CONFIG } from "./types.js";
@@ -100,8 +101,12 @@ export function saveConfig(config: AutomatonConfig): void {
  * Resolve ~ paths to absolute paths.
  */
 export function resolvePath(p: string): string {
+  if (p === "~/.automaton" || p.startsWith("~/.automaton/") || p.startsWith("~/.automaton\\")) {
+    const suffix = p.slice("~/.automaton".length).replace(/^[/\\\\]/, "");
+    return suffix ? path.join(getAutomatonDir(), suffix) : getAutomatonDir();
+  }
   if (p.startsWith("~")) {
-    return path.join(process.env.HOME || "/root", p.slice(1));
+    return path.join(process.env.HOME || homedir(), p.slice(1));
   }
   return p;
 }
