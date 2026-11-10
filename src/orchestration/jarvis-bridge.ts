@@ -1,6 +1,7 @@
 import type { Database } from "better-sqlite3";
 import { FunnelAnalyst } from "./funnel-analyst.js";
 import { ulid } from "ulid";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export interface JarvisBridgeConfig {
   db: Database;
@@ -12,6 +13,7 @@ export interface JarvisTaskRequest {
   goalId: string;
   title: string;
   agentRole?: string;
+  priority?: number;
   metadata?: {
     stage?: string;
     evidence?: string;
@@ -25,6 +27,7 @@ export interface JarvisTaskResponse {
   taskId: string;
   status: JarvisTaskStatus;
   message: string;
+  approvalToken?: string;
 }
 
 export class JarvisBridge {
@@ -38,7 +41,12 @@ export class JarvisBridge {
 
   private validateToken(token: string): void {
     const expectedToken = process.env[this.secureTokenEnvVar];
-    if (!expectedToken || token !== expectedToken) {
+    if (!expectedToken || !token) {
+      throw new Error("JARVIS_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
+    }
+    const expected = Buffer.from(expectedToken, "utf8");
+    const supplied = Buffer.from(token, "utf8");
+    if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
       throw new Error("JARVIS_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
     }
   }
@@ -55,7 +63,7 @@ export class JarvisBridge {
   private checkDuplicate(goalId: string, title: string): void {
     // Detección de duplicación simple mediante título y meta
     const duplicate = this.db
-      .prepare("SELECT id FROM task_graph WHERE goal_id = ? AND title = ? AND status != 'failed'")
+      .prepare("SELECT id FROM task_graph WHERE goal_id = ? AND title = ? AND status NOT IN ('failed','completed','cancelled')")
       .get(goalId, title);
     if (duplicate) {
       throw new Error("JARVIS_DUPLICATE_TASK: Ya existe una tarea idéntica activa en la cola para este objetivo.");
@@ -85,19 +93,24 @@ export class JarvisBridge {
 
     // Generación de ID único y persistencia segura
     const taskId = `task_${ulid()}`;
-    const status: JarvisTaskStatus = "awaiting_approval"; 
+    const status: JarvisTaskStatus = "awaiting_approval";
+    const approvalToken = randomBytes(32).toString("hex");
+    const approvalTokenHash = createHash("sha256").update(approvalToken).digest("hex");
+    const approvalExpiresAt = Date.now() + 5 * 60 * 1000;
 
-    // Inserción transaccional directa compatible con better-sqlite3
+    // Store only a hash and expiry in the task row; plaintext is returned once.
     const transaction = this.db.transaction(() => {
       this.db.prepare(`
-        INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at)
-        VALUES (?, ?, ?, ?, 'awaiting_approval', ?, datetime('now'))
+        INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, priority, result, created_at)
+        VALUES (?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, datetime('now'))
       `).run(
         taskId,
         request.goalId,
         request.title,
         request.metadata?.description || request.title,
-        request.agentRole || "generalist"
+        request.agentRole || "generalist",
+        Math.max(0, Math.min(100, Number(request.priority ?? 50))),
+        JSON.stringify({ approvalTokenHash, approvalExpiresAt })
       );
     });
 
@@ -110,28 +123,46 @@ export class JarvisBridge {
     return {
       taskId,
       status,
-      message: "Evidencia validada y tarea guardada de manera exitosa en la cola de ejecución del orquestador."
+      approvalToken,
+      message: "Evidencia validada y tarea guardada en espera de aprobación de un solo uso."
     };
   }
 
-  public approveTask(taskId: string, token: string): JarvisTaskResponse {
-    this.validateToken(token);
-
+  public approveTask(taskId: string, approvalToken: string): JarvisTaskResponse {
     const transaction = this.db.transaction(() => {
       const task = this.db
-        .prepare("SELECT status FROM task_graph WHERE id = ?")
-        .get(taskId) as { status: string } | undefined;
+        .prepare("SELECT status, result FROM task_graph WHERE id = ?")
+        .get(taskId) as { status: string; result: string | null } | undefined;
 
       if (!task) {
         throw new Error(`JARVIS_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
       }
-
       if (task.status !== "awaiting_approval") {
         throw new Error(`JARVIS_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede ser aprobada.`);
       }
 
+      let approval: { approvalTokenHash?: string; approvalExpiresAt?: number } = {};
+      try {
+        approval = JSON.parse(task.result || "{}");
+      } catch {
+        throw new Error("JARVIS_APPROVAL_TOKEN_INVALID: Token de aprobación inválido.");
+      }
+
+      const expectedHash = Buffer.from(approval.approvalTokenHash || "", "hex");
+      const suppliedHash = Buffer.from(createHash("sha256").update(approvalToken || "").digest("hex"), "hex");
+      if (
+        !approval.approvalTokenHash ||
+        !approval.approvalExpiresAt ||
+        Date.now() >= approval.approvalExpiresAt ||
+        expectedHash.length !== suppliedHash.length ||
+        !timingSafeEqual(expectedHash, suppliedHash)
+      ) {
+        throw new Error("JARVIS_APPROVAL_TOKEN_INVALID: Token inválido, vencido o ya utilizado.");
+      }
+
+      // Clearing result consumes the token atomically; a replay cannot approve again.
       this.db
-        .prepare("UPDATE task_graph SET status = 'pending' WHERE id = ?")
+        .prepare("UPDATE task_graph SET status = 'pending', result = NULL WHERE id = ? AND status = 'awaiting_approval'")
         .run(taskId);
     });
 
@@ -140,7 +171,7 @@ export class JarvisBridge {
     return {
       taskId,
       status: "accepted",
-      message: "Tarea aprobada con éxito y movida a la cola de ejecución."
+      message: "Tarea aprobada con token de un solo uso y movida a la cola de ejecución."
     };
   }
 }
