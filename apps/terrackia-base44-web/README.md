@@ -9,6 +9,8 @@ npm install
 npm run dev
 ```
 
+La interfaz web Base44 queda disponible en `http://127.0.0.1:5174`. La consola local de aprobaciones permanece en `http://127.0.0.1:5173`.
+
 ## Production build
 
 ```powershell
