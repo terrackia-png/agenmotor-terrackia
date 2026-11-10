@@ -264,15 +264,10 @@ async function run(): Promise<void> {
   // "gpt-oss:120b" route to Ollama based on their registered provider, not heuristics.
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
-  modelRegistry.setEnabled("Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", true);
-  const localBaseUrl = process.env.LOCAL_LLM_BASE_URL || "http://127.0.0.1:8080";
-  const localModel = process.env.LOCAL_LLM_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const inference = createInferenceClient({
     apiUrl: config.conwayApiUrl,
     apiKey,
-    defaultModel: localModel,
-    localBaseUrl,
-    localModel,
+    defaultModel: config.inferenceModel,
     maxTokens: config.maxTokensPerTurn,
     lowComputeModel: config.modelStrategy?.lowComputeModel || "gpt-5-mini",
     openaiApiKey: config.openaiApiKey,
@@ -281,9 +276,8 @@ async function run(): Promise<void> {
     getModelProvider: (modelId) => modelRegistry.get(modelId)?.provider,
   });
 
-  logger.info(`[${new Date().toISOString()}] Local llama.cpp backend: ${localBaseUrl} (model: ${localModel})`);
   if (ollamaBaseUrl) {
-    logger.info(`[${new Date().toISOString()}] Legacy Ollama discovery configured: ${ollamaBaseUrl}`);
+    logger.info(`[${new Date().toISOString()}] Ollama backend: ${ollamaBaseUrl}`);
   }
 
   // Create social client
