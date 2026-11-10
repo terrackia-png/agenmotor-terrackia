@@ -19,7 +19,11 @@ export default function App() {
       setTasks(t.tasks); setApprovals(a.approvals); setError("");
     } catch (e) { setHealth("Puente local desconectado"); setError((e as Error).message); }
   }
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 3000);
+    return () => clearInterval(timer);
+  }, []);
 
   async function createTask(e: FormEvent) {
     e.preventDefault(); if (!title.trim()) return;
@@ -50,7 +54,7 @@ export default function App() {
       <button disabled={busy || !title.trim()}>Crear tarea</button>
     </form></section>
     <section className="panel"><div className="section-head"><h2>Tareas</h2><button className="secondary" onClick={() => void refresh()}>Actualizar</button></div>
-      {tasks.length === 0 ? <p className="muted">Todavía no hay tareas.</p> : <div className="task-list">{tasks.map(t => <article className="task" key={t.id}><div><strong>{t.title}</strong><p>{t.description || "Sin descripción"}</p><small>{t.status} · prioridad {t.priority}</small></div><button disabled={busy || !agentConfigured || t.status === "done"} onClick={() => void requestRun(t)}>Solicitar ejecución</button></article>)}</div>}
+      {tasks.length === 0 ? <p className="muted">Todavía no hay tareas.</p> : <div className="task-list">{tasks.map(t => <article className="task" key={t.id}><div><strong>{t.title}</strong><p>{t.description || "Sin descripción"}</p><small>{t.status} · prioridad {t.priority}</small>{t.result && <p className="task-result">{t.result}</p>}</div><button disabled={busy || !agentConfigured || t.status === "done" || t.status === "in_progress"} onClick={() => void requestRun(t)}>Solicitar ejecución</button></article>)}</div>}
       {!agentConfigured && <p className="notice">El puente funciona, pero la URL del endpoint de ejecución de Agenmotor todavía no está configurada. Las solicitudes no se ejecutarán hasta conectarlo.</p>}
     </section>
     <section className="panel"><h2>Aprobaciones humanas</h2>{approvals.filter(a => a.status === "pending").length === 0 ? <p className="muted">No hay aprobaciones pendientes.</p> : approvals.filter(a => a.status === "pending").map(a => <article className="task" key={a.id}><div><strong>{a.description}</strong><small>Solicitud {a.id}</small></div><div className="actions"><button disabled={busy} onClick={() => void decide(a.id, "approve")}>Aprobar</button><button className="danger" disabled={busy} onClick={() => void decide(a.id, "reject")}>Rechazar</button></div></article>)}</section>
