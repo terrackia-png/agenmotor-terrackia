@@ -1,0 +1,79 @@
+import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+
+const HOST = "127.0.0.1";
+const PORT = Number(process.env.BRIDGE_PORT || 8787);
+const DATA_FILE = resolve(process.env.TERRACKIA_DATA_FILE || "./data/state.json");
+const RUN_URL = process.env.AGENMOTOR_RUN_URL || "";
+const allowedOrigins = new Set(["http://127.0.0.1:5173", "http://localhost:5173"]);
+const state = { tasks: [], approvals: [] };
+
+async function persist() {
+  await mkdir(dirname(DATA_FILE), { recursive: true });
+  await writeFile(DATA_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
+}
+async function load() {
+  try { Object.assign(state, JSON.parse(await readFile(DATA_FILE, "utf8"))); }
+  catch (error) { if (error.code !== "ENOENT") throw error; await persist(); }
+}
+function send(res, status, data) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(data));
+}
+async function body(req) {
+  let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > 16_384) throw new Error("Cuerpo demasiado grande"); }
+  return raw ? JSON.parse(raw) : {};
+}
+function isLoopbackUrl(value) {
+  try { const u = new URL(value); return ["127.0.0.1", "localhost", "::1"].includes(u.hostname) && u.protocol === "http:"; }
+  catch { return false; }
+}
+const server = createServer(async (req, res) => {
+  const origin = req.headers.origin;
+  if (origin && !allowedOrigins.has(origin)) return send(res, 403, { error: "Origen no permitido" });
+  if (origin) res.setHeader("access-control-allow-origin", origin);
+  res.setHeader("vary", "Origin");
+  res.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
+  res.setHeader("access-control-allow-headers", "content-type");
+  if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+  try {
+    const url = new URL(req.url, `http://${HOST}:${PORT}`);
+    if (req.method === "GET" && url.pathname === "/api/health")
+      return send(res, 200, { status: "ok", agentConfigured: Boolean(RUN_URL && isLoopbackUrl(RUN_URL)) });
+    if (req.method === "GET" && url.pathname === "/api/tasks") return send(res, 200, { tasks: state.tasks });
+    if (req.method === "POST" && url.pathname === "/api/tasks") {
+      const input = await body(req); const title = String(input.title || "").trim();
+      if (!title || title.length > 180) return send(res, 400, { error: "Título requerido (máximo 180 caracteres)" });
+      const task = { id: randomUUID(), title, description: String(input.description || "").slice(0, 2000), priority: ["low","medium","high"].includes(input.priority) ? input.priority : "medium", status: "pending", createdAt: new Date().toISOString() };
+      state.tasks.unshift(task); await persist(); return send(res, 201, { task });
+    }
+    if (req.method === "GET" && url.pathname === "/api/approvals") return send(res, 200, { approvals: state.approvals });
+    if (req.method === "POST" && url.pathname === "/api/agent-runs") {
+      const input = await body(req); const task = state.tasks.find(t => t.id === input.taskId);
+      if (!task) return send(res, 404, { error: "Tarea no encontrada" });
+      if (!RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "AGENMOTOR_RUN_URL no está configurada como endpoint HTTP local verificado" });
+      const approval = { id: randomUUID(), taskId: task.id, status: "pending", description: `Autorizar ejecución: ${task.title}`, createdAt: new Date().toISOString() };
+      state.approvals.unshift(approval); await persist(); return send(res, 202, { approval });
+    }
+    const decision = url.pathname.match(/^\/api\/approvals\/([^/]+)\/(approve|reject)$/);
+    if (req.method === "POST" && decision) {
+      const approval = state.approvals.find(a => a.id === decision[1]);
+      if (!approval || approval.status !== "pending") return send(res, 404, { error: "Aprobación no encontrada o ya resuelta" });
+      if (decision[2] === "reject") { approval.status = "rejected"; await persist(); return send(res, 200, { approval }); }
+      const task = state.tasks.find(t => t.id === approval.taskId);
+      if (!task || !RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "No hay una conexión local válida con Agenmotor" });
+      // Approval is recorded first; the actual endpoint is an explicit operator-supplied local URL.
+      approval.status = "approved"; approval.approvedAt = new Date().toISOString(); await persist();
+      const response = await fetch(RUN_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ task }) });
+      const result = await response.text();
+      if (!response.ok) return send(res, 502, { error: `Agenmotor respondió HTTP ${response.status}`, detail: result.slice(0, 1000), approval });
+      task.status = "in_progress"; approval.result = result.slice(0, 2000); await persist();
+      return send(res, 200, { approval });
+    }
+    return send(res, 404, { error: "Ruta no encontrada" });
+  } catch (error) { return send(res, 400, { error: error.message || "Solicitud inválida" }); }
+});
+await load();
+server.listen(PORT, HOST, () => console.log(`Terrackia local bridge: http://${HOST}:${PORT}`));
