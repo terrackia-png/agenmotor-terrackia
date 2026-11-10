@@ -89,33 +89,9 @@ export class SimpleFundingProtocol implements FundingProtocol {
     // Zero-Spend invariant: child funding is disabled until human approval exists.
     return { success: false };
   }
-  async recallCredits(childAddress: string): Promise<{ success: boolean; amountCents: number }> {
-    const balance = await this.getBalance(childAddress);
-    const amountCents = Math.max(0, Math.floor(balance));
-
-    if (amountCents === 0) {
-      return { success: true, amountCents: 0 };
-    }
-
-    try {
-      const result = await this.conway.transferCredits(
-        this.identity.address,
-        amountCents,
-        `Recall credits from ${childAddress}`,
-      );
-
-      const success = isTransferSuccessful(result.status);
-      const recalled = result.amountCents ?? amountCents;
-      if (success) {
-        this.db.raw.prepare(
-          "UPDATE children SET funded_amount_cents = MAX(0, funded_amount_cents - ?) WHERE address = ?",
-        ).run(recalled, childAddress);
-      }
-
-      return { success, amountCents: recalled };
-    } catch {
-      return { success: false, amountCents: 0 };
-    }
+  async recallCredits(_childAddress: string): Promise<{ success: boolean; amountCents: number }> {
+    // Zero-Spend invariant: no automated credit transfers in either direction.
+    return { success: false, amountCents: 0 };
   }
 
   // TODO: The Conway API only exposes getCreditsBalance() for the calling agent's own
