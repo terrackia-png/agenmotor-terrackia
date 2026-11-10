@@ -2,9 +2,10 @@ export type TaskStatus = "pending" | "in_progress" | "done" | "failed";
 export interface Task {
   id: string; title: string; description: string; status: TaskStatus;
   priority: "low" | "medium" | "high"; createdAt: string;
+  agenmotorTaskId?: string; result?: string; error?: string;
 }
 export interface Approval {
-  id: string; taskId: string; status: "pending" | "approved" | "rejected";
+  id: string; taskId: string; status: "pending" | "approved" | "rejected" | "completed" | "failed";
   createdAt: string; description: string;
 }
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
