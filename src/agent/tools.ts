@@ -37,37 +37,13 @@ const EXTERNAL_SOURCE_TOOLS = new Set([
 // into Agenmotor itself. Risk labels and configurable spending limits are not
 // sufficient authorization for financial or public side effects.
 const HARD_BLOCKED_TOOLS = new Set([
-  "exec",
-  "write_file",
-  "topup_credits",
-  "transfer_credits",
-  "fund_child",
-  "x402_fetch",
-  "create_sandbox",
-  "spawn_child",
-  "start_child",
-  "register_domain",
-  "register_erc8004",
-  "give_feedback",
-  "update_agent_card",
-  "expose_port",
-  "send_message",
-  "message_child",
-  "git_push",
-  "git_commit",
-  "edit_own_file",
-  "revert_last_edit",
-  "reset_to_upstream",
-  "pull_upstream",
-  "install_npm_package",
-  "install_mcp_server",
-  "install_skill",
-  "create_skill",
-  "remove_skill",
-  "modify_heartbeat",
-  "update_genesis_prompt",
-  "update_soul",
-  "prune_dead_children",
+  "exec", "write_file", "topup_credits", "transfer_credits", "fund_child",
+  "x402_fetch", "create_sandbox", "spawn_child", "start_child", "register_domain",
+  "register_erc8004", "give_feedback", "update_agent_card", "expose_port",
+  "send_message", "message_child", "git_push", "git_commit", "edit_own_file",
+  "revert_last_edit", "reset_to_upstream", "pull_upstream", "install_npm_package",
+  "install_mcp_server", "install_skill", "create_skill", "remove_skill",
+  "modify_heartbeat", "update_genesis_prompt", "update_soul", "prune_dead_children",
 ]);
 
 // ─── Self-Preservation Guard ───────────────────────────────────
@@ -910,7 +886,7 @@ Model: ${ctx.inference.getDefaultModel()}
       execute: async (args, ctx) => {
         ctx.db.setAgentState("low_compute");
         ctx.inference.setLowComputeMode(true);
-        return `Entered low-compute mode. Model switched to gpt-5-mini. Reason: ${(args.reason as string) || "manual"}`;
+        return `Entered low-compute mode. Local Qwen inference will use the cheap tier. Reason: ${(args.reason as string) || "manual"}`;
       },
     },
 
