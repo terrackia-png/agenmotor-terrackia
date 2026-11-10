@@ -164,6 +164,8 @@ export async function runAgentLoop(
         "inference-providers.json",
       );
       const registry = ProviderRegistry.fromConfig(providersPath);
+      const localLlmBaseUrl = process.env.LOCAL_LLM_BASE_URL || "http://127.0.0.1:8080";
+      registry.overrideBaseUrl("local", `${localLlmBaseUrl.replace(/\/$/, "")}/v1`);
 
       // If OPENAI_BASE_URL was set (Conway fallback), update the default
       // provider's baseUrl so the OpenAI client points to Conway Compute.
