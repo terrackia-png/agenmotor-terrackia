@@ -32,7 +32,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm --prefix apps/terrackia-base44 install
+      - run: npm --prefix apps/terrackia-base44-web install --no-audit --no-fund
+      - run: npm --prefix apps/terrackia-base44-web run build
+      - run: npm --prefix apps/terrackia-base44 install --no-audit --no-fund
       - run: npm --prefix apps/terrackia-base44 run build
       - run: node --check apps/terrackia-base44/bridge/server.mjs
 
