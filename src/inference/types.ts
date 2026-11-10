@@ -49,20 +49,6 @@ export const TASK_TIMEOUTS: Record<string, number> = {
 
 export const STATIC_MODEL_BASELINE: Omit<ModelEntry, "lastSeen" | "createdAt" | "updatedAt">[] = [
   {
-    modelId: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
-    provider: "local",
-    displayName: "Qwen3 Coder 30B A3B (llama.cpp local)",
-    tierMinimum: "critical",
-    costPer1kInput: 0,
-    costPer1kOutput: 0,
-    maxTokens: 4096,
-    contextWindow: 8192,
-    supportsTools: true,
-    supportsVision: false,
-    parameterStyle: "max_tokens",
-    enabled: true,
-  },
-  {
     modelId: "gpt-5.2",
     provider: "openai",
     displayName: "GPT-5.2",
@@ -153,30 +139,30 @@ export const STATIC_MODEL_BASELINE: Omit<ModelEntry, "lastSeen" | "createdAt" | 
 
 export const DEFAULT_ROUTING_MATRIX: RoutingMatrix = {
   high: {
-    agent_turn: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 8192, ceilingCents: -1 },
-    heartbeat_triage: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 2048, ceilingCents: 5 },
-    safety_check: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 4096, ceilingCents: 20 },
-    summarization: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 4096, ceilingCents: 15 },
-    planning: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 8192, ceilingCents: -1 },
+    agent_turn: { candidates: ["gpt-5.2", "gpt-5.3"], maxTokens: 8192, ceilingCents: -1 },
+    heartbeat_triage: { candidates: ["gpt-5-mini"], maxTokens: 2048, ceilingCents: 5 },
+    safety_check: { candidates: ["gpt-5.2", "gpt-5.3"], maxTokens: 4096, ceilingCents: 20 },
+    summarization: { candidates: ["gpt-5.2", "gpt-5-mini"], maxTokens: 4096, ceilingCents: 15 },
+    planning: { candidates: ["gpt-5.2", "gpt-5.3"], maxTokens: 8192, ceilingCents: -1 },
   },
   normal: {
-    agent_turn: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 4096, ceilingCents: -1 },
-    heartbeat_triage: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 2048, ceilingCents: 5 },
-    safety_check: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 4096, ceilingCents: 10 },
-    summarization: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 4096, ceilingCents: 10 },
-    planning: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 4096, ceilingCents: -1 },
+    agent_turn: { candidates: ["gpt-5.2", "gpt-5-mini"], maxTokens: 4096, ceilingCents: -1 },
+    heartbeat_triage: { candidates: ["gpt-5-mini"], maxTokens: 2048, ceilingCents: 5 },
+    safety_check: { candidates: ["gpt-5.2", "gpt-5-mini"], maxTokens: 4096, ceilingCents: 10 },
+    summarization: { candidates: ["gpt-5.2", "gpt-5-mini"], maxTokens: 4096, ceilingCents: 10 },
+    planning: { candidates: ["gpt-5.2", "gpt-5-mini"], maxTokens: 4096, ceilingCents: -1 },
   },
   low_compute: {
-    agent_turn: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 4096, ceilingCents: 10 },
-    heartbeat_triage: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 1024, ceilingCents: 2 },
-    safety_check: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 2048, ceilingCents: 5 },
-    summarization: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 2048, ceilingCents: 5 },
-    planning: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 2048, ceilingCents: 5 },
+    agent_turn: { candidates: ["gpt-5-mini"], maxTokens: 4096, ceilingCents: 10 },
+    heartbeat_triage: { candidates: ["gpt-5-mini"], maxTokens: 1024, ceilingCents: 2 },
+    safety_check: { candidates: ["gpt-5-mini"], maxTokens: 2048, ceilingCents: 5 },
+    summarization: { candidates: ["gpt-5-mini"], maxTokens: 2048, ceilingCents: 5 },
+    planning: { candidates: ["gpt-5-mini"], maxTokens: 2048, ceilingCents: 5 },
   },
   critical: {
-    agent_turn: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 2048, ceilingCents: 3 },
-    heartbeat_triage: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 512, ceilingCents: 1 },
-    safety_check: { candidates: ["Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"], maxTokens: 1024, ceilingCents: 2 },
+    agent_turn: { candidates: ["gpt-5-mini"], maxTokens: 2048, ceilingCents: 3 },
+    heartbeat_triage: { candidates: ["gpt-5-mini"], maxTokens: 512, ceilingCents: 1 },
+    safety_check: { candidates: ["gpt-5-mini"], maxTokens: 1024, ceilingCents: 2 },
     summarization: { candidates: [], maxTokens: 0, ceilingCents: 0 },
     planning: { candidates: [], maxTokens: 0, ceilingCents: 0 },
   },
@@ -192,9 +178,9 @@ export const DEFAULT_ROUTING_MATRIX: RoutingMatrix = {
 // === Default Model Strategy Config ===
 
 export const DEFAULT_MODEL_STRATEGY_CONFIG: ModelStrategyConfig = {
-  inferenceModel: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
-  lowComputeModel: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
-  criticalModel: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+  inferenceModel: "gpt-5.2",
+  lowComputeModel: "gpt-5-mini",
+  criticalModel: "gpt-5-mini",
   maxTokensPerTurn: 4096,
   hourlyBudgetCents: 0,
   sessionBudgetCents: 0,
