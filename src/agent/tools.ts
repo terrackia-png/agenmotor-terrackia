@@ -32,6 +32,30 @@ const EXTERNAL_SOURCE_TOOLS = new Set([
   "check_social_inbox",
 ]);
 
+// Hard Zero-Spend / no-external-publication guard.
+// These actions stay disabled until a one-use human-approval bridge is wired
+// into Agenmotor itself. Risk labels and configurable spending limits are not
+// sufficient authorization for financial or public side effects.
+const HARD_BLOCKED_TOOLS = new Set([
+  "topup_credits",
+  "transfer_credits",
+  "fund_child",
+  "x402_fetch",
+  "create_sandbox",
+  "spawn_child",
+  "start_child",
+  "register_domain",
+  "register_erc8004",
+  "give_feedback",
+  "expose_port",
+  "send_message",
+  "message_child",
+  "git_push",
+  "edit_own_file",
+  "revert_last_edit",
+  "reset_to_upstream",
+]);
+
 // ─── Self-Preservation Guard ───────────────────────────────────
 // Defense-in-depth: policy engine (command.forbidden_patterns rule) is the primary guard.
 // This inline check is kept as a secondary safety net in case the policy engine is bypassed.
@@ -3320,6 +3344,17 @@ export async function executeTool(
       result: "",
       durationMs: 0,
       error: `Unknown tool: ${toolName}`,
+    };
+  }
+
+  if (HARD_BLOCKED_TOOLS.has(toolName)) {
+    return {
+      id: ulid(),
+      name: toolName,
+      arguments: args,
+      result: "",
+      durationMs: Date.now() - startTime,
+      error: "HARD_BLOCKED: requiere un flujo de aprobación humana explícito; no se ejecutó ninguna acción externa ni financiera.",
     };
   }
 
