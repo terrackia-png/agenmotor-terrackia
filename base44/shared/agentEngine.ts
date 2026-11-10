@@ -1,6 +1,6 @@
 // Core autonomous agent execution engine — shared by all agent-type backend functions.
 // SECURITY BY DESIGN:
-//   - Read-only external research (web search via InvokeLLM). No writes to external systems.
+//   - Local Qwen inference by default; no paid or remote LLM calls in Zero-Spend mode.
 //   - Bounded output: max 20 items per run, enforced regardless of agent config.
 //   - Full audit logging: every run creates an ExecutionLog record.
 //   - No payment, withdrawal, or financial capability — none is wired, none can be invoked.
@@ -30,7 +30,76 @@ const IMMUTABLE_CONSTRAINTS = Object.freeze({
   NO_PERMISSION_ESCALATION: true,
   MAX_ITEMS_PER_RUN: 20,
   BUDGET: 0,
+
 });
+
+// ─── Zero-Spend local inference ────────────────────────────
+
+function terrackiaEnv(name) {
+  try {
+    return typeof Deno !== "undefined" ? Deno.env.get(name) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function invokeTerrackiaModel(base44, request) {
+  const localOnly = terrackiaEnv("TERRACKIA_LOCAL_ONLY") !== "false";
+  const allowRemote = terrackiaEnv("TERRACKIA_ALLOW_BASE44_LLM") === "true";
+  if (!localOnly && allowRemote) {
+    return base44.asServiceRole.integrations.Core.InvokeLLM(request);
+  }
+
+  let baseUrl = terrackiaEnv("QWEN_BASE_URL") || "http://127.0.0.1:8080/v1";
+  while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
+  const model = terrackiaEnv("QWEN_MODEL") || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+  const schema = request.response_json_schema
+    ? "\\n\\nJSON schema (must be followed exactly):\\n" + JSON.stringify(request.response_json_schema)
+    : "";
+  const localPolicy = [
+    "LOCAL-ONLY MODE: no internet access or external source verification is available.",
+    "Do not invent URLs, citations, current prices, legal facts, or market statistics.",
+    "Mark all research findings as unverified hypotheses unless source text is included in the input.",
+    "Return only valid JSON. Do not wrap it in Markdown fences.",
+  ].join("\\n");
+  const prompt = String(request.prompt || "") + "\\n\\n" + localPolicy + schema;
+
+  const response = await fetch(baseUrl + "/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.2,
+      max_tokens: 2048,
+      response_format: { type: "json_object" },
+    }),
+    signal: AbortSignal.timeout(120000),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error("LOCAL_QWEN_ERROR: " + String(payload.error?.message || response.statusText).slice(0, 500));
+  }
+
+  let content = payload.choices?.[0]?.message?.content;
+  if (Array.isArray(content)) content = content.map((part) => part.text || "").join("");
+  if (typeof content !== "string" || !content.trim()) {
+    throw new Error("LOCAL_QWEN_ERROR: The local model returned an empty response.");
+  }
+  const fence = String.fromCharCode(96, 96, 96);
+  const cleaned = content.split("\\n")
+    .filter((line) => line.trim() !== fence && line.trim() !== fence + "json")
+    .join("\\n")
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const first = cleaned.indexOf("{");
+    const last = cleaned.lastIndexOf("}");
+    if (first >= 0 && last > first) return JSON.parse(cleaned.slice(first, last + 1));
+    throw new Error("LOCAL_QWEN_ERROR: The model response was not valid JSON.");
+  }
+}
 
 // ─── Helpers ──────────────────────────────────────────────
 
@@ -92,7 +161,7 @@ async function executeResearch(base44, agent, triggeredBy) {
   try {
     const maxFindings = Math.min(Math.max(agent.max_findings_per_run || 10, 1), MAX_ITEMS);
     const prompt = buildResearchPrompt(agent, maxFindings);
-    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+    const result = await invokeTerrackiaModel(base44, {
       prompt,
       add_context_from_internet: true,
       response_json_schema: {
@@ -123,7 +192,9 @@ async function executeResearch(base44, agent, triggeredBy) {
     const rawFindings = Array.isArray(result?.findings) ? result.findings : [];
     const findings = rawFindings.slice(0, maxFindings).map((f) => {
       const requiresApproval = f.requires_approval === true;
-      const validStatus = ["verified", "hypothesis", "unverified"].includes(f.validation_status) ? f.validation_status : "unverified";
+      const validStatus = terrackiaEnv("TERRACKIA_LOCAL_ONLY") !== "false"
+        ? "unverified"
+        : (["verified", "hypothesis", "unverified"].includes(f.validation_status) ? f.validation_status : "unverified");
       return {
         agent_id: agent.id,
         agent_name: agent.name,
@@ -186,7 +257,7 @@ async function executeBusinessDiscovery(base44, agent, triggeredBy) {
   try {
     const maxItems = Math.min(Math.max(agent.max_findings_per_run || 10, 1), MAX_ITEMS);
     const prompt = buildBusinessPrompt(agent, maxItems);
-    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+    const result = await invokeTerrackiaModel(base44, {
       prompt,
       add_context_from_internet: true,
       response_json_schema: {
@@ -312,7 +383,7 @@ async function executeProductLab(base44, agent, triggeredBy) {
     );
 
     const prompt = buildProductPrompt(agent, maxItems, opportunities);
-    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+    const result = await invokeTerrackiaModel(base44, {
       prompt,
       add_context_from_internet: true,
       response_json_schema: {
@@ -455,7 +526,7 @@ async function executeMonetization(base44, agent, triggeredBy) {
     );
 
     const prompt = buildMonetizationPrompt(agent, maxItems, products);
-    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+    const result = await invokeTerrackiaModel(base44, {
       prompt,
       add_context_from_internet: true,
       response_json_schema: {
@@ -567,7 +638,7 @@ async function executeFiduciary(base44, agent, triggeredBy) {
   try {
     const maxItems = Math.min(Math.max(agent.max_findings_per_run || 10, 1), MAX_ITEMS);
     const prompt = buildFiduciaryPrompt(agent, maxItems);
-    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+    const result = await invokeTerrackiaModel(base44, {
       prompt,
       add_context_from_internet: true,
       response_json_schema: {
