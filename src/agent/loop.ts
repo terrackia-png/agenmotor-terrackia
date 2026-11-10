@@ -339,7 +339,9 @@ export async function runAgentLoop(
       // api_unreachable: creditsCents === -1 means API failed with no cache.
       // Do NOT kill the agent; continue in low-compute mode and retry next tick.
       if (financial.creditsCents === -1) {
-        log(config, "[API_UNREACHABLE] Balance API unreachable, continuing in low-compute mode.");
+        log(config, process.env.TERRACKIA_LOCAL_ONLY !== "false"
+          ? "[LOCAL_ONLY] Remote balances disabled; continuing on local Qwen."
+          : "[API_UNREACHABLE] Balance API unreachable, continuing in low-compute mode.");
       } else {
         // Re-evaluate tier after potential topup
         const effectiveTier = getSurvivalTier(financial.creditsCents);
@@ -814,6 +816,14 @@ async function getFinancialState(
   address: string,
   db?: AutomatonDatabase,
 ): Promise<FinancialState> {
+  if (process.env.TERRACKIA_LOCAL_ONLY !== "false") {
+    return {
+      creditsCents: -1,
+      usdcBalance: 0,
+      lastChecked: new Date().toISOString(),
+    };
+  }
+
   let creditsCents = _lastKnownCredits;
   let usdcBalance = _lastKnownUsdc;
 
