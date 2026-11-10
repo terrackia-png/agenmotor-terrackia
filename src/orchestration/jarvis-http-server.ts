@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -58,6 +58,14 @@ async function readBody(req: IncomingMessage): Promise<any> {
 function bearerToken(req: IncomingMessage): string {
   const value = req.headers.authorization || "";
   return value.startsWith("Bearer ") ? value.slice(7) : "";
+}
+
+function isAuthorized(token: string): boolean {
+  const expected = process.env.JARVIS_SECURE_TOKEN || "";
+  if (!expected || !token) return false;
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(token, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function ensureDefaultGoal(db: Database): string {
@@ -129,6 +137,7 @@ export function startJarvisHttpServer(config: {
 
       const taskMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)$/);
       if (req.method === "GET" && taskMatch) {
+        if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Unauthorized" });
         const taskId = decodeURIComponent(taskMatch[1]);
         const row = config.db.prepare(
           "SELECT id, status, result, started_at, completed_at FROM task_graph WHERE id = ?",
