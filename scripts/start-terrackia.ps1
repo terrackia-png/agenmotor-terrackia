@@ -50,6 +50,22 @@ $Npm = (Get-Command npm.cmd -ErrorAction Stop).Source
 $Base44Command = Get-Command base44.cmd -ErrorAction SilentlyContinue
 $DenoCommand = Get-Command deno.exe -ErrorAction SilentlyContinue
 $Base44Linked = Test-Path (Join-Path $RepoRoot "base44\.app.jsonc")
+
+$HomeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
+if (-not $env:AUTOMATON_HOME) {
+    $PrimaryAutomatonDir = Join-Path $HomeDir ".automaton"
+    $LegacyAutomatonDir = Join-Path $env:SystemDrive "root\.automaton"
+    if (Test-Path (Join-Path $PrimaryAutomatonDir "automaton.json")) {
+        $env:AUTOMATON_HOME = $PrimaryAutomatonDir
+    } elseif (Test-Path (Join-Path $LegacyAutomatonDir "automaton.json")) {
+        $env:AUTOMATON_HOME = $LegacyAutomatonDir
+    } else {
+        $env:AUTOMATON_HOME = $PrimaryAutomatonDir
+    }
+}
+if (-not (Test-Path (Join-Path $env:AUTOMATON_HOME "automaton.json"))) {
+    throw ("No se encontró la configuración de Agenmotor: " + (Join-Path $env:AUTOMATON_HOME "automaton.json") + ". Completá el asistente inicial una sola vez y volvé a ejecutar este script.")
+}
 $CorepackCommand = Get-Command corepack.cmd -ErrorAction SilentlyContinue
 if ($CorepackCommand) {
     $Pnpm = $CorepackCommand.Source
