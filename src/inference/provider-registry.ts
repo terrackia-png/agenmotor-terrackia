@@ -54,9 +54,18 @@ interface ProviderConfigFile {
 const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
-  reasoning: { preferredProvider: "local", fallbackOrder: [] },
-  fast: { preferredProvider: "local", fallbackOrder: [] },
-  cheap: { preferredProvider: "local", fallbackOrder: [] },
+  reasoning: {
+    preferredProvider: "local",
+    fallbackOrder: [],
+  },
+  fast: {
+    preferredProvider: "local",
+    fallbackOrder: [],
+  },
+  cheap: {
+    preferredProvider: "local",
+    fallbackOrder: [],
+  },
 };
 
 const DEFAULT_PROVIDERS: ProviderConfig[] = [
@@ -197,49 +206,19 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
   },
   {
     id: "local",
-    name: "Local llama.cpp (Qwen)",
-    baseUrl: "http://127.0.0.1:8080/v1",
-    apiKeyEnvVar: "LOCAL_API_KEY",
+    name: "Local llama.cpp (Qwen3-Coder)",
+    baseUrl: process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1",
+    apiKeyEnvVar: "QWEN_API_KEY",
     models: [
-      {
-        id: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
-        tier: "reasoning",
-        contextWindow: 8192,
-        maxOutputTokens: 4096,
-        costPerInputToken: 0,
-        costPerOutputToken: 0,
-        supportsTools: true,
-        supportsVision: false,
-        supportsStreaming: true,
-      },
-      {
-        id: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
-        tier: "fast",
-        contextWindow: 8192,
-        maxOutputTokens: 4096,
-        costPerInputToken: 0,
-        costPerOutputToken: 0,
-        supportsTools: true,
-        supportsVision: false,
-        supportsStreaming: true,
-      },
-      {
-        id: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
-        tier: "cheap",
-        contextWindow: 8192,
-        maxOutputTokens: 4096,
-        costPerInputToken: 0,
-        costPerOutputToken: 0,
-        supportsTools: true,
-        supportsVision: false,
-        supportsStreaming: true,
-      },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "reasoning", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "fast", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "cheap", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
     ],
     maxRequestsPerMinute: 100,
     maxTokensPerMinute: 200000,
     priority: 1,
     enabled: true,
-  }
+  },
 ];
 
 export class ProviderRegistry {
@@ -264,6 +243,58 @@ export class ProviderRegistry {
     this.emergencyStopCredits = emergencyStopCredits;
   }
 
+  configureQwenLocalOnly(): void {
+    const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+    const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
+    const normalizedBaseUrl = configuredBaseUrl.replace(/\/+$/, "");
+    const baseUrl = normalizedBaseUrl.endsWith("/v1")
+      ? normalizedBaseUrl
+      : `${normalizedBaseUrl}/v1`;
+
+    let local = this.providers.find((provider) => provider.id === "local");
+    if (!local) {
+      local = {
+        id: "local",
+        name: "Local llama.cpp (Qwen3-Coder)",
+        baseUrl,
+        apiKeyEnvVar: "QWEN_API_KEY",
+        models: [],
+        maxRequestsPerMinute: 100,
+        maxTokensPerMinute: 200000,
+        priority: 0,
+        enabled: true,
+      };
+      this.providers.push(local);
+    }
+
+    local.name = "Local llama.cpp (Qwen3-Coder)";
+    local.baseUrl = baseUrl;
+    local.apiKeyEnvVar = "QWEN_API_KEY";
+    local.priority = 0;
+    local.enabled = true;
+    local.models = (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+      id: modelId,
+      tier,
+      contextWindow: 8192,
+      maxOutputTokens: 4096,
+      costPerInputToken: 0,
+      costPerOutputToken: 0,
+      supportsTools: true,
+      supportsVision: false,
+      supportsStreaming: true,
+    }));
+
+    for (const provider of this.providers) {
+      if (provider.id !== "local") {
+        provider.enabled = false;
+      }
+    }
+
+    this.tierDefaults.reasoning = { preferredProvider: "local", fallbackOrder: [] };
+    this.tierDefaults.fast = { preferredProvider: "local", fallbackOrder: [] };
+    this.tierDefaults.cheap = { preferredProvider: "local", fallbackOrder: [] };
+  }
+
   overrideBaseUrl(providerId: string, baseUrl: string): void {
     const provider = this.providers.find((p) => p.id === providerId);
     if (provider) {
@@ -277,14 +308,7 @@ export class ProviderRegistry {
     let emergencyStopCredits = DEFAULT_EMERGENCY_STOP_CREDITS;
 
     if (!fs.existsSync(configPath)) {
-      if (process.env.TERRACKIA_ALLOW_PAID_INFERENCE !== "true") {
-      providers = providers.map((candidate) => ({
-        ...candidate,
-        enabled: candidate.id === "local",
-      }));
-    }
-
-    return new ProviderRegistry(providers, tierDefaults, emergencyStopCredits);
+      return new ProviderRegistry(providers, tierDefaults, emergencyStopCredits);
     }
 
     try {
@@ -292,10 +316,6 @@ export class ProviderRegistry {
       const configuredProviders = normalizeProviders(raw.providers);
       if (configuredProviders.length > 0) {
         providers = configuredProviders;
-        if (!providers.some((candidate) => candidate.id === "local")) {
-          const localDefault = DEFAULT_PROVIDERS.find((candidate) => candidate.id === "local");
-          if (localDefault) providers.push(deepCloneProvider(localDefault));
-        }
       }
 
       if (raw.tierDefaults && typeof raw.tierDefaults === "object") {
@@ -312,13 +332,6 @@ export class ProviderRegistry {
       }
     } catch {
       // Keep defaults if config is invalid.
-    }
-
-    if (process.env.TERRACKIA_ALLOW_PAID_INFERENCE !== "true") {
-      providers = providers.map((candidate) => ({
-        ...candidate,
-        enabled: candidate.id === "local",
-      }));
     }
 
     return new ProviderRegistry(providers, tierDefaults, emergencyStopCredits);
@@ -511,6 +524,13 @@ export class ProviderRegistry {
   }
 
   private assertEmergencyPolicy(): void {
+    // Local-only inference has no external compute spend and must remain
+    // available even when Conway credits are low or exhausted.
+    const enabledProviders = this.providers.filter((provider) => provider.enabled);
+    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local")) {
+      return;
+    }
+
     const rawCredits = process.env.AUTOMATON_CREDITS_BALANCE;
     if (!rawCredits) {
       return;
