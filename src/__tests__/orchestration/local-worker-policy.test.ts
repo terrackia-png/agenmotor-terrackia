@@ -10,6 +10,12 @@ describe("Local worker command allowlist", () => {
       .toBe("node --check apps/terrackia-base44/bridge/server.mjs");
   });
 
+  it("blocks inspection paths outside the workspace and sensitive files", () => {
+    expect(() => validateLocalWorkerCommand("node --check ../outside.js")).toThrow("LOCAL_COMMAND_BLOCKED");
+    expect(() => validateLocalWorkerCommand("node --check .env")).toThrow("LOCAL_COMMAND_BLOCKED");
+    expect(() => validateLocalWorkerCommand("ls ../")).toThrow("LOCAL_COMMAND_BLOCKED");
+  });
+
   it("blocks arbitrary shell, network, package installation and test execution", () => {
     for (const command of [
       "curl https://example.com",
