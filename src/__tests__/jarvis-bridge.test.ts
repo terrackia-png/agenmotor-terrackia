@@ -16,11 +16,11 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
 
     db.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES (?, 'goal', 'desc', 'active', datetime('now'))").run("goal_001");
 
-    process.env.JARVIS_SECURE_TOKEN = MOCK_TOKEN;
+    process.env.TERRY_SECURE_TOKEN = MOCK_TOKEN;
 
     bridge = new JarvisBridge({
       db,
-      secureTokenEnvVar: "JARVIS_SECURE_TOKEN"
+      secureTokenEnvVar: "TERRY_SECURE_TOKEN"
     });
   });
 
@@ -35,7 +35,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
         goalId: "goal_001",
         title: "Comprobar Embudo"
       })
-    ).rejects.toThrow("JARVIS_UNAUTHORIZED");
+    ).rejects.toThrow("TERRY_UNAUTHORIZED");
   });
 
   it("debe rechazar si el objetivo (goalId) no existe", async () => {
@@ -45,7 +45,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
         goalId: "goal_no_existente",
         title: "Tarea General"
       })
-    ).rejects.toThrow("JARVIS_GOAL_NOT_FOUND");
+    ).rejects.toThrow("TERRY_GOAL_NOT_FOUND");
   });
 
   it("debe rechazar transiciones de funnel si la evidencia es inválida", async () => {
@@ -144,7 +144,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
 
     expect(res.approvalToken).toBeDefined();
     bridge.approveTask(res.taskId, res.approvalToken!);
-    expect(() => bridge.approveTask(res.taskId, res.approvalToken!)).toThrow("JARVIS_TASK_NOT_AWAITING_APPROVAL");
+    expect(() => bridge.approveTask(res.taskId, res.approvalToken!)).toThrow("TERRY_TASK_NOT_AWAITING_APPROVAL");
   });
 
   it("debe prevenir tareas duplicadas bajo el mismo objetivo (idempotencia)", async () => {
@@ -158,7 +158,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
 
     await expect(
       bridge.submitTask(payload)
-    ).rejects.toThrow("JARVIS_DUPLICATE_TASK");
+    ).rejects.toThrow("TERRY_DUPLICATE_TASK");
   });
 
   it("debe permitir transicionar una tarea a pending mediante approveTask de forma transaccional", async () => {
