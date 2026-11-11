@@ -1,13 +1,13 @@
 /**
  * Agenmotor Configuration
  *
- * Loads and saves the Agenmotor configuration from ~/.agenmotor/automaton.json
+ * Loads and saves the Agenmotor configuration from ~/.agenmotor/agenmotor.json
  */
 
 import fs from "fs";
 import path from "path";
 import { homedir } from "node:os";
-import type { AutomatonConfig, TreasuryPolicy, ModelStrategyConfig, SoulConfig } from "./types.js";
+import type { AgenmotorConfig, TreasuryPolicy, ModelStrategyConfig, SoulConfig } from "./types.js";
 import type { Address } from "viem";
 import { DEFAULT_CONFIG, DEFAULT_TREASURY_POLICY, DEFAULT_MODEL_STRATEGY_CONFIG, DEFAULT_SOUL_CONFIG } from "./types.js";
 import { getAgenmotorDir } from "./identity/wallet.js";
@@ -15,7 +15,7 @@ import { loadApiKeyFromConfig } from "./identity/provision.js";
 import { createLogger } from "./observability/logger.js";
 
 const logger = createLogger("config");
-const CONFIG_FILENAME = "automaton.json";
+const CONFIG_FILENAME = "agenmotor.json";
 
 export function getConfigPath(): string {
   return path.join(getAgenmotorDir(), CONFIG_FILENAME);
@@ -25,7 +25,7 @@ export function getConfigPath(): string {
  * Load the Agenmotor config from disk.
  * Merges with defaults for any missing fields.
  */
-export function loadConfig(): AutomatonConfig | null {
+export function loadConfig(): AgenmotorConfig | null {
   const configPath = getConfigPath();
   if (!fs.existsSync(configPath)) {
     return null;
@@ -69,7 +69,7 @@ export function loadConfig(): AutomatonConfig | null {
       treasuryPolicy,
       modelStrategy,
       soulConfig,
-    } as AutomatonConfig;
+    } as AgenmotorConfig;
   } catch {
     return null;
   }
@@ -79,7 +79,7 @@ export function loadConfig(): AutomatonConfig | null {
  * Save the Agenmotor config to disk.
  * Includes treasuryPolicy in the persisted config.
  */
-export function saveConfig(config: AutomatonConfig): void {
+export function saveConfig(config: AgenmotorConfig): void {
   const dir = getAgenmotorDir();
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -130,7 +130,7 @@ export function createConfig(params: {
   ollamaBaseUrl?: string;
   parentAddress?: Address;
   treasuryPolicy?: TreasuryPolicy;
-}): AutomatonConfig {
+}): AgenmotorConfig {
   return {
     name: params.name,
     genesisPrompt: params.genesisPrompt,
@@ -149,7 +149,7 @@ export function createConfig(params: {
     heartbeatConfigPath:
       DEFAULT_CONFIG.heartbeatConfigPath || "~/.agenmotor/heartbeat.yml",
     dbPath: DEFAULT_CONFIG.dbPath || "~/.agenmotor/state.db",
-    logLevel: (DEFAULT_CONFIG.logLevel as AutomatonConfig["logLevel"]) || "info",
+    logLevel: (DEFAULT_CONFIG.logLevel as AgenmotorConfig["logLevel"]) || "info",
     walletAddress: params.walletAddress,
     version: DEFAULT_CONFIG.version || "0.2.1",
     skillsDir: DEFAULT_CONFIG.skillsDir || "~/.agenmotor/skills",
