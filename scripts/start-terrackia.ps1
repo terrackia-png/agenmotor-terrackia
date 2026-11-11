@@ -60,13 +60,13 @@ if (-not $env:AGENMOTOR_HOME -and -not $env:AUTOMATON_HOME) {
     } elseif (Test-Path (Join-Path $LegacyAutomatonDir "automaton.json")) {
         $env:AGENMOTOR_HOME = $LegacyAutomatonDir
     } else {
-        $env:AUTOMATON_HOME = $PrimaryAutomatonDir
+        $env:AGENMOTOR_HOME = $PrimaryAgenmotorDir
     }
 }
 if (-not $env:AGENMOTOR_HOME) { $env:AGENMOTOR_HOME = $env:AUTOMATON_HOME }
 $env:AUTOMATON_HOME = $env:AGENMOTOR_HOME # compatibility for legacy internal modules
 if (-not (Test-Path (Join-Path $env:AGENMOTOR_HOME "automaton.json"))) {
-    throw ("No se encontró la configuración de Agenmotor: " + (Join-Path $env:AUTOMATON_HOME "automaton.json") + ". Completá el asistente inicial una sola vez y volvé a ejecutar este script.")
+    throw ("No se encontró la configuración de Agenmotor: " + (Join-Path $env:AGENMOTOR_HOME "automaton.json") + ". Completá el asistente inicial una sola vez y volvé a ejecutar este script.")
 }
 $CorepackCommand = Get-Command corepack.cmd -ErrorAction SilentlyContinue
 if ($CorepackCommand) {
