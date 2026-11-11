@@ -1,6 +1,6 @@
 #!/bin/sh
 # Agenmotor Installer
-# curl -fsSL https://github.com/terrackia-png/agenmotor-terrackia | sh
+# curl -fsSL https://raw.githubusercontent.com/terrackia-png/agenmotor-terrackia/integracion-zip-noviembre/scripts/agenmotor.sh | sh
 set -e
 
 REPO="https://github.com/terrackia-png/agenmotor-terrackia.git"
