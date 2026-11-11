@@ -59,7 +59,7 @@ function isSensitiveLocalPath(filePath: string): boolean {
     || base.endsWith(".key")
     || base.endsWith(".pem")
     || base.startsWith("private-key")
-    || parts.some((part) => [".ssh", ".gnupg", ".gpg", ".aws", ".azure", ".gcloud", ".kube", ".docker"].includes(part));
+    || parts.some((part) => [".ssh", ".gnupg", ".gpg", ".aws", ".azure", ".gcloud", ".kube", ".docker", ".git", "node_modules"].includes(part));
 }
 
 function resolveWorkspacePath(filePath: string): string {
@@ -104,7 +104,7 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
     throw new Error("WORKSPACE_WRITE_LIMIT: file content exceeds 100 KB");
   }
   const resolved = resolveWorkspacePath(filePath);
-  if (isProtectedFile(resolved) || isSensitiveLocalPath(resolved)) {
+  const protectedBuildFiles = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", ".yarnrc.yml"]);\n  const basename = path.basename(resolved).toLowerCase();\n  if (isProtectedFile(resolved) || isSensitiveLocalPath(resolved) || protectedBuildFiles.has(basename)) {
     throw new Error("WORKSPACE_WRITE_BLOCKED: target is a protected or sensitive file");
   }
 
