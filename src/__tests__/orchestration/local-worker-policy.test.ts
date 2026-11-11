@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getLocalWorkerCapabilities, validateLocalWorkerCommand } from "../../orchestration/local-worker.js";
+import { getLocalWorkerCapabilities, validateLocalWorkerCommand } from "../../orchestration/local-workspace.js";
 
 describe("Local worker command allowlist", () => {
   it("allows local development checks and build commands", () => {
