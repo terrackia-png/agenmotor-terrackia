@@ -29,7 +29,7 @@ async function body(req) {
   let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > 16_384) throw new Error("Cuerpo demasiado grande"); }
   return raw ? JSON.parse(raw) : {};
 }
-async function readJarvisToken() {
+async function readTerryToken() {
   return (await readFile(TOKEN_FILE, "utf8")).trim();
 }
 async function monitorAgenmotorTask(task, approval) {
@@ -37,7 +37,7 @@ async function monitorAgenmotorTask(task, approval) {
   const statusBase = RUN_URL.replace(/\/$/, "");
   while (Date.now() < deadline && task.agenmotorTaskId) {
     try {
-      const token = await readJarvisToken();
+      const token = await readTerryToken();
       const response = await fetch(statusBase + "/" + encodeURIComponent(task.agenmotorTaskId), {
         headers: { authorization: "Bearer " + token },
         signal: AbortSignal.timeout(10000),
@@ -83,7 +83,7 @@ const server = createServer(async (req, res) => {
       let tokenConfigured = false;
       let agentReachable = false;
       let runtimeHealth = null;
-      try { tokenConfigured = Boolean(await readJarvisToken()); } catch {}
+      try { tokenConfigured = Boolean(await readTerryToken()); } catch {}
       if (RUN_URL && isLoopbackUrl(RUN_URL) && tokenConfigured) {
         try {
           const healthUrl = RUN_URL.replace(/\/v1\/tasks\/?$/, "/health");
@@ -118,7 +118,7 @@ const server = createServer(async (req, res) => {
       if (task.status === "in_progress" || task.status === "done") return send(res, 409, { error: "La tarea ya fue iniciada o completada" });
       if (!RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "AGENMOTOR_RUN_URL no está configurada como endpoint HTTP local verificado" });
       let token;
-      try { token = await readJarvisToken(); if (!token) throw new Error("empty"); }
+      try { token = await readTerryToken(); if (!token) throw new Error("empty"); }
       catch { return send(res, 503, { error: "Iniciá Agenmotor para generar el token local de Terry." }); }
 
       const safeLocalScope = task.executionScope === "local_analysis" || task.executionScope === "local_read" || task.executionScope === "local_write";
@@ -172,7 +172,7 @@ const server = createServer(async (req, res) => {
       const task = state.tasks.find(t => t.id === approval.taskId);
       if (!task || !RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "No hay una conexión local válida con Agenmotor" });
       try {
-        const token = await readJarvisToken();
+        const token = await readTerryToken();
         const response = await fetch(RUN_URL, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: "Bearer " + token },
