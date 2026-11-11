@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateLocalWorkerCommand } from "../../orchestration/local-worker.js";
+import { getLocalWorkerCapabilities, validateLocalWorkerCommand } from "../../orchestration/local-worker.js";
 
 describe("Local worker command allowlist", () => {
   it("allows local development checks and build commands", () => {
@@ -14,6 +14,22 @@ describe("Local worker command allowlist", () => {
     expect(() => validateLocalWorkerCommand("node --check ../outside.js")).toThrow("LOCAL_COMMAND_BLOCKED");
     expect(() => validateLocalWorkerCommand("node --check .env")).toThrow("LOCAL_COMMAND_BLOCKED");
     expect(() => validateLocalWorkerCommand("ls ../")).toThrow("LOCAL_COMMAND_BLOCKED");
+  });
+
+  it("grants only scope-bounded tools to local workers", () => {
+    expect(getLocalWorkerCapabilities("local_analysis")).toEqual({
+      canRunLocalCommands: true,
+      canReadWorkspace: true,
+      canWriteWorkspace: false,
+    });
+    expect(getLocalWorkerCapabilities("local_write")).toEqual({
+      canRunLocalCommands: true,
+      canReadWorkspace: true,
+      canWriteWorkspace: true,
+    });
+    expect(getLocalWorkerCapabilities("external").canRunLocalCommands).toBe(false);
+    expect(getLocalWorkerCapabilities("external").canWriteWorkspace).toBe(false);
+    expect(getLocalWorkerCapabilities("financial").canWriteWorkspace).toBe(false);
   });
 
   it("blocks arbitrary shell, network, package installation and test execution", () => {
