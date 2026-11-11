@@ -179,7 +179,7 @@ export async function writeWorkspaceFile(filePath: string, content: string, audi
       reversible: false,
     };
     auditStore.insertModification(entry);
-  } catch (error) {
+  } catch {
     try {
       if (previousContent === null) {
         await fs.unlink(resolved);
