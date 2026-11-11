@@ -180,6 +180,13 @@ export function startTerryHttpServer(config: {
         const checkoutMatch=url.pathname.match(/^\/v1\/gateway\/orders\/([^/]+)\/checkout$/);
         if(req.method==="POST"&&checkoutMatch)
           return send(res,200,{checkout:await config.gateway.startCheckout(decodeURIComponent(checkoutMatch[1]))});
+        const treasuryMatch=url.pathname.match(/^\/v1\/gateway\/treasury\/(mercadopago|airtm)$/);
+        if(req.method==="GET"&&treasuryMatch){
+          const rail=treasuryMatch[1],currency=rail==="airtm"?"USD":"ARS";
+          const accountId="terrackia:revenue:"+rail;
+          return send(res,200,{rail,currency,balanceMinor:config.gateway.ledger.balance(accountId,currency),
+            entries:config.gateway.ledger.list(accountId)});
+        }
         const walletMatch=url.pathname.match(/^\/v1\/gateway\/wallet\/([^/]+)\/(ARS|USD)$/);
         if(req.method==="GET"&&walletMatch)
           return send(res,200,{balance:config.gateway.wallet.getBalance(decodeURIComponent(walletMatch[1]),walletMatch[2] as Currency)});
