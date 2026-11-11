@@ -24,7 +24,8 @@ import type { ConwayClient } from "../types.js";
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
-  return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
+  return text.slice(0, maxLen) + `
+[TRUNCATED: ${text.length - maxLen} chars omitted]`;
 }
 
 const WORKSPACE_ROOT = path.resolve(process.env.TERRACKIA_WORKSPACE_ROOT || process.cwd());
@@ -104,7 +105,9 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
     throw new Error("WORKSPACE_WRITE_LIMIT: file content exceeds 100 KB");
   }
   const resolved = resolveWorkspacePath(filePath);
-  const protectedBuildFiles = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", ".yarnrc.yml"]);\n  const basename = path.basename(resolved).toLowerCase();\n  if (isProtectedFile(resolved) || isSensitiveLocalPath(resolved) || protectedBuildFiles.has(basename)) {
+  const protectedBuildFiles = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", ".yarnrc.yml"]);
+  const basename = path.basename(resolved).toLowerCase();
+  if (isProtectedFile(resolved) || isSensitiveLocalPath(resolved) || protectedBuildFiles.has(basename)) {
     throw new Error("WORKSPACE_WRITE_BLOCKED: target is a protected or sensitive file");
   }
 
@@ -414,7 +417,8 @@ RULES:
     }
 
     lines.push("", "Complete this task and provide your results.");
-    return lines.join("\n");
+    return lines.join("
+");
   }
 
   private buildWorkerTools(): WorkerTool[] {
@@ -433,7 +437,8 @@ RULES:
         execute: async (args) => {
           try {
             const result = await localExec(String(args.command || ""), Number(args.timeout_ms) || 30_000);
-            return truncateOutput([result.stdout, result.stderr].filter(Boolean).join("\n"), 12_000) || "(command completed with no output)";
+            return truncateOutput([result.stdout, result.stderr].filter(Boolean).join("
+"), 12_000) || "(command completed with no output)";
           } catch (error) {
             return "exec error: " + (error instanceof Error ? error.message : String(error));
           }
