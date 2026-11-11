@@ -214,6 +214,29 @@ describe("write_file / edit_own_file protection parity", () => {
     );
     expect(result).toContain("File written");
     expect(await fs.readFile(LOCAL_WORKER_TEST_FILE, "utf8")).toBe("safe content");
+    const audit = db.getRecentModifications(1);
+    expect(audit[0]?.filePath).toContain(".local-worker-write-test.txt");
+  });
+
+  it("rate-limits repeated local workspace writes", async () => {
+    const now = new Date().toISOString();
+    for (let i = 0; i < 20; i++) {
+      db.insertModification({
+        id: "test-mod-" + i,
+        timestamp: now,
+        type: "code_edit",
+        description: "fixture",
+        filePath: "src/test.ts",
+        reversible: false,
+      });
+    }
+    const writeTool = tools.find((t) => t.name === "write_file")!;
+    const result = await writeTool.execute(
+      { path: LOCAL_WORKER_TEST_FILE, content: "should be blocked" },
+      ctx,
+    );
+    expect(result).toContain("WORKSPACE_RATE_LIMIT");
+    await expect(fs.access(LOCAL_WORKER_TEST_FILE)).rejects.toThrow();
   });
 });
 
