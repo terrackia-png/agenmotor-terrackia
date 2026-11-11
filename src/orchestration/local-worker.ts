@@ -11,11 +11,8 @@
  */
 
 import { ulid } from "ulid";
-import { exec as execCb } from "node:child_process";
-import { promises as fs } from "node:fs";
-import path from "node:path";
 import { createLogger } from "../observability/logger.js";
-import { isProtectedFile } from "../self-mod/code.js";
+import { getLocalWorkerCapabilities, runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile, type LocalWorkerExecutionScope } from "./local-workspace.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
@@ -27,149 +24,6 @@ function truncateOutput(text: string, maxLen: number): string {
   return text.slice(0, maxLen) + `
 [TRUNCATED: ${text.length - maxLen} chars omitted]`;
 }
-
-const WORKSPACE_ROOT = path.resolve(process.env.TERRACKIA_WORKSPACE_ROOT || process.cwd());
-const MAX_LOCAL_FILE_BYTES = 100_000;
-const MAX_LOCAL_COMMAND_TIMEOUT_MS = 5 * 60_000;
-
-export type LocalWorkerExecutionScope = "local_analysis" | "local_read" | "local_write" | "external" | "financial";
-
-export function getLocalWorkerCapabilities(scope: LocalWorkerExecutionScope) {
-  const localScope = scope === "local_analysis" || scope === "local_read" || scope === "local_write";
-  return {
-    canRunLocalCommands: localScope,
-    canReadWorkspace: true,
-    canWriteWorkspace: scope === "local_write",
-  };
-}
-
-const SAFE_LOCAL_COMMANDS = [
-  /^(pwd|ls|ls -la|git status|git status --short|git diff --check|git diff --stat|pnpm run typecheck|pnpm run build|pnpm exec tsc --noEmit|npm run build|npm --prefix apps\/terrackia-base44 run build|node --check apps\/terrackia-base44\/bridge\/server\.mjs)$/,
-  /^ls [A-Za-z0-9_./-]+$/,
-  /^git log -[1-9][0-9]? --oneline$/,
-  /^node --check [A-Za-z0-9_./-]+\\.(mjs|cjs|js)$/,
-];
-
-export function validateLocalWorkerCommand(command: string): string {
-  const normalized = command.trim().replace(/\s+/g, " ");
-  if (normalized.length > 400 || !SAFE_LOCAL_COMMANDS.some((pattern) => pattern.test(normalized))) {
-    throw new Error("LOCAL_COMMAND_BLOCKED: command is outside the local development allowlist");
-  }
-  const inspectedPath = normalized.match(/^(?:ls|node --check) ([A-Za-z0-9_./-]+)$/)?.[1];
-  if (inspectedPath) {
-    const target = path.resolve(WORKSPACE_ROOT, inspectedPath);
-    if (!isInsideWorkspace(target) || isSensitiveLocalPath(target)) {
-      throw new Error("LOCAL_COMMAND_BLOCKED: inspection path is outside the safe workspace");
-    }
-  }
-  return normalized;
-}
-
-function isInsideWorkspace(target: string): boolean {
-  const relative = path.relative(WORKSPACE_ROOT, target);
-  return relative === "" || (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative));
-}
-
-function isSensitiveLocalPath(filePath: string): boolean {
-  const normalized = filePath.replace(/\\/g, "/").toLowerCase();
-  const parts = normalized.split("/");
-  const base = parts[parts.length - 1] || "";
-  return [".env", "wallet.json", "config.json", "automaton.json"].includes(base)
-    || base.endsWith(".key")
-    || base.endsWith(".pem")
-    || base.startsWith("private-key")
-    || parts.some((part) => [".ssh", ".gnupg", ".gpg", ".aws", ".azure", ".gcloud", ".kube", ".docker", ".git", "node_modules"].includes(part));
-}
-
-function resolveWorkspacePath(filePath: string): string {
-  if (typeof filePath !== "string" || !filePath.trim()) {
-    throw new Error("Blocked: WORKSPACE_PATH_INVALID: file path is required");
-  }
-  const resolved = path.resolve(WORKSPACE_ROOT, filePath);
-  if (!isInsideWorkspace(resolved)) {
-    throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: path escapes the configured workspace");
-  }
-  return resolved;
-}
-
-async function verifyExistingPath(resolved: string): Promise<string> {
-  const stat = await fs.lstat(resolved);
-  if (stat.isSymbolicLink()) {
-    throw new Error("Blocked: WORKSPACE_SYMLINK_BLOCKED: symbolic links are not writable or readable by workers");
-  }
-  const real = await fs.realpath(resolved);
-  if (!isInsideWorkspace(real)) {
-    throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: resolved path escapes the configured workspace");
-  }
-  return real;
-}
-
-function localExec(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
-  const safeCommand = validateLocalWorkerCommand(command);
-  const boundedTimeout = Math.min(Math.max(Number(timeoutMs) || 30_000, 1_000), MAX_LOCAL_COMMAND_TIMEOUT_MS);
-  return new Promise((resolve, reject) => {
-    execCb(safeCommand, { cwd: WORKSPACE_ROOT, timeout: boundedTimeout, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error && !stdout && !stderr) {
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
-    });
-  });
-}
-
-async function localWriteFile(filePath: string, content: string): Promise<void> {
-  if (typeof content !== "string" || Buffer.byteLength(content, "utf8") > MAX_LOCAL_FILE_BYTES) {
-    throw new Error("Blocked: WORKSPACE_WRITE_LIMIT: file content exceeds 100 KB");
-  }
-  const resolved = resolveWorkspacePath(filePath);
-  const protectedBuildFiles = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", ".yarnrc.yml"]);
-  const basename = path.basename(resolved).toLowerCase();
-  if (isProtectedFile(resolved) || isSensitiveLocalPath(resolved) || protectedBuildFiles.has(basename)) {
-    throw new Error("Blocked: WORKSPACE_WRITE_BLOCKED: target is a protected or sensitive file");
-  }
-
-  let ancestor = path.dirname(resolved);
-  while (true) {
-    try {
-      const realAncestor = await fs.realpath(ancestor);
-      if (!isInsideWorkspace(realAncestor)) {
-        throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
-      }
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      const parent = path.dirname(ancestor);
-      if (parent === ancestor) throw error;
-      ancestor = parent;
-    }
-  }
-
-  await fs.mkdir(path.dirname(resolved), { recursive: true });
-  const realParent = await fs.realpath(path.dirname(resolved));
-  if (!isInsideWorkspace(realParent)) {
-    throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
-  }
-  try {
-    await verifyExistingPath(resolved);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  await fs.writeFile(resolved, content, { encoding: "utf8", mode: 0o600 });
-}
-
-async function localReadFile(filePath: string): Promise<string> {
-  const resolved = resolveWorkspacePath(filePath);
-  if (isSensitiveLocalPath(resolved)) {
-    throw new Error("Blocked: WORKSPACE_READ_BLOCKED: sensitive files are not available to workers");
-  }
-  const real = await verifyExistingPath(resolved);
-  return fs.readFile(real, "utf8");
-}
-
-export const runSafeLocalCommand = localExec;
-export const writeWorkspaceFile = localWriteFile;
-export const readWorkspaceFile = localReadFile;
 
 const logger = createLogger("orchestration.local-worker");
 
@@ -459,7 +313,7 @@ RULES:
         },
         execute: async (args) => {
           try {
-            const result = await localExec(String(args.command || ""), Number(args.timeout_ms) || 30_000);
+            const result = await runSafeLocalCommand(String(args.command || ""), Number(args.timeout_ms) || 30_000);
             return truncateOutput([result.stdout, result.stderr].filter(Boolean).join("\n"), 12_000) || "(command completed with no output)";
           } catch (error) {
             return "exec error: " + (error instanceof Error ? error.message : String(error));
@@ -479,7 +333,7 @@ RULES:
         },
         execute: async (args) => {
           try {
-            await localWriteFile(String(args.path || ""), String(args.content ?? ""));
+            await writeWorkspaceFile(String(args.path || ""), String(args.content ?? ""));
             return "Wrote file inside workspace: " + String(args.path);
           } catch (error) {
             return "write error: " + (error instanceof Error ? error.message : String(error));
@@ -498,7 +352,7 @@ RULES:
         },
         execute: async (args) => {
           try {
-            const content = await localReadFile(args.path as string);
+            const content = await readWorkspaceFile(args.path as string);
             return content.slice(0, 10_000) || "(empty file)";
           } catch (error) {
             return `read error: ${error instanceof Error ? error.message : String(error)}`;
