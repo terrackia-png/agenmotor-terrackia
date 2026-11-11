@@ -1,9 +1,9 @@
 // Core autonomous agent execution engine — shared by all agent-type backend functions.
 // SECURITY BY DESIGN:
-//   - Local Qwen inference by default; no paid or remote LLM calls in Zero-Spend mode.
+//   - Local Qwen inference by default; remote inference is an explicit configuration choice.
 //   - Bounded output: max 20 items per run, enforced regardless of agent config.
 //   - Full audit logging: every run creates an ExecutionLog record.
-//   - No payment, withdrawal, or financial capability — none is wired, none can be invoked.
+//   - Financial and external actions require explicit human approval and a connected capability.
 //   - Sensitive outputs create Approval records for human review; agents never auto-execute them.
 
 const MAX_ITEMS = 20;
@@ -18,9 +18,10 @@ const NOW = () => new Date().toISOString();
 //   - No legal autonomy: no entity constitution, contract signing, or tax filing.
 //   - No external sharing: no auto-sharing of private data with third parties.
 //   - No permission escalation: no agent can modify these rules or its own permissions.
-const IMMUTABLE_CONSTRAINTS = Object.freeze({
-  NO_PAYMENTS: true,
-  NO_EXTERNAL_WRITES: true,
+const TERRACKIA_GUARDRAILS = Object.freeze({
+  LOCAL_DEVELOPMENT_ALLOWED: true,
+  REQUIRE_APPROVAL_FOR_FINANCIAL_ACTIONS: true,
+  REQUIRE_APPROVAL_FOR_EXTERNAL_WRITES: true,
   NO_ENTITY_CONSTITUTION: true,
   NO_CONTRACT_SIGNING: true,
   NO_TAX_FILING: true,
@@ -29,11 +30,10 @@ const IMMUTABLE_CONSTRAINTS = Object.freeze({
   NO_AUTO_SHARING_PRIVATE_DATA: true,
   NO_PERMISSION_ESCALATION: true,
   MAX_ITEMS_PER_RUN: 20,
-  BUDGET: 0,
 
 });
 
-// ─── Zero-Spend local inference ────────────────────────────
+// ─── Local-first inference ──────────────────────────────────
 
 function terrackiaEnv(name) {
   try {
@@ -517,7 +517,7 @@ function buildProductPrompt(agent, maxItems, opportunities) {
     `OPORTUNIDADES APROBADAS DISPONIBLES:`,
     oppContext,
     "",
-    `REGLAS DE SEGURIDAD: Solo lectura y propuesta. No puedes publicar, contratar ni integrar cobro. No inventes datos.`,
+    `REGLAS DE SEGURIDAD: Puedes producir especificaciones técnicas, diseños internos, criterios de aceptación y tareas de implementación. No publiques, contrates, actives cobros ni realices acciones externas sin aprobación humana y una integración conectada. No inventes datos.`,
     "",
     `Para cada producto propón: name, description, product_type, deliverables, estimated_cost, estimated_time,`,
     `completion_criteria, reuse_notes (componentes reutilizables para reducir trabajo repetido).`,
@@ -634,7 +634,7 @@ function buildMonetizationPrompt(agent, maxItems, products) {
     `PRODUCTOS A MONETIZAR:`,
     prodContext,
     "",
-    `REGLAS DE SEGURIDAD: Solo lectura. No puedes integrar cobro, contratar servicios ni registrar empresas.`,
+    `REGLAS DE SEGURIDAD: Puedes diseñar planes técnicos de integración de cobros y sus requisitos. No actives cobros, contrates servicios ni registres empresas sin aprobación humana y una integración conectada.`,
     `No presentes estimaciones como ingresos confirmados. type="confirmed" SOLO si hay datos verificables con evidencia y source_url.`,
     `type="projected" para proyecciones. type="cost" para costos. No inventes datos.`,
     "",
