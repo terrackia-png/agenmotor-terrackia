@@ -16,7 +16,16 @@ describe("Terrackia Gateway safety core",()=>{
   const service=new OrderService(new Map([["worker-1",policy]]),()=>({dailyMinor:9500,monthlyMinor:0}));
   expect(()=>service.create({agentId:"worker-1",idempotencyKey:"k2",amountMinor:1000,currency:"ARS",rail:"mercadopago",purpose:"x"})).toThrow();
  });
- it("scopes idempotency keys by agent and rejects changed payloads",()=>{\n  const service=new OrderService(new Map([["worker-1",policy],["worker-2",policy2]]),()=>({dailyMinor:0,monthlyMinor:0}),false);\n  const input={idempotencyKey:"shared",amountMinor:1000,currency:"ARS" as const,rail:"mercadopago" as const,purpose:"course"};\n  const first=service.create({...input,agentId:"worker-1"});\n  const second=service.create({...input,agentId:"worker-2"});\n  expect(first.id).not.toBe(second.id);\n  expect(service.create({...input,agentId:"worker-1"}).id).toBe(first.id);\n  expect(()=>service.create({...input,agentId:"worker-1",amountMinor:2000})).toThrow();\n });\n it("ledger is idempotent and never permits negative balance",()=>{
+ it("scopes idempotency keys by agent and rejects changed payloads",()=>{
+  const service=new OrderService(new Map([["worker-1",policy],["worker-2",policy2]]),()=>({dailyMinor:0,monthlyMinor:0}),false);
+  const input={idempotencyKey:"shared",amountMinor:1000,currency:"ARS" as const,rail:"mercadopago" as const,purpose:"course"};
+  const first=service.create({...input,agentId:"worker-1"});
+  const second=service.create({...input,agentId:"worker-2"});
+  expect(first.id).not.toBe(second.id);
+  expect(service.create({...input,agentId:"worker-1"}).id).toBe(first.id);
+  expect(()=>service.create({...input,agentId:"worker-1",amountMinor:2000})).toThrow();
+ });
+ it("ledger is idempotent and never permits negative balance",()=>{
   const ledger=new WalletLedger(),entry={id:"evt1",accountId:"a",orderId:"o",currency:"ARS" as const,amountMinor:250,kind:"credit" as const,source:"test",createdAt:new Date().toISOString()};
   ledger.post(entry);ledger.post(entry);expect(ledger.balance("a","ARS")).toBe(250);
   expect(()=>ledger.post({...entry,id:"evt2",kind:"debit"})).toThrow();
