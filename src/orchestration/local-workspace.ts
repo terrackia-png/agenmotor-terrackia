@@ -124,7 +124,7 @@ export async function writeWorkspaceFile(filePath: string, content: string, audi
     throw new Error("Blocked: WORKSPACE_WRITE_LIMIT: file content exceeds 100 KB");
   }
   const resolved = resolveWorkspacePath(filePath);
-  const protectedBuildFiles = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", ".yarnrc.yml", "tsconfig.json", "vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.cjs"]);
+  const protectedBuildFiles = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", ".yarnrc.yml", "tsconfig.json", "vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.cjs", "postcss.config.js", "postcss.config.cjs", "tailwind.config.js", "tailwind.config.ts", "babel.config.js", "babel.config.cjs", "webpack.config.js", "rollup.config.js", "next.config.js", "next.config.mjs"]);
   const basename = path.basename(resolved).toLowerCase();
   if (isProtectedFile(resolved) || isSensitiveLocalPath(resolved) || protectedBuildFiles.has(basename)) {
     throw new Error("Blocked: WORKSPACE_WRITE_BLOCKED: target is a protected or sensitive file");
