@@ -24,7 +24,7 @@ The local command runner accepts only inspection, git status/diff summaries, Typ
 - Symlink escapes, credentials, sensitive directories, Git metadata, dependencies, package manifests, lockfiles, build configuration and hard-coded safety files are blocked.
 - Individual writes are capped at 100 KB.
 - All writes are recorded in the SQLite modification audit trail using content hashes, not file contents.
-- A maximum of 20 local code writes per hour is enforced. If the audit insert fails, the file write is rolled back.
+- A maximum of 20 local code writes per hour is enforced. If the audit insert fails, the runtime attempts to roll back the file write and explicitly reports if rollback also fails.
 - Worker tools cannot edit the workspace guard, worker runtime, task graph, database schema or policy enforcement files.
 
 ## External and financial actions
