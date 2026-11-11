@@ -97,7 +97,7 @@ export function startTerryHttpServer(config: {
       const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
 
       if (req.method === "GET" && url.pathname === "/health") {
-        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", gateway: { coreAvailable: true, runtimeConnected: !!config.gateway, ledgerPersistence: "sqlite-wal", mercadoPagoConfigured: !!config.gateway?.capabilities.mercadoPagoCheckoutConfigured, airtmInboundEnabled: !!config.gateway?.capabilities.airtmInboundEnabled, livePaymentsEnabled: !!config.gateway?.capabilities.mercadoPagoSettlementConfigured } });
+        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", gateway: { coreAvailable: true, runtimeConnected: !!config.gateway, ledgerPersistence: "sqlite-wal", mercadoPagoConfigured: !!config.gateway?.capabilities.mercadoPagoCheckoutConfigured, airtmInboundEnabled: !!config.gateway?.capabilities.airtmInboundEnabled, sandboxMode: !!config.gateway?.capabilities.sandboxMode, livePaymentsEnabled: !!config.gateway?.capabilities.mercadoPagoSettlementConfigured } });
       }
 
       if (req.method === "POST" && url.pathname === "/v1/tasks") {
@@ -180,6 +180,27 @@ export function startTerryHttpServer(config: {
         const checkoutMatch=url.pathname.match(/^\/v1\/gateway\/orders\/([^/]+)\/checkout$/);
         if(req.method==="POST"&&checkoutMatch)
           return send(res,200,{checkout:await config.gateway.startCheckout(decodeURIComponent(checkoutMatch[1]))});
+        if (req.method === "GET" && url.pathname === "/v1/gateway/orders") {
+          const agentId = url.searchParams.get("agentId");
+          if (!agentId) return send(res, 400, { error: "agentId query parameter is required" });
+          return send(res, 200, { orders: config.gateway.orders.listForAgent(agentId) });
+        }
+        const orderMatch = url.pathname.match(/^\/v1\/gateway\/orders\/([^/]+)$/);
+        if (req.method === "GET" && orderMatch) {
+          return send(res, 200, { order: config.gateway.orders.get(decodeURIComponent(orderMatch[1])) });
+        }
+        if (req.method === "POST" && url.pathname === "/v1/gateway/sandbox/mercadopago/settle") {
+          if (!config.gateway.capabilities.sandboxMode) return send(res, 404, { error: "Sandbox mode is disabled" });
+          const body = await readBody(req);
+          return send(res, 200, { settlement: config.gateway.sandboxSettleOrder(String(body.orderId ?? ""), String(body.paymentId ?? "")) });
+        }
+        if (req.method === "POST" && url.pathname === "/v1/gateway/sandbox/airtm/credit") {
+          if (!config.gateway.capabilities.sandboxMode) return send(res, 404, { error: "Sandbox mode is disabled" });
+          const body = await readBody(req);
+          return send(res, 200, { receipt: config.gateway.sandboxCreditAirtm({
+            reference: String(body.reference ?? ""), amountMinor: Number(body.amountMinor),
+          }) });
+        }
         const treasuryMatch=url.pathname.match(/^\/v1\/gateway\/treasury\/(mercadopago|airtm)$/);
         if(req.method==="GET"&&treasuryMatch){
           const rail=treasuryMatch[1],currency=rail==="airtm"?"USD":"ARS";
