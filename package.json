@@ -17,6 +17,10 @@
     "./state/database.js": {
       "types": "./dist/state/database.d.ts",
       "default": "./dist/state/database.js"
+    },
+    "./multimodal": {
+      "types": "./dist/multimodal/index.d.ts",
+      "default": "./dist/multimodal/index.js"
     }
   },
   "bin": {
