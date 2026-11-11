@@ -12,12 +12,12 @@ import { createMercadoPagoWebhook } from "./webhooks/mercadopago.js";
 
 export interface TerrackiaGatewayOptions {
   policies?: Map<string, AgentSpendPolicy>;
-  database?: Database;
+  database?: Database.Database;
   requireHumanApproval?: boolean;
   airtmInboundVerifier?: ConstructorParameters<typeof AirtmProvider>[0];
 }
 
-export function openGatewayDatabase(): Database {
+export function openGatewayDatabase(): Database.Database {
   const filename=resolve(process.env.TERRACKIA_GATEWAY_DB||resolve(process.env.AGENMOTOR_HOME || process.env.AUTOMATON_HOME || resolve(homedir(),".agenmotor"),"terrackia-gateway.sqlite"));
   mkdirSync(dirname(filename),{recursive:true,mode:0o700});
   const db=new Database(filename);
