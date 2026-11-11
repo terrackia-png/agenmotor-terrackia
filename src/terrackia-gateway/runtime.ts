@@ -69,6 +69,14 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
 
   const mercadoPagoWebhook=createMercadoPagoWebhook({
     orders,accessToken:process.env.MP_ACCESS_TOKEN,secret:process.env.MP_WEBHOOK_SECRET,
+    onApprovedPayment:({paymentId,orderId,amountMinor,currency})=>{
+      const settle=db.transaction(()=>{
+        orders.transition(orderId,"paid");
+        ledger.post({id:"mp:"+paymentId,accountId:"terrackia:revenue:mercadopago",orderId,
+          currency,amountMinor,kind:"credit",source:"mercadopago:verified-payment",createdAt:new Date().toISOString()});
+      });
+      settle.immediate();
+    },
   });
 
   return {
