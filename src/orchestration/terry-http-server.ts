@@ -164,6 +164,14 @@ export function startTerryHttpServer(config: {
             kind:"credit",source:"airtm:verified-inbound",createdAt:receipt.receivedAt});
           return send(res,200,{accepted:true,credited:true,providerReference:receipt.providerReference});
         }
+        const sandboxCheckoutMatch=url.pathname.match(/^\/sandbox\/checkout\/([^/]+)$/);
+        if(req.method==="GET"&&sandboxCheckoutMatch&&config.gateway.capabilities.sandboxMode){
+          const order=config.gateway.orders.get(decodeURIComponent(sandboxCheckoutMatch[1]));
+          return send(res,200,{sandbox:true,provider:"mercadopago-mock",order:{
+            id:order.id,status:order.status,amountMinor:order.amountMinor,currency:order.currency,
+            purpose:order.purpose,approval:order.approval,
+          },settlement:"Use the authenticated local sandbox settlement route after checkout approval."});
+        }
         if (!isAuthorized(bearerToken(req))) return send(res,401,{error:"Unauthorized"});
         if (!config.gateway) return send(res,503,{error:"Gateway runtime unavailable"});
         if (req.method === "POST" && url.pathname === "/v1/gateway/policies") {
