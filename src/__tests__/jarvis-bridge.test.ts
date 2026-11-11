@@ -95,6 +95,20 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
     expect(taskInDb.result).toBeNull();
   });
 
+  it("permite escrituras locales dentro del espacio protegido sin aprobación", async () => {
+    const res = await bridge.submitTask({
+      token: MOCK_TOKEN,
+      goalId: "goal_001",
+      title: "Actualizar el archivo README del proyecto",
+      metadata: { executionScope: "local_write" }
+    });
+
+    expect(res.status).toBe("queued");
+    expect(res.approvalToken).toBeUndefined();
+    const taskInDb = db.prepare("SELECT status FROM task_graph WHERE id = ?").get(res.taskId);
+    expect(taskInDb.status).toBe("pending");
+  });
+
   it("bloquea acciones modificadoras disfrazadas como análisis local", async () => {
     await expect(bridge.submitTask({
       token: MOCK_TOKEN,
