@@ -11,6 +11,10 @@ Terry now has a provider-neutral multimodal boundary in `src/multimodal`.
 
 Adapters are injected by the host. The module does not select a paid provider, make network calls, or silently route media to a text-only model.
 
+## HTTP boundary
+
+The authenticated loopback API exposes `POST /v1/multimodal/images/analyze`, `POST /v1/multimodal/voice/transcribe`, and `POST /v1/multimodal/voice/synthesize`. Media is sent as base64 with a MIME type. `/health` reports which adapters are actually injected. Voice transcription returns text only and does not execute the command; callers must submit any action through the existing approval path.
+
 ## Current runtime truth
 
 The local Qwen3-Coder profile remains text-only (`supportsVision: false`). Without injected adapters, image, voice-input, and voice-output capabilities report unavailable and fail explicitly. This foundation does not claim that a camera, speech model, or audio device is already connected.
