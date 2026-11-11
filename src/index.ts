@@ -7,7 +7,7 @@
  * the heartbeat daemon + agent loop.
  */
 
-import { getWallet, getAutomatonDir } from "./identity/wallet.js";
+import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
 import { loadConfig, resolvePath } from "./config.js";
 import { createDatabase } from "./state/database.js";
@@ -78,7 +78,7 @@ Environment:
       JSON.stringify({
         address: account.address,
         isNew,
-        configDir: getAutomatonDir(),
+        configDir: getAgenmotorDir(),
       }),
     );
     process.exit(0);
@@ -125,7 +125,7 @@ Environment:
 
   // Default: show help
   logger.info('Run "agenmotor --help" for usage information.');
-  logger.info('Run "agenmotor --run" to start the automaton.');
+  logger.info('Run "agenmotor --run" to start Agenmotor.');
 }
 
 // ─── Status Command ────────────────────────────────────────────
@@ -247,15 +247,15 @@ async function run(): Promise<void> {
         account,
       });
       db.setIdentity("conwayRegistrationStatus", "registered");
-      logger.info(`[${new Date().toISOString()}] Automaton identity registered.`);
+      logger.info(`[${new Date().toISOString()}] Agenmotor identity registered.`);
     } catch (err: any) {
       const status = err?.status;
       if (status === 409) {
         db.setIdentity("conwayRegistrationStatus", "conflict");
-        logger.warn(`[${new Date().toISOString()}] Automaton identity conflict: ${err.message}`);
+        logger.warn(`[${new Date().toISOString()}] Agenmotor identity conflict: ${err.message}`);
       } else {
         db.setIdentity("conwayRegistrationStatus", "failed");
-        logger.warn(`[${new Date().toISOString()}] Automaton identity registration failed: ${err.message}`);
+        logger.warn(`[${new Date().toISOString()}] Agenmotor identity registration failed: ${err.message}`);
       }
     }
   }
