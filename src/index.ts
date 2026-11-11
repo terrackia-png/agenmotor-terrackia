@@ -300,7 +300,7 @@ async function run(): Promise<void> {
   const policyEngine = new PolicyEngine(db.raw, rules);
   const spendTracker = new SpendTracker(db.raw);
 
-  // Local-only HTTP bridge for the Terrackia approval UI.
+  // Terry HTTP bridge for local orchestration and scoped approvals.
   const terryHttpServer = startTerryHttpServer({ db: db.raw });
 
   // Load and sync heartbeat config
