@@ -31,7 +31,7 @@ export interface JarvisTaskResponse {
   approvalToken?: string;
 }
 
-export class JarvisBridge {
+export class TerryBridge {
   private db: Database;
   private secureTokenEnvVar: string;
 
@@ -188,3 +188,7 @@ export class JarvisBridge {
     };
   }
 }
+
+
+// Backward-compatible export for existing callers while Terry becomes canonical.
+export { TerryBridge as JarvisBridge };
