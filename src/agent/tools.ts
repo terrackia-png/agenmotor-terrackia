@@ -188,7 +188,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
     },
     {
       name: "read_file",
-      description: "Read content from a file in your sandbox.",
+      description: "Read a non-sensitive file from the protected local project workspace.",
       category: "vm",
       riskLevel: "safe",
       parameters: {
@@ -205,7 +205,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
         } catch (error) {
           return `ERROR: ${error instanceof Error ? error.message : String(error)}`;
         }
-      },,
+      },
     },
     {
       name: "expose_port",
