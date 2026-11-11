@@ -17,6 +17,7 @@ export interface JarvisTaskRequest {
   metadata?: {
     stage?: string;
     evidence?: string;
+    executionScope?: "local_analysis" | "local_read" | "local_write" | "external" | "financial";
     [key: string]: any;
   };
 }
@@ -91,26 +92,31 @@ export class JarvisBridge {
       }
     }
 
-    // Generación de ID único y persistencia segura
+    // Safe local analysis/read tasks may enter the queue automatically.
+    // Writes, external actions and financial tasks keep one-use human approval.
+    const executionScope = request.metadata?.executionScope || "external";
+    const requiresApproval = executionScope !== "local_analysis" && executionScope !== "local_read";
     const taskId = `task_${ulid()}`;
-    const status: JarvisTaskStatus = "awaiting_approval";
-    const approvalToken = randomBytes(32).toString("hex");
-    const approvalTokenHash = createHash("sha256").update(approvalToken).digest("hex");
-    const approvalExpiresAt = Date.now() + 5 * 60 * 1000;
+    const status: JarvisTaskStatus = requiresApproval ? "awaiting_approval" : "queued";
+    const approvalToken = requiresApproval ? randomBytes(32).toString("hex") : undefined;
+    const approvalTokenHash = approvalToken
+      ? createHash("sha256").update(approvalToken).digest("hex")
+      : null;
+    const approvalExpiresAt = approvalToken ? Date.now() + 5 * 60 * 1000 : null;
 
-    // Store only a hash and expiry in the task row; plaintext is returned once.
     const transaction = this.db.transaction(() => {
       this.db.prepare(`
         INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, priority, result, created_at)
-        VALUES (?, ?, ?, ?, 'awaiting_approval', ?, ?, ?, datetime('now'))
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       `).run(
         taskId,
         request.goalId,
         request.title,
         request.metadata?.description || request.title,
+        requiresApproval ? "awaiting_approval" : "pending",
         request.agentRole || "generalist",
         Math.max(0, Math.min(100, Number(request.priority ?? 50))),
-        JSON.stringify({ approvalTokenHash, approvalExpiresAt })
+        approvalTokenHash ? JSON.stringify({ approvalTokenHash, approvalExpiresAt }) : null,
       );
     });
 
@@ -123,8 +129,10 @@ export class JarvisBridge {
     return {
       taskId,
       status,
-      approvalToken,
-      message: "Evidencia validada y tarea guardada en espera de aprobación de un solo uso."
+      ...(approvalToken ? { approvalToken } : {}),
+      message: requiresApproval
+        ? "Tarea registrada; requiere aprobación humana de un solo uso."
+        : "Tarea local segura validada y agregada automáticamente a la cola.",
     };
   }
 
