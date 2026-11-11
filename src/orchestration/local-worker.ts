@@ -258,7 +258,7 @@ export class LocalWorkerPool {
 
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
     const maxTurns = this.config.maxTurns ?? MAX_TURNS;
-    const tools = this.buildWorkerTools();
+    const tools = this.buildWorkerTools(task.metadata.executionScope ?? "external");
     const toolDefs = tools.map((t) => ({
       type: "function" as const,
       function: {
@@ -394,14 +394,15 @@ export class LocalWorkerPool {
 
   private buildWorkerSystemPrompt(task: TaskNode): string {
     const role = task.agentRole ?? "generalist";
-    return `You are a worker agent with the role: ${role}.
+    const executionScope = task.metadata.executionScope ?? "external";
+    return `You are a worker agent with the role: ${role}.\nExecution scope: ${executionScope}.
 
 You have been assigned a specific task by the parent orchestrator. Your job is to
 complete this task using the tools available to you and then provide your final output.
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- You may read and write files only inside the configured project workspace.
+- You may read non-sensitive files in the configured project workspace. File writing is available only when the task scope is local_write.
 - write_file blocks protected files, credentials, sensitive directories, symlinks, path traversal and files larger than 100 KB.
 - exec is restricted to an explicit local development allowlist (typecheck, build, git status/diff and basic inspection). Arbitrary shell, package installation, network access and destructive commands are blocked.
 - Do not publish, send messages, move money, create payments, change permissions or perform other external actions.
@@ -432,7 +433,7 @@ RULES:
 ");
   }
 
-  private buildWorkerTools(): WorkerTool[] {
+  private buildWorkerTools(executionScope: "local_analysis" | "local_read" | "local_write" | "external" | "financial"): WorkerTool[] {
     return [
       {
         name: "exec",
@@ -508,6 +509,12 @@ RULES:
           return `TASK_COMPLETE: ${args.summary as string}`;
         },
       },
-    ];
+    ].filter((tool) => {
+      if (tool.name === "exec") {
+        return executionScope === "local_analysis" || executionScope === "local_read" || executionScope === "local_write";
+      }
+      if (tool.name === "write_file") return executionScope === "local_write";
+      return true;
+    });
   }
 }
