@@ -94,7 +94,7 @@ export function startJarvisHttpServer(config: {
       const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
 
       if (req.method === "GET" && url.pathname === "/health") {
-        return send(res, 200, { status: "ok", mode: "local-only" });
+        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", gateway: { coreAvailable: true, runtimeConnected: false, ledgerPersistence: "in-memory", livePaymentsEnabled: false } });
       }
 
       if (req.method === "POST" && url.pathname === "/v1/tasks") {
