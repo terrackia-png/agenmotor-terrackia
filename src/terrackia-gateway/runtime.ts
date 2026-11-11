@@ -39,10 +39,10 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
   const usage=(agentId:string,currency:Currency)=>{
     const now=new Date(),dayStart=new Date(now);dayStart.setHours(0,0,0,0);
     const monthStart=new Date(now.getFullYear(),now.getMonth(),1);
-    const entries=ledger.list(agentId).filter(e=>e.currency===currency&&(e.kind==="debit"||e.kind==="hold"));
+    const entries=ledger.list(agentId).filter(e=>e.currency===currency&&(e.kind==="debit"||e.kind==="hold"||e.kind==="release"));
     return {
-      dailyMinor:entries.filter(e=>Date.parse(e.createdAt)>=dayStart.getTime()).reduce((n,e)=>n+e.amountMinor,0),
-      monthlyMinor:entries.filter(e=>Date.parse(e.createdAt)>=monthStart.getTime()).reduce((n,e)=>n+e.amountMinor,0),
+      dailyMinor:entries.filter(e=>Date.parse(e.createdAt)>=dayStart.getTime()).reduce((n,e)=>n+(e.kind==="release"?-e.amountMinor:e.amountMinor),0),
+      monthlyMinor:entries.filter(e=>Date.parse(e.createdAt)>=monthStart.getTime()).reduce((n,e)=>n+(e.kind==="release"?-e.amountMinor:e.amountMinor),0),
     };
   };
   const orders=new OrderService(policies,usage,options.requireHumanApproval??true,db);
