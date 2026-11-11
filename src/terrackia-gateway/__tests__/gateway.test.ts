@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { WalletLedger } from "../ledger.js";
 import { OrderService } from "../orders.js";
 import { AgentSpendPolicy } from "../types.js";
+import { createTerrackiaGateway } from "../runtime.js";
 const policy:AgentSpendPolicy={agentId:"worker-1",enabled:true,requireHumanApproval:false,maxPerOrderMinor:5000,dailyLimitMinor:10000,monthlyLimitMinor:50000,allowedCurrencies:["ARS"],allowedRails:["mercadopago"]};
 const policy2:AgentSpendPolicy={...policy,agentId:"worker-2"};
 describe("Terrackia Gateway safety core",()=>{
@@ -52,6 +53,25 @@ describe("SQLite wallet ledger durability", () => {
   const entry = { id: "bad-debit", accountId: "empty", orderId: "order-2", currency: "ARS" as const, amountMinor: 10, kind: "debit" as const, source: "test", createdAt: new Date().toISOString() };
   expect(() => ledger.post(entry)).toThrow();
   expect(ledger.list("empty")).toHaveLength(0);
+  db.close();
+ });
+});
+
+describe("Terrackia Gateway shared runtime",()=>{
+ it("persists policies, orders, wallet schedules and balances in one SQLite database",()=>{
+  const db=new Database(":memory:");
+  const gateway=createTerrackiaGateway({database:db,policies:new Map()});
+  gateway.setPolicy(policy);
+  const order=gateway.orders.create({agentId:"worker-1",idempotencyKey:"persisted-order",amountMinor:500,currency:"ARS",rail:"mercadopago",purpose:"course"});
+  expect(order.status).toBe("pending_approval");
+  gateway.orders.approve(order.id,"owner");
+  gateway.ledger.post({id:"funding-1",accountId:"worker-1",orderId:"funding",currency:"ARS",amountMinor:2000,kind:"credit",source:"test",createdAt:new Date().toISOString()});
+  const schedule=gateway.wallet.schedule({agentId:"worker-1",amountMinor:100,currency:"ARS",purpose:"scheduled intent",runAt:new Date(Date.now()+60000).toISOString()});
+  const restarted=createTerrackiaGateway({database:db});
+  expect(restarted.orders.get(order.id).status).toBe("approved");
+  expect(restarted.wallet.getBalance("worker-1","ARS").balanceMinor).toBe(2000);
+  expect(restarted.wallet.listSchedules("worker-1")[0].id).toBe(schedule.id);
+  expect(restarted.policies.get("worker-1")?.enabled).toBe(true);
   db.close();
  });
 });
