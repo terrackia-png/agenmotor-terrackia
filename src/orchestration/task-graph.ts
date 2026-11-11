@@ -52,7 +52,7 @@ export interface TaskNode {
     createdAt: string;
     startedAt: string | null;
     completedAt: string | null;
-    executionScope: "local_analysis" | "local_read" | "local_write" | "external" | "financial";
+    executionScope?: "local_analysis" | "local_read" | "local_write" | "external" | "financial";
   };
 }
 
@@ -485,7 +485,7 @@ function taskRowToTaskNode(row: TaskGraphRow): TaskNode {
       createdAt: row.createdAt,
       startedAt: row.startedAt,
       completedAt: row.completedAt,
-      executionScope: row.executionScope,
+      executionScope: row.executionScope ?? "external",
     },
   };
 }
