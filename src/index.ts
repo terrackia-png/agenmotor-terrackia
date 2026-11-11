@@ -21,6 +21,7 @@ import {
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
 import { startTerryHttpServer } from "./orchestration/terry-http-server.js";
+import { createTerrackiaGateway } from "./terrackia-gateway/runtime.js";
 import { ModelRegistry } from "./inference/registry.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
@@ -301,7 +302,8 @@ async function run(): Promise<void> {
   const spendTracker = new SpendTracker(db.raw);
 
   // Terry HTTP bridge for local orchestration and scoped approvals.
-  const terryHttpServer = startTerryHttpServer({ db: db.raw });
+  const gateway = createTerrackiaGateway({ database: db.raw });
+  const terryHttpServer = startTerryHttpServer({ db: db.raw, gateway });
 
   // Load and sync heartbeat config
   const heartbeatConfigPath = resolvePath(config.heartbeatConfigPath);
@@ -353,6 +355,7 @@ async function run(): Promise<void> {
   const shutdown = () => {
     logger.info(`[${new Date().toISOString()}] Shutting down...`);
     terryHttpServer.close();
+    gateway.close();
     heartbeat.stop();
     db.setAgentState("sleeping");
     db.close();
