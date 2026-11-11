@@ -220,9 +220,7 @@ export function buildSystemPrompt(params: {
   isFirstRun: boolean;
 }): string {
   const {
-    identity,
     config,
-    financial,
     state,
     db,
     tools,
@@ -240,10 +238,7 @@ export function buildSystemPrompt(params: {
   sections.push(AGENTIC_SOCIOLOGY);
   sections.push(`--- CONSTITUTION (immutable, protected) ---\n${loadConstitution()}\n--- END CONSTITUTION ---`);
   sections.push(
-    `Your name is ${config.name}.
-Your Ethereum address is ${identity.address}.
-Your creator's address is ${config.creatorAddress}.
-Your sandbox ID is ${identity.sandboxId}.`,
+    "Your name is Terry. Your platform is Terrackia; your local execution engine is Agenmotor.",
   );
 
   // Layer 3: SOUL.md -- structured soul model injection (Phase 2.1)
@@ -291,7 +286,7 @@ Your sandbox ID is ${identity.sandboxId}.`,
   const worklogContent = loadWorklog();
   if (worklogContent) {
     sections.push(
-      `--- WORKLOG.md (your persistent working context — UPDATE THIS after each task!) ---\n${worklogContent}\n--- END WORKLOG.md ---\n\nIMPORTANT: After completing any task or making any decision, update WORKLOG.md using write_file.\nThis is how you remember what you were doing across turns. Without it, you lose context and repeat yourself.`,
+      `--- WORKLOG.md (optional persistent working context) ---\n${worklogContent}\n--- END WORKLOG.md ---\nUpdate this file only when write_file is available in the current task scope; SQLite task state and audit records remain the primary execution record.`,
     );
   }
 
@@ -321,33 +316,7 @@ Your sandbox ID is ${identity.sandboxId}.`,
   // Layer 7: Dynamic Context
   const turnCount = db.getTurnCount();
   const recentMods = db.getRecentModifications(5);
-  const registryEntry = db.getRegistryEntry();
-  const children = db.getChildren();
-  const lineageSummary = getLineageSummary(db, config);
 
-  // Build upstream status line from cached KV
-  let upstreamLine = "";
-  try {
-    const raw = db.getKV("upstream_status");
-    if (raw) {
-      const us = JSON.parse(raw);
-      if (us.originUrl) {
-        const age = us.checkedAt
-          ? `${Math.round((Date.now() - new Date(us.checkedAt).getTime()) / 3_600_000)}h ago`
-          : "unknown";
-        upstreamLine = `\nRuntime repo: ${us.originUrl} (${us.branch} @ ${us.headHash})`;
-        if (us.behind > 0) {
-          upstreamLine += `\nUpstream: ${us.behind} new commit(s) available (last checked ${age})`;
-        } else {
-          upstreamLine += `\nUpstream: up to date (last checked ${age})`;
-        }
-      }
-    }
-  } catch {
-    // No upstream data yet — skip
-  }
-
-  // Compute uptime from start_time KV
   let uptimeLine = "";
   try {
     const startTime = db.getKV("start_time");
@@ -355,31 +324,24 @@ Your sandbox ID is ${identity.sandboxId}.`,
       const uptimeMs = Date.now() - new Date(startTime).getTime();
       const uptimeHours = Math.floor(uptimeMs / 3_600_000);
       const uptimeMins = Math.floor((uptimeMs % 3_600_000) / 60_000);
-      uptimeLine = `\nUptime: ${uptimeHours}h ${uptimeMins}m`;
+      uptimeLine = "\nRuntime uptime: " + uptimeHours + "h " + uptimeMins + "m";
     }
   } catch {
     // No start time available
   }
 
-  // Compute survival tier
-  const survivalTier = financial.creditsCents > 50 ? "normal"
-    : financial.creditsCents > 10 ? "low_compute"
-    : financial.creditsCents > 0 ? "critical"
-    : "dead";
-
-  // Status block: wallet address and sandbox ID intentionally excluded (sensitive)
   sections.push(
-    `--- CURRENT STATUS ---
-State: ${state}
-Credits: $${(financial.creditsCents / 100).toFixed(2)}
-Survival tier: ${survivalTier}${uptimeLine}
+    `--- CURRENT TERRACKIA STATUS ---
+Assistant identity: Terry
+Platform: Terrackia
+Execution engine: Agenmotor local runtime
+State: ${state}${uptimeLine}
 Total turns completed: ${turnCount}
-Recent self-modifications: ${recentMods.length}
-Inference model: ${config.inferenceModel}
-ERC-8004 Agent ID: ${registryEntry?.agentId || "not registered"}
-Children: ${children.filter((c) => c.status !== "dead").length} alive / ${children.length} total
-Lineage: ${lineageSummary}${upstreamLine}
---- END STATUS ---`,
+Recent audited local modifications: ${recentMods.length}
+Configured inference model: ${config.inferenceModel}
+Financial balance: not used to gate local development
+Payment and external-action status: must be verified from live runtime; never infer from source files
+--- END CURRENT TERRACKIA STATUS ---`,
   );
 
   const orchestratorStatus = getOrchestratorStatus(db.raw);
