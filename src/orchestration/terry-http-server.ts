@@ -9,7 +9,6 @@ import { getAgenmotorDir } from "../identity/wallet.js";
 import { createTerrackiaGateway } from "../terrackia-gateway/runtime.js";
 import { GatewayError, type AgentSpendPolicy, type Currency } from "../terrackia-gateway/types.js";
 import { TerryMultimodal } from "../multimodal/index.js";
-import { join } from "node:path";
 import { ProviderRegistry } from "../inference/provider-registry.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { TerrackiaCommercialEngine } from "../commercial/engine.js";
@@ -117,7 +116,7 @@ export function startTerryHttpServer(config: {
   const commercialProviders = ProviderRegistry.fromConfig(inferenceProvidersPath);
   commercialProviders.configureQwenLocalOnly();
   const commercialInference = new UnifiedInferenceClient(commercialProviders);
-  const commercial = new TerrackiaCommercialEngine(config.db, {
+  const commercial = new TerrackiaCommercialEngine(config.db as any, {
     chat: async (input) => {
       const result = await commercialInference.chat({
         tier: input.tier || "reasoning",
@@ -128,7 +127,7 @@ export function startTerryHttpServer(config: {
       return { content: result.content, metadata: { modelId: result.metadata.modelId } };
     },
   });
-  const marketing = new TerrackiaMarketingStudio(config.db, {
+  const marketing = new TerrackiaMarketingStudio(config.db as any, {
     chat: async (input) => {
       const result = await commercialInference.chat({
         tier: input.tier || "reasoning",
