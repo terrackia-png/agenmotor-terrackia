@@ -108,7 +108,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/tasks") {
       const input = await body(req); const title = String(input.title || "").trim();
       if (!title || title.length > 180) return send(res, 400, { error: "Título requerido (máximo 180 caracteres)" });
-      const task = { id: randomUUID(), title, description: String(input.description || "").slice(0, 2000), priority: ["low","medium","high"].includes(input.priority) ? input.priority : "medium", status: "pending", createdAt: new Date().toISOString() };
+      const task = { id: randomUUID(), title, description: String(input.description || "").slice(0, 2000), priority: ["low","medium","high"].includes(input.priority) ? input.priority : "medium", executionScope: ["local_analysis","local_read","local_write","external","financial"].includes(input.executionScope) ? input.executionScope : "external", status: "pending", createdAt: new Date().toISOString() };
       state.tasks.unshift(task); await persist(); return send(res, 201, { task });
     }
     if (req.method === "GET" && url.pathname === "/api/approvals") return send(res, 200, { approvals: state.approvals });
@@ -116,10 +116,52 @@ const server = createServer(async (req, res) => {
       const input = await body(req); const task = state.tasks.find(t => t.id === input.taskId);
       if (!task) return send(res, 404, { error: "Tarea no encontrada" });
       if (!RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "AGENMOTOR_RUN_URL no está configurada como endpoint HTTP local verificado" });
-      try { if (!(await readJarvisToken())) throw new Error("empty"); }
-      catch { return send(res, 503, { error: "Iniciá Agenmotor primero para generar el token local de JARVIS." }); }
+      let token;
+      try { token = await readJarvisToken(); if (!token) throw new Error("empty"); }
+      catch { return send(res, 503, { error: "Iniciá Agenmotor para generar el token local de Terry." }); }
+
+      const safeLocalScope = task.executionScope === "local_analysis" || task.executionScope === "local_read";
+      if (safeLocalScope) {
+        const approval = { id: randomUUID(), taskId: task.id, status: "approved", description: `Ejecución local automática: ${task.title}`, createdAt: new Date().toISOString() };
+        try {
+          const response = await fetch(RUN_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: "Bearer " + token },
+            body: JSON.stringify({ task }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !payload.taskId) {
+            task.status = "failed";
+            task.error = payload.error || "Agenmotor no aceptó la tarea local";
+            approval.status = "failed";
+            approval.error = task.error;
+            state.approvals.unshift(approval);
+            await persist();
+            return send(res, 502, { error: "Agenmotor rechazó la tarea local", detail: task.error, approval });
+          }
+          task.agenmotorTaskId = payload.taskId;
+          task.status = "in_progress";
+          approval.result = JSON.stringify(payload).slice(0, 2000);
+          state.approvals.unshift(approval);
+          await persist();
+          void monitorAgenmotorTask(task, approval);
+          return send(res, 202, { approval, autoQueued: true });
+        } catch (error) {
+          task.status = "failed";
+          task.error = error.message || "Error de conexión";
+          approval.status = "failed";
+          approval.error = task.error;
+          state.approvals.unshift(approval);
+          await persist();
+          return send(res, 502, { error: "No se pudo iniciar la tarea local", detail: task.error, approval });
+        }
+      }
+
       const approval = { id: randomUUID(), taskId: task.id, status: "pending", description: `Autorizar ejecución: ${task.title}`, createdAt: new Date().toISOString() };
-      state.approvals.unshift(approval); await persist(); return send(res, 202, { approval });
+      state.approvals.unshift(approval);
+      await persist();
+      return send(res, 202, { approval, autoQueued: false });
     }
     const decision = url.pathname.match(/^\/api\/approvals\/([^/]+)\/(approve|reject)$/);
     if (req.method === "POST" && decision) {
