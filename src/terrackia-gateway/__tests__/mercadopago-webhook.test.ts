@@ -8,9 +8,9 @@ const policy: AgentSpendPolicy = {
   agentId: "worker-1",
   enabled: true,
   requireHumanApproval: false,
-  maxPerOrderMinor: 5000,
-  dailyLimitMinor: 10000,
-  monthlyLimitMinor: 50000,
+  maxPerOrderMinor: 500000,
+  dailyLimitMinor: 1000000,
+  monthlyLimitMinor: 5000000,
   allowedCurrencies: ["ARS"],
   allowedRails: ["mercadopago"],
 };
