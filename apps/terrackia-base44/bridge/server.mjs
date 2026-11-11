@@ -115,6 +115,7 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/api/agent-runs") {
       const input = await body(req); const task = state.tasks.find(t => t.id === input.taskId);
       if (!task) return send(res, 404, { error: "Tarea no encontrada" });
+      if (task.status === "in_progress" || task.status === "done") return send(res, 409, { error: "La tarea ya fue iniciada o completada" });
       if (!RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "AGENMOTOR_RUN_URL no está configurada como endpoint HTTP local verificado" });
       let token;
       try { token = await readJarvisToken(); if (!token) throw new Error("empty"); }
