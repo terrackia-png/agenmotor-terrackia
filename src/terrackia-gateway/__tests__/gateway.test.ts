@@ -69,6 +69,7 @@ describe("Terrackia Gateway shared runtime",()=>{
   const schedule=gateway.wallet.schedule({agentId:"worker-1",amountMinor:100,currency:"ARS",purpose:"scheduled intent",runAt:new Date(Date.now()+60000).toISOString()});
   const restarted=createTerrackiaGateway({database:db});
   expect(restarted.orders.get(order.id).status).toBe("approved");
+  expect(restarted.orders.create({agentId:"worker-1",idempotencyKey:"persisted-order",amountMinor:500,currency:"ARS",rail:"mercadopago",purpose:"course"}).id).toBe(order.id);
   expect(restarted.wallet.getBalance("worker-1","ARS").balanceMinor).toBe(2000);
   expect(restarted.wallet.listSchedules("worker-1")[0].id).toBe(schedule.id);
   expect(restarted.policies.get("worker-1")?.enabled).toBe(true);
