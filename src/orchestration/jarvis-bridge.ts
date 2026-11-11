@@ -37,11 +37,11 @@ export class TerryBridge {
 
   constructor(config: JarvisBridgeConfig) {
     this.db = config.db;
-    this.secureTokenEnvVar = config.secureTokenEnvVar || "JARVIS_SECURE_TOKEN";
+    this.secureTokenEnvVar = config.secureTokenEnvVar || "TERRY_SECURE_TOKEN";
   }
 
   private validateToken(token: string): void {
-    const expectedToken = process.env[this.secureTokenEnvVar];
+    const expectedToken = process.env[this.secureTokenEnvVar] || process.env.JARVIS_SECURE_TOKEN;
     if (!expectedToken || !token) {
       throw new Error("JARVIS_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
     }
