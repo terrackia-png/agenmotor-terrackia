@@ -12,7 +12,7 @@
 
 import { ulid } from "ulid";
 import { createLogger } from "../observability/logger.js";
-import { getLocalWorkerCapabilities, runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile, type LocalWorkerExecutionScope } from "./local-workspace.js";
+import { createWorkspaceAuditStore, getLocalWorkerCapabilities, runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile, type LocalWorkerExecutionScope, type WorkspaceAuditStore } from "./local-workspace.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
@@ -67,9 +67,12 @@ interface WorkerTool {
 }
 
 export class LocalWorkerPool {
+  private readonly workspaceAudit: WorkspaceAuditStore;
   private activeWorkers = new Map<string, { promise: Promise<void>; taskId: string; abortController: AbortController }>();
 
-  constructor(private readonly config: LocalWorkerConfig) {}
+  constructor(private readonly config: LocalWorkerConfig) {
+    this.workspaceAudit = createWorkspaceAuditStore(config.db);
+  }
 
   /**
    * Spawn a local worker for a task. Returns immediately — the worker
@@ -333,7 +336,7 @@ RULES:
         },
         execute: async (args) => {
           try {
-            await writeWorkspaceFile(String(args.path || ""), String(args.content ?? ""));
+            await writeWorkspaceFile(String(args.path || ""), String(args.content ?? ""), this.workspaceAudit, "Local worker workspace write");
             return "Wrote file inside workspace: " + String(args.path);
           } catch (error) {
             return "write error: " + (error instanceof Error ? error.message : String(error));
