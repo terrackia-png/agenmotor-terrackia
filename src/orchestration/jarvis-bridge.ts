@@ -3,12 +3,12 @@ import { FunnelAnalyst } from "./funnel-analyst.js";
 import { ulid } from "ulid";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-export interface JarvisBridgeConfig {
+export interface TerryBridgeConfig {
   db: Database;
   secureTokenEnvVar?: string;
 }
 
-export interface JarvisTaskRequest {
+export interface TerryTaskRequest {
   token: string;
   goalId: string;
   title: string;
@@ -22,20 +22,26 @@ export interface JarvisTaskRequest {
   };
 }
 
-export type JarvisTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval";
+export type TerryTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval";
 
-export interface JarvisTaskResponse {
+export interface TerryTaskResponse {
   taskId: string;
-  status: JarvisTaskStatus;
+  status: TerryTaskStatus;
   message: string;
   approvalToken?: string;
 }
+
+// Legacy type aliases for existing JARVIS-era callers.
+export type JarvisBridgeConfig = TerryBridgeConfig;
+export type JarvisTaskRequest = TerryTaskRequest;
+export type JarvisTaskStatus = TerryTaskStatus;
+export type JarvisTaskResponse = TerryTaskResponse;
 
 export class TerryBridge {
   private db: Database;
   private secureTokenEnvVar: string;
 
-  constructor(config: JarvisBridgeConfig) {
+  constructor(config: TerryBridgeConfig) {
     this.db = config.db;
     this.secureTokenEnvVar = config.secureTokenEnvVar || "TERRY_SECURE_TOKEN";
   }
@@ -71,7 +77,7 @@ export class TerryBridge {
     }
   }
 
-  public async submitTask(request: JarvisTaskRequest): Promise<JarvisTaskResponse> {
+  public async submitTask(request: TerryTaskRequest): Promise<TerryTaskResponse> {
     // 1. Validar Autorización
     this.validateToken(request.token);
 
@@ -97,7 +103,7 @@ export class TerryBridge {
     const executionScope = request.metadata?.executionScope || "external";
     const requiresApproval = executionScope !== "local_analysis" && executionScope !== "local_read" && executionScope !== "local_write";
     const taskId = `task_${ulid()}`;
-    const status: JarvisTaskStatus = requiresApproval ? "awaiting_approval" : "queued";
+    const status: TerryTaskStatus = requiresApproval ? "awaiting_approval" : "queued";
     const approvalToken = requiresApproval ? randomBytes(32).toString("hex") : undefined;
     const approvalTokenHash = approvalToken
       ? createHash("sha256").update(approvalToken).digest("hex")
@@ -137,7 +143,7 @@ export class TerryBridge {
     };
   }
 
-  public approveTask(taskId: string, approvalToken: string): JarvisTaskResponse {
+  public approveTask(taskId: string, approvalToken: string): TerryTaskResponse {
     const transaction = this.db.transaction(() => {
       const task = this.db
         .prepare("SELECT status, result FROM task_graph WHERE id = ?")
