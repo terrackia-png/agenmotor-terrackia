@@ -22,7 +22,7 @@ import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
-import { runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile } from "../orchestration/local-worker.js";
+import { runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile } from "../orchestration/local-workspace.js";
 
 const logger = createLogger("tools");
 
