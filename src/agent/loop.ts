@@ -172,7 +172,7 @@ export async function runAgentLoop(
 
       // Workers share the same provider registry as the orchestrator.
       // Default local provider is Qwen served by llama.cpp; cloud providers
-      // are disabled in the default registry to preserve zero-spend operation.
+      // are opt-in; local Qwen inference and in-process worker execution remain available.
       const workerInference = {
         chat: async (params: { tier?: string; messages: any[]; tools?: any[]; maxTokens?: number; temperature?: number; toolChoice?: any }) => {
           const tier = params.tier === "reasoning" || params.tier === "cheap" ? params.tier : "fast";
@@ -211,8 +211,8 @@ export async function runAgentLoop(
           address.startsWith("local://") && workerPool.hasWorker(address),
         config: {
           ...config,
-          // Always spawn an in-process worker. No Conway sandbox creation,
-          // top-ups, or paid external execution is permitted by Zero-Spend.
+          // Always spawn an in-process worker. External sandbox creation and paid
+          // execution remain disabled unless separately configured and approved.
           spawnAgent: async (task: any) => {
             try {
               return workerPool.spawn(task);
