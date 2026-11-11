@@ -1,9 +1,35 @@
 import { Order, PaymentProvider, GatewayError } from "../types.js";
-/** Airtm integration scaffold: no undocumented API calls and no automatic settlement. */
+
+export interface AirtmInboundReceipt {
+  providerReference: string;
+  amountMinor: number;
+  currency: "USD";
+  receivedAt: string;
+  status: "confirmed";
+}
+
+/**
+ * Airtm inbound adapter boundary.
+ * The verifier must be implemented against Airtm's approved merchant API/webhook
+ * contract and injected by the deployment. No guessed endpoint or synthetic receipt
+ * is accepted by this module.
+ */
 export class AirtmProvider implements PaymentProvider {
   readonly rail="airtm" as const;
+  constructor(private inboundVerifier?: (payload:string,headers:Record<string,string>)=>Promise<AirtmInboundReceipt>) {}
+
   async createCheckout(_order:Order):Promise<{redirectUrl:string;providerRef:string}> {
-    if(process.env.AIRTM_ENABLED!=="true")throw new GatewayError("AIRTM_DISABLED","Airtm connector is disabled until credentials/API contract are configured",503);
-    throw new GatewayError("AIRTM_NOT_IMPLEMENTED","Airtm settlement adapter requires verified merchant API credentials and contract",501);
+    throw new GatewayError("AIRTM_INBOUND_ONLY","Airtm is configured as an inbound USD receiving rail, not an outbound checkout",405);
+  }
+
+  async verifyInbound(payload:string,headers:Record<string,string>):Promise<AirtmInboundReceipt> {
+    if(process.env.AIRTM_ENABLED!=="true"||!this.inboundVerifier)
+      throw new GatewayError("AIRTM_DISABLED","Airtm inbound verification is disabled until the official merchant API contract and credentials are configured",503);
+    const receipt=await this.inboundVerifier(payload,headers);
+    if(!receipt.providerReference?.trim()||receipt.currency!=="USD"||
+      !Number.isSafeInteger(receipt.amountMinor)||receipt.amountMinor<=0||
+      receipt.status!=="confirmed"||!Number.isFinite(Date.parse(receipt.receivedAt)))
+      throw new GatewayError("AIRTM_RECEIPT_INVALID","Airtm verifier returned an invalid inbound receipt",422);
+    return receipt;
   }
 }
