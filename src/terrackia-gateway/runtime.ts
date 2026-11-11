@@ -11,7 +11,7 @@ import { AirtmProvider } from "./providers/airtm.js";
 import { createMercadoPagoWebhook } from "./webhooks/mercadopago.js";
 
 export interface TerrackiaGatewayOptions {
-  policies: Map<string, AgentSpendPolicy>;
+  policies?: Map<string, AgentSpendPolicy>;
   database?: Database;
   requireHumanApproval?: boolean;
   airtmInboundVerifier?: ConstructorParameters<typeof AirtmProvider>[0];
@@ -31,6 +31,10 @@ export function openGatewayDatabase(): Database {
 export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
   const db=options.database??openGatewayDatabase();
   const ownsDatabase=!options.database;
+  db.exec("CREATE TABLE IF NOT EXISTS gateway_agent_policies (agent_id TEXT PRIMARY KEY, policy_json TEXT NOT NULL, updated_at TEXT NOT NULL);");
+  const policies=options.policies??new Map<string,AgentSpendPolicy>();
+  const stored=db.prepare("SELECT policy_json FROM gateway_agent_policies").all() as Array<{policy_json:string}>;
+  for(const row of stored){const p=JSON.parse(row.policy_json) as AgentSpendPolicy;policies.set(p.agentId,p);}
   const ledger=new WalletLedger(db);
   const usage=(agentId:string,currency:Currency)=>{
     const now=new Date(),dayStart=new Date(now);dayStart.setHours(0,0,0,0);
@@ -41,8 +45,8 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
       monthlyMinor:entries.filter(e=>Date.parse(e.createdAt)>=monthStart.getTime()).reduce((n,e)=>n+e.amountMinor,0),
     };
   };
-  const orders=new OrderService(options.policies,usage,options.requireHumanApproval??true,db);
-  const wallet=new AgentWallet(ledger,options.policies,db);
+  const orders=new OrderService(policies,usage,options.requireHumanApproval??true,db);
+  const wallet=new AgentWallet(ledger,policies,db);
   const mercadopago=new MercadoPagoProvider();
   const airtm=new AirtmProvider(options.airtmInboundVerifier);
 
@@ -68,7 +72,18 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
   });
 
   return {
-    db,ledger,orders,wallet,providers:{mercadopago,airtm},
+    db,ledger,orders,wallet,policies,providers:{mercadopago,airtm},
+    setPolicy(policy:AgentSpendPolicy){
+      if(!policy.agentId?.trim()||!Array.isArray(policy.allowedCurrencies)||!Array.isArray(policy.allowedRails)||
+        !Number.isSafeInteger(policy.maxPerOrderMinor)||policy.maxPerOrderMinor<=0||
+        !Number.isSafeInteger(policy.dailyLimitMinor)||policy.dailyLimitMinor<policy.maxPerOrderMinor||
+        !Number.isSafeInteger(policy.monthlyLimitMinor)||policy.monthlyLimitMinor<policy.dailyLimitMinor)
+        throw new GatewayError("POLICY_INVALID","Agent spend policy is invalid");
+      db.prepare("INSERT INTO gateway_agent_policies(agent_id,policy_json,updated_at) VALUES(?,?,?) " +
+        "ON CONFLICT(agent_id) DO UPDATE SET policy_json=excluded.policy_json,updated_at=excluded.updated_at")
+        .run(policy.agentId,JSON.stringify(policy),new Date().toISOString());
+      policies.set(policy.agentId,policy);return policy;
+    },
     startCheckout,mercadoPagoWebhook,
     close(){if(ownsDatabase&&db.open)db.close();},
   };
