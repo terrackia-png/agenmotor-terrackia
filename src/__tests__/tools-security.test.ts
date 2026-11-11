@@ -305,7 +305,7 @@ describe("read_file workspace isolation", () => {
   it("reads local files without falling back to remote shell execution", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
     const result = await readTool.execute({ path: "README.md" }, ctx);
-    expect(result).toContain("Terrackia");
+    expect(result).toContain("# Base44 Project");
     expect(conway.execCalls.length).toBe(0);
   });
 
