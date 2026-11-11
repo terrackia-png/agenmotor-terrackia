@@ -160,11 +160,15 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
         const forbidden = isForbiddenCommand(command, ctx.identity.sandboxId);
         if (forbidden) return forbidden;
 
-        const result = await runSafeLocalCommand(
-          command,
-          (args.timeout as number) || 30000,
-        );
-        return `stdout: ${result.stdout}\nstderr: ${result.stderr}`;
+        try {
+          const result = await runSafeLocalCommand(
+            command,
+            (args.timeout as number) || 30000,
+          );
+          return `stdout: ${result.stdout}\nstderr: ${result.stderr}`;
+        } catch (error) {
+          return "Blocked: " + (error instanceof Error ? error.message : String(error));
+        }
       },
     },
     {
@@ -182,8 +186,12 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
       },
       execute: async (args, ctx) => {
         const filePath = args.path as string;
-        await writeWorkspaceFile(filePath, String(args.content ?? ""));
-        return `File written in protected local workspace: ${filePath}`;
+        try {
+          await writeWorkspaceFile(filePath, String(args.content ?? ""));
+          return `File written in protected local workspace: ${filePath}`;
+        } catch (error) {
+          return "Blocked: " + (error instanceof Error ? error.message : String(error));
+        }
       },
     },
     {
@@ -203,7 +211,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
         try {
           return await readWorkspaceFile(filePath);
         } catch (error) {
-          return `ERROR: ${error instanceof Error ? error.message : String(error)}`;
+          return `Blocked: ${error instanceof Error ? error.message : String(error)}`;
         }
       },
     },
