@@ -83,11 +83,11 @@ function isSensitiveLocalPath(filePath: string): boolean {
 
 function resolveWorkspacePath(filePath: string): string {
   if (typeof filePath !== "string" || !filePath.trim()) {
-    throw new Error("WORKSPACE_PATH_INVALID: file path is required");
+    throw new Error("Blocked: WORKSPACE_PATH_INVALID: file path is required");
   }
   const resolved = path.resolve(WORKSPACE_ROOT, filePath);
   if (!isInsideWorkspace(resolved)) {
-    throw new Error("WORKSPACE_PATH_BLOCKED: path escapes the configured workspace");
+    throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: path escapes the configured workspace");
   }
   return resolved;
 }
@@ -95,11 +95,11 @@ function resolveWorkspacePath(filePath: string): string {
 async function verifyExistingPath(resolved: string): Promise<string> {
   const stat = await fs.lstat(resolved);
   if (stat.isSymbolicLink()) {
-    throw new Error("WORKSPACE_SYMLINK_BLOCKED: symbolic links are not writable or readable by workers");
+    throw new Error("Blocked: WORKSPACE_SYMLINK_BLOCKED: symbolic links are not writable or readable by workers");
   }
   const real = await fs.realpath(resolved);
   if (!isInsideWorkspace(real)) {
-    throw new Error("WORKSPACE_PATH_BLOCKED: resolved path escapes the configured workspace");
+    throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: resolved path escapes the configured workspace");
   }
   return real;
 }
@@ -120,13 +120,13 @@ function localExec(command: string, timeoutMs: number): Promise<{ stdout: string
 
 async function localWriteFile(filePath: string, content: string): Promise<void> {
   if (typeof content !== "string" || Buffer.byteLength(content, "utf8") > MAX_LOCAL_FILE_BYTES) {
-    throw new Error("WORKSPACE_WRITE_LIMIT: file content exceeds 100 KB");
+    throw new Error("Blocked: WORKSPACE_WRITE_LIMIT: file content exceeds 100 KB");
   }
   const resolved = resolveWorkspacePath(filePath);
   const protectedBuildFiles = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", ".npmrc", ".yarnrc.yml"]);
   const basename = path.basename(resolved).toLowerCase();
   if (isProtectedFile(resolved) || isSensitiveLocalPath(resolved) || protectedBuildFiles.has(basename)) {
-    throw new Error("WORKSPACE_WRITE_BLOCKED: target is a protected or sensitive file");
+    throw new Error("Blocked: WORKSPACE_WRITE_BLOCKED: target is a protected or sensitive file");
   }
 
   let ancestor = path.dirname(resolved);
@@ -134,7 +134,7 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
     try {
       const realAncestor = await fs.realpath(ancestor);
       if (!isInsideWorkspace(realAncestor)) {
-        throw new Error("WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
+        throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
       }
       break;
     } catch (error) {
@@ -148,7 +148,7 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
   await fs.mkdir(path.dirname(resolved), { recursive: true });
   const realParent = await fs.realpath(path.dirname(resolved));
   if (!isInsideWorkspace(realParent)) {
-    throw new Error("WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
+    throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
   }
   try {
     await verifyExistingPath(resolved);
@@ -161,7 +161,7 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
 async function localReadFile(filePath: string): Promise<string> {
   const resolved = resolveWorkspacePath(filePath);
   if (isSensitiveLocalPath(resolved)) {
-    throw new Error("WORKSPACE_READ_BLOCKED: sensitive files are not available to workers");
+    throw new Error("Blocked: WORKSPACE_READ_BLOCKED: sensitive files are not available to workers");
   }
   const real = await verifyExistingPath(resolved);
   return fs.readFile(real, "utf8");
