@@ -152,7 +152,7 @@ export class TerrackiaCommercialEngine {
     if (!this.delivery) throw new Error("DELIVERY_ADAPTER_NOT_CONFIGURED");
     const order = this.db.prepare(
       "SELECT id,external_order_id,product_id,provider,provider_payment_id,amount_minor,currency," +
-      "payment_status,delivery_status,verified_at FROM terrackia_commercial_orders WHERE id = ?"
+      "payment_status,delivery_status,delivery_reference,verified_at FROM terrackia_commercial_orders WHERE id = ?"
     ).get(orderId) as Record<string, unknown> | undefined;
     if (!order) throw new Error("ORDER_NOT_FOUND");
     if (order.payment_status !== "approved") throw new Error("PAYMENT_NOT_APPROVED");
