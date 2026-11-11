@@ -92,3 +92,14 @@ The startup script:
 Local inference is the default. Conway registration, remote state-repository creation, social relay, paid inference, sandbox creation, top-ups, transfers, shell execution, file writes, and external publication remain disabled unless separately authorized. The local task cycle is **task → human approval → Qwen/orchestrator → result**.
 
 This does not yet process real Hotmart payments or automatically publish products. Payment validation and external delivery remain behind human approval until the corresponding Hotmart integration and webhook are configured.
+
+
+## Instalación gráfica en Windows
+
+Para clonar esta rama, sincronizar cambios y arrancar Terrackia sin escribir comandos, seguí la [Guía de instalación de Windows sin consola](GUIA-INSTALACION-WINDOWS-SIN-CONSOLA.md).
+
+Accesos de doble clic disponibles en `scripts/`:
+- `Iniciar Terrackia.vbs`
+- `Detener Terrackia.vbs`
+
+La sincronización con GitHub se realiza mediante GitHub Desktop y requiere revisar y confirmar los cambios antes de publicarlos. No hay sincronización instantánea por cada edición.
