@@ -22,6 +22,15 @@ export class AirtmProvider implements PaymentProvider {
     throw new GatewayError("AIRTM_INBOUND_ONLY","Airtm is configured as an inbound USD receiving rail, not an outbound checkout",405);
   }
 
+  simulateInbound(input:{reference:string;amountMinor:number}):AirtmInboundReceipt {
+    if(process.env.TERRACKIA_GATEWAY_MODE!=="mock")
+      throw new GatewayError("SANDBOX_DISABLED","Airtm simulation requires TERRACKIA_GATEWAY_MODE=mock",404);
+    if(!input.reference?.trim()||!Number.isSafeInteger(input.amountMinor)||input.amountMinor<=0)
+      throw new GatewayError("SANDBOX_INPUT","A unique reference and positive amountMinor are required");
+    return {providerReference:input.reference,amountMinor:input.amountMinor,currency:"USD",
+      receivedAt:new Date().toISOString(),status:"confirmed"};
+  }
+
   async verifyInbound(payload:string,headers:Record<string,string>):Promise<AirtmInboundReceipt> {
     if(process.env.AIRTM_ENABLED!=="true"||!this.inboundVerifier)
       throw new GatewayError("AIRTM_DISABLED","Airtm inbound verification is disabled until the official merchant API contract and credentials are configured",503);
