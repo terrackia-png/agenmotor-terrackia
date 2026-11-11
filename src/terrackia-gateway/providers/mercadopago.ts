@@ -6,7 +6,7 @@ export class MercadoPagoProvider implements PaymentProvider {
   constructor(private accessToken=process.env.MP_ACCESS_TOKEN,private webhookSecret=process.env.MP_WEBHOOK_SECRET,private apiBase="https://api.mercadopago.com") {}
   async createCheckout(order:Order):Promise<{redirectUrl:string;providerRef:string}> {
     if(process.env.TERRACKIA_GATEWAY_MODE==="mock") {
-      return {redirectUrl:"http://127.0.0.1:8788/sandbox/checkout/"+encodeURIComponent(order.id),providerRef:"sandbox-mp:"+order.id};
+      return {redirectUrl:"http://127.0.0.1:8788/v1/gateway/sandbox/checkout/"+encodeURIComponent(order.id),providerRef:"sandbox-mp:"+order.id};
     }
     if(!this.accessToken)throw new GatewayError("MP_NOT_CONFIGURED","Mercado Pago is not configured",503);
     if(order.currency!=="ARS")throw new GatewayError("MP_CURRENCY","Mercado Pago checkout currently accepts ARS only");
