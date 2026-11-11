@@ -429,8 +429,7 @@ RULES:
     }
 
     lines.push("", "Complete this task and provide your results.");
-    return lines.join("
-");
+    return lines.join("\n");
   }
 
   private buildWorkerTools(executionScope: "local_analysis" | "local_read" | "local_write" | "external" | "financial"): WorkerTool[] {
