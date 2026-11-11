@@ -95,7 +95,7 @@ export class TerryBridge {
     // Safe local analysis/read tasks may enter the queue automatically.
     // Writes, external actions and financial tasks keep one-use human approval.
     const executionScope = request.metadata?.executionScope || "external";
-    const requiresApproval = executionScope !== "local_analysis" && executionScope !== "local_read" && executionScope !== "local_write";
+    const requiresApproval = executionScope !== "local_analysis" && executionScope !== "local_read";
     const taskId = `task_${ulid()}`;
     const status: TerryTaskStatus = requiresApproval ? "awaiting_approval" : "queued";
     const approvalToken = requiresApproval ? randomBytes(32).toString("hex") : undefined;
