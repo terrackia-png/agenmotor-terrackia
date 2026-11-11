@@ -190,6 +190,7 @@ describe("write_file / edit_own_file protection parity", () => {
     "src/state/schema.ts",
     "src/state/database.ts",
     "src/agent/policy-rules/authority.ts",
+    "src/agent/policy-rules/validation.ts",
   ];
 
   it("write_file blocks all protected files", async () => {
