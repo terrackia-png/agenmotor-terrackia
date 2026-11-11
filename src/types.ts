@@ -31,6 +31,8 @@ export interface ProvisionResult {
 
 // ─── Configuration ───────────────────────────────────────────────
 
+export type AgenmotorConfig = AutomatonConfig;
+
 export interface AutomatonConfig {
   name: string;
   genesisPrompt: string;
