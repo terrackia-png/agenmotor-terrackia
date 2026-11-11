@@ -129,7 +129,7 @@ log "Started Agenmotor process (PID: ${AGENMOTOR_PID})"
 sleep 5
 
 if ! kill -0 "$AGENMOTOR_PID" 2>/dev/null; then
-  log "ERROR: Automaton process failed to start"
+  log "ERROR: Agenmotor process failed to start"
   exit 1
 fi
 
@@ -144,7 +144,7 @@ END_TIME=$(($(date +%s) + DURATION_HOURS * 3600))
 # Monitoring loop
 while [[ $(date +%s) -lt $END_TIME ]]; do
   if ! kill -0 "$AGENMOTOR_PID" 2>/dev/null; then
-    log "ERROR: Automaton process died unexpectedly"
+    log "ERROR: Agenmotor process died unexpectedly"
     summarize
     exit 1
   fi
