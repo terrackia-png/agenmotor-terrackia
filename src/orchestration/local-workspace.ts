@@ -180,10 +180,14 @@ export async function writeWorkspaceFile(filePath: string, content: string, audi
     };
     auditStore.insertModification(entry);
   } catch (error) {
-    if (previousContent === null) {
-      await fs.unlink(resolved).catch(() => undefined);
-    } else {
-      await fs.writeFile(resolved, previousContent, "utf8");
+    try {
+      if (previousContent === null) {
+        await fs.unlink(resolved);
+      } else {
+        await fs.writeFile(resolved, previousContent, "utf8");
+      }
+    } catch {
+      throw new Error("Blocked: WORKSPACE_AUDIT_FAILED: audit insert and rollback both failed; inspect the workspace before retrying");
     }
     throw new Error("Blocked: WORKSPACE_AUDIT_FAILED: local write rolled back because the audit log could not be recorded");
   }
