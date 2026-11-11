@@ -8,7 +8,7 @@ Interfaz React/Vite independiente para crear tareas, pedir aprobación humana y 
 - Agenmotor compilado y su base SQLite inicializada.
 - Qwen servido localmente por llama.cpp en `http://127.0.0.1:8080/v1`.
 - Desde esta carpeta: `npm install`.
-- Terminal 1: iniciar Agenmotor. Su API Jarvis escucha solo en `127.0.0.1:8788` y genera automáticamente el secreto local fuera del repositorio.
+- Terminal 1: iniciar Agenmotor. Su API de Terry escucha solo en `127.0.0.1:8788` y genera automáticamente el secreto local fuera del repositorio.
 - Terminal 2: `npm run bridge` (API de la interfaz en `127.0.0.1:8787`).
 - Terminal 3: `npm run dev` (UI en `127.0.0.1:5173`).
 - Build aislado: `npm run build`.
@@ -30,7 +30,7 @@ Interfaz React/Vite independiente para crear tareas, pedir aprobación humana y 
 - `POST /api/approvals/:id/approve` o `/reject`.
 - Agenmotor: `POST /v1/tasks` y `GET /v1/tasks/:id`, únicamente en loopback.
 
-Las tareas y aprobaciones del panel se guardan en `data/state.json`. El secreto de máquina se genera en `%USERPROFILE%\.automaton\jarvis-bridge.token`; no se muestra al navegador ni se sube a GitHub.
+Las tareas y aprobaciones del panel se guardan en `data/state.json`. El secreto de máquina se genera en `%USERPROFILE%\.agenmotor\terry-secure-token`; no se muestra al navegador ni se sube a GitHub.
 
 ## Límites de seguridad actuales
 
