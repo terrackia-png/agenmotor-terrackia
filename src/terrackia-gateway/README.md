@@ -45,3 +45,15 @@ All routes except provider webhooks require `Authorization: Bearer <TERRY_SECURE
 - `POST /v1/gateway/webhooks/airtm` — disabled until an approved Airtm inbound verifier is injected.
 
 Airtm's adapter intentionally does not invent API paths or mark transfers received without provider-side verification. Configure its official merchant integration in the deployment and inject a verifier through `createTerrackiaGateway({ airtmInboundVerifier })` before enabling inbound settlement.
+
+
+## Local sandbox mode
+
+Set `TERRACKIA_GATEWAY_MODE=mock` to enable credential-free, local-only payment simulation. The mode never contacts Mercado Pago or Airtm and never represents real funds.
+
+- Mercado Pago mock checkout returns a local sandbox URL. Settle only an order that has passed the normal approval flow and entered `processing` using authenticated `POST /v1/gateway/sandbox/mercadopago/settle` with `orderId` and a unique `paymentId`.
+- Airtm mock receiving is simulated with authenticated `POST /v1/gateway/sandbox/airtm/credit` using a unique `reference` and positive `amountMinor` (USD cents).
+- Both simulation routes are hidden (404) unless mock mode is enabled and require the Terry bearer token. Credits are idempotent by simulation reference.
+- The public provider webhooks remain signature/verifier-gated and are not replaced by sandbox simulation.
+
+Use a separate sandbox database, e.g. `TERRACKIA_GATEWAY_DB=./.data/terrackia-sandbox.sqlite`. Never enable mock mode in production.
