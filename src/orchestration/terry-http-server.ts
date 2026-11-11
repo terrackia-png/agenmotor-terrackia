@@ -8,7 +8,6 @@ import { TerryBridge } from "./terry-bridge.js";
 import { getAutomatonDir } from "../identity/wallet.js";
 import { createTerrackiaGateway } from "../terrackia-gateway/runtime.js";
 import { GatewayError, type AgentSpendPolicy, type Currency } from "../terrackia-gateway/types.js";
-import type { ReturnType } from "node:util";
 
 const logger = createLogger("terry-http");
 const HOST = "127.0.0.1";
@@ -146,6 +145,52 @@ export function startTerryHttpServer(config: {
           approval: "not_required",
           executionScope: task.executionScope,
         });
+      }
+
+      if (url.pathname.startsWith("/v1/gateway/")) {
+        if (url.pathname === "/v1/gateway/webhooks/mercadopago" && req.method === "POST") {
+          if (!config.gateway) return send(res,503,{error:"Gateway runtime unavailable"});
+          const body=await readBody(req);
+          const headers=Object.fromEntries(Object.entries(req.headers).map(([k,v])=>[k,Array.isArray(v)?v.join(","):v??""]));
+          return send(res,200,await config.gateway.mercadoPagoWebhook(JSON.stringify(body),headers));
+        }
+        if (url.pathname === "/v1/gateway/webhooks/airtm" && req.method === "POST") {
+          if (!config.gateway) return send(res,503,{error:"Gateway runtime unavailable"});
+          const body=await readBody(req);
+          const headers=Object.fromEntries(Object.entries(req.headers).map(([k,v])=>[k,Array.isArray(v)?v.join(","):v??""]));
+          const receipt=await config.gateway.providers.airtm.verifyInbound(JSON.stringify(body),headers);
+          config.gateway.ledger.post({id:"airtm:"+receipt.providerReference,accountId:"terrackia:revenue:airtm",
+            orderId:"airtm:"+receipt.providerReference,currency:"USD",amountMinor:receipt.amountMinor,
+            kind:"credit",source:"airtm:verified-inbound",createdAt:receipt.receivedAt});
+          return send(res,200,{accepted:true,credited:true,providerReference:receipt.providerReference});
+        }
+        if (!isAuthorized(bearerToken(req))) return send(res,401,{error:"Unauthorized"});
+        if (!config.gateway) return send(res,503,{error:"Gateway runtime unavailable"});
+        if (req.method === "POST" && url.pathname === "/v1/gateway/policies") {
+          const policy=await readBody(req) as AgentSpendPolicy;
+          return send(res,200,{policy:config.gateway.setPolicy(policy)});
+        }
+        if (req.method === "POST" && url.pathname === "/v1/gateway/orders")
+          return send(res,201,{order:config.gateway.orders.create(await readBody(req))});
+        const approveMatch=url.pathname.match(/^\/v1\/gateway\/orders\/([^/]+)\/approve$/);
+        if(req.method==="POST"&&approveMatch){
+          const body=await readBody(req);
+          return send(res,200,{order:config.gateway.orders.approve(decodeURIComponent(approveMatch[1]),String(body.approver??""))});
+        }
+        const checkoutMatch=url.pathname.match(/^\/v1\/gateway\/orders\/([^/]+)\/checkout$/);
+        if(req.method==="POST"&&checkoutMatch)
+          return send(res,200,{checkout:await config.gateway.startCheckout(decodeURIComponent(checkoutMatch[1]))});
+        const walletMatch=url.pathname.match(/^\/v1\/gateway\/wallet\/([^/]+)\/(ARS|USD)$/);
+        if(req.method==="GET"&&walletMatch)
+          return send(res,200,{balance:config.gateway.wallet.getBalance(decodeURIComponent(walletMatch[1]),walletMatch[2] as Currency)});
+        const schedulesMatch=url.pathname.match(/^\/v1\/gateway\/wallet\/([^/]+)\/schedules$/);
+        if(req.method==="GET"&&schedulesMatch)
+          return send(res,200,{schedules:config.gateway.wallet.listSchedules(decodeURIComponent(schedulesMatch[1]))});
+        if(req.method==="POST"&&schedulesMatch){
+          const body=await readBody(req);
+          return send(res,201,{schedule:config.gateway.wallet.schedule({...body,agentId:decodeURIComponent(schedulesMatch[1])})});
+        }
+        return send(res,404,{error:"Gateway route not found"});
       }
 
       const taskMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)$/);
