@@ -82,17 +82,26 @@ const server = createServer(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/api/health") {
       let tokenConfigured = false;
       let agentReachable = false;
+      let runtimeHealth = null;
       try { tokenConfigured = Boolean(await readJarvisToken()); } catch {}
       if (RUN_URL && isLoopbackUrl(RUN_URL) && tokenConfigured) {
         try {
           const healthUrl = RUN_URL.replace(/\/v1\/tasks\/?$/, "/health");
           const healthResponse = await fetch(healthUrl, { signal: AbortSignal.timeout(3000) });
           agentReachable = healthResponse.ok;
+          if (agentReachable) runtimeHealth = await healthResponse.json().catch(() => null);
         } catch {}
       }
       return send(res, 200, {
         status: "ok",
+        assistant: runtimeHealth?.assistant || "Terry",
         agentConfigured: Boolean(RUN_URL && isLoopbackUrl(RUN_URL) && tokenConfigured && agentReachable),
+        gateway: runtimeHealth?.gateway || {
+          coreAvailable: false,
+          runtimeConnected: false,
+          ledgerPersistence: "unavailable",
+          livePaymentsEnabled: false,
+        },
       });
     }
     if (req.method === "GET" && url.pathname === "/api/tasks") return send(res, 200, { tasks: state.tasks });
