@@ -82,7 +82,7 @@ Stop only the processes started by that script:
 
 The startup script:
 - uses the local llama.cpp Qwen model at `127.0.0.1:8080`;
-- starts Agenmotor/JARVIS on loopback `127.0.0.1:8788`;
+- starts Agenmotor/Terry on loopback `127.0.0.1:8788`;
 - starts the local task/approval console on `127.0.0.1:5173`;
 - starts the full Base44 UI on `127.0.0.1:5174` only when Deno, Base44 CLI, login and `base44 link` are already configured;
 - stores logs and process IDs under `%LOCALAPPDATA%\Terrackia`.
