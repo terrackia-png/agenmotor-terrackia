@@ -4,7 +4,7 @@ This package is intentionally **not connected to live money by default**.
 ## Files
 - `orders.ts`: idempotent order creation and constrained state transitions.
 - `policy.ts`: agent enablement, currency/rail allowlists, per-order/daily/monthly ceilings.
-- `ledger.ts`: integer minor-unit ledger with no negative balances and idempotent entry IDs.
+- `ledger.ts`: SQLite WAL ledger in integer minor units; idempotency, balance updates and insufficient-funds checks execute in one `BEGIN IMMEDIATE` transaction. Default database: `~/.automaton/terrackia-gateway.sqlite`; override with `TERRACKIA_GATEWAY_DB`.
 - `agent-wallet.ts`: agent balance queries and future payment intents (not payment execution).
 - `providers/mercadopago.ts`: Checkout Pro preference creation + webhook signature verifier.
 - `webhooks/mercadopago.ts`: signature verification, authoritative payment lookup at MP, amount/order matching and idempotent order settlement. Customer revenue is not credited to an agent's spendable wallet.
@@ -27,6 +27,6 @@ This package is intentionally **not connected to live money by default**.
 - Webhook settlement occurs only after signature validation, querying MP's API, matching the order, currency and exact amount, and confirming the order is in `processing`.
 - Never accept browser redirects as payment proof.
 - Airtm stays disabled; do not guess endpoints or automate settlements.
-- Gateway core is not yet mounted as a live HTTP API for the UI. The ledger and order service are in-memory development foundations, not production accounting. Persist with transactional DB, reconciliation, audit logs and concurrency controls before real funds.
+- Gateway core is not yet mounted as a live HTTP API for the UI. The ledger is durably persisted in SQLite WAL with atomic idempotency/balance updates; `OrderService` remains in-memory. This is not production accounting: add reconciliation, audit logs, provider settlement integration and operational recovery before real funds.
 - Secrets belong in backend environment variables only; never commit them:
   `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`, `MP_WEBHOOK_URL`, `MP_SUCCESS_URL`, `MP_CANCEL_URL`, `MP_PENDING_URL`.
