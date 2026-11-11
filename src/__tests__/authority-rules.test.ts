@@ -167,6 +167,23 @@ describe("Authority Rules", () => {
       expect(decision.reasonCode).toBe("EXTERNAL_DANGEROUS_TOOL");
     });
 
+    it("blocks local shell execution from external input", () => {
+      const rules = createAuthorityRules();
+      const engine = new PolicyEngine(db, rules);
+      const tool = createMockTool({ name: "exec", riskLevel: "caution", category: "vm" });
+      const decision = engine.evaluate(createRequest(tool, { command: "pnpm run build" }, undefined));
+      expect(decision.action).toBe("deny");
+      expect(decision.reasonCode).toBe("EXTERNAL_DANGEROUS_TOOL");
+    });
+
+    it("allows local shell execution from creator input", () => {
+      const rules = createAuthorityRules();
+      const engine = new PolicyEngine(db, rules);
+      const tool = createMockTool({ name: "exec", riskLevel: "caution", category: "vm" });
+      const decision = engine.evaluate(createRequest(tool, { command: "pnpm run build" }, "creator"));
+      expect(decision.action).toBe("allow");
+    });
+
     it("blocks spawn_child from heartbeat input", () => {
       const rules = createAuthorityRules();
       const engine = new PolicyEngine(db, rules);
