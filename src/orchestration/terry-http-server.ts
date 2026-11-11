@@ -88,7 +88,7 @@ export function startTerryHttpServer(config: {
   loadOrCreateSecret();
   const port = config.port ?? Number(process.env.TERRY_HTTP_PORT || process.env.TERRY_BRIDGE_PORT || DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error("TERRY_BRIDGE_PORT must be a valid TCP port");
+    throw new Error("TERRY_HTTP_PORT must be a valid TCP port");
   }
 
   const bridge = new TerryBridge({ db: config.db, secureTokenEnvVar: "TERRY_SECURE_TOKEN" });
