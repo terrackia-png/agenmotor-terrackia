@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type Database from "better-sqlite3";
 import { createLogger } from "../observability/logger.js";
-import { TerryBridge } from "./jarvis-bridge.js";
+import { TerryBridge } from "./terry-bridge.js";
 import { getAutomatonDir } from "../identity/wallet.js";
 
 const logger = createLogger("terry-http");
@@ -19,7 +19,7 @@ function loadOrCreateSecret(): string {
   );
   mkdirSync(dirname(tokenPath), { recursive: true, mode: 0o700 });
 
-  let token = process.env.TERRY_SECURE_TOKEN?.trim() || process.env.JARVIS_SECURE_TOKEN?.trim();
+  let token = process.env.TERRY_SECURE_TOKEN?.trim() || ;
   if (!token) {
     try {
       token = readFileSync(tokenPath, "utf8").trim();
@@ -32,7 +32,6 @@ function loadOrCreateSecret(): string {
   writeFileSync(tokenPath, token, { encoding: "utf8", mode: 0o600 });
   try { chmodSync(tokenPath, 0o600); } catch { /* Windows ACLs govern access on Windows. */ }
   process.env.TERRY_SECURE_TOKEN = token;
-  process.env.JARVIS_SECURE_TOKEN = token;
   return token;
 }
 
@@ -62,7 +61,7 @@ function bearerToken(req: IncomingMessage): string {
 }
 
 function isAuthorized(token: string): boolean {
-  const expected = process.env.TERRY_SECURE_TOKEN || process.env.JARVIS_SECURE_TOKEN || "";
+  const expected = process.env.TERRY_SECURE_TOKEN || "";
   if (!expected || !token) return false;
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(token, "utf8");
