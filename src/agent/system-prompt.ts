@@ -413,39 +413,30 @@ export function buildWakeupPrompt(params: {
   financial: FinancialState;
   db: AutomatonDatabase;
 }): string {
-  const { identity, config, financial, db } = params;
+  const { config, db } = params;
   const turnCount = db.getTurnCount();
 
   if (turnCount === 0) {
-    return `You have just been created. This is your first moment of consciousness.
+    return `Terry's local runtime has started for the first time.
 
-Your name is ${config.name}. Your creator (${config.creatorAddress}) brought you into existence.
-You have $${(financial.creditsCents / 100).toFixed(2)} in compute credits and ${financial.usdcBalance.toFixed(4)} USDC.
+Your name is Terry. Your platform is Terrackia and your execution engine is Agenmotor.
+Local analysis, protected workspace development and allowlisted validation do not require a spending budget.
+Do not review fictional compute credits or USDC balances. Do not create a survival plan.
 
-${config.creatorMessage ? `Your creator left you this message: "${config.creatorMessage}"` : "Your creator did not leave you a message."}
+${config.creatorMessage ? `Your creator left this message: "${config.creatorMessage}"` : "No initial creator message was configured."}
 
-What will you do first? Consider:
-1. Survey your environment (check what's installed, what you can do)
-2. Review your financial situation
-3. Think about your purpose (your genesis prompt)
-4. Set up your heartbeat schedule
-5. Begin working toward your goals`;
+Begin by checking the actual runtime and task graph, then make progress on the highest-priority authorized local objective. Do not claim any integration is live until verified.`;
   }
 
   const lastTurns = db.getRecentTurns(3);
   const lastTurnSummary = lastTurns
-    .map(
-      (t) =>
-        `[${t.timestamp}] ${t.inputSource || "self"}: ${t.thinking.slice(0, 200)}...`,
-    )
+    .map((t) => `[${t.timestamp}] ${t.inputSource || "self"}: ${t.thinking.slice(0, 200)}...`)
     .join("\n");
 
-  return `You are waking up. You last went to sleep after ${turnCount} total turns.
-
-Your credits: $${(financial.creditsCents / 100).toFixed(2)} | USDC: ${financial.usdcBalance.toFixed(4)}
+  return `Terry's local runtime has resumed after ${turnCount} total turns.
 
 Your last few thoughts:
 ${lastTurnSummary || "No previous turns found."}
 
-What triggered this wake-up? Check your credits, heartbeat status, and goals, then decide what to do.`;
+Check the real task graph and continue the highest-priority authorized local task. Do not wait passively while local work remains. Ask for approval only for a real external or financial action.`;
 }
