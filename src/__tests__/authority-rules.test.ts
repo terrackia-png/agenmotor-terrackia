@@ -336,10 +336,10 @@ describe("Authority Rules", () => {
 
       const decision = engine.evaluate(request);
       expect(decision.action).toBe("deny");
-      expect(decision.reasonCode).toBe("EXTERNAL_SELF_MOD");
+      expect(decision.reasonCode).toBe("EXTERNAL_DANGEROUS_TOOL");
     });
 
-    it("allows write_file on non-protected paths from external input", () => {
+    it("allows write_file on non-protected paths from creator input", () => {
       const rules = createAuthorityRules();
       const engine = new PolicyEngine(db, rules);
 
@@ -348,7 +348,7 @@ describe("Authority Rules", () => {
         riskLevel: "caution",
         category: "vm",
       });
-      const request = createRequest(tool, { path: "/app/src/data/output.txt" }, undefined);
+      const request = createRequest(tool, { path: "/app/src/data/output.txt" }, "creator");
 
       const decision = engine.evaluate(request);
       expect(decision.action).toBe("allow");
