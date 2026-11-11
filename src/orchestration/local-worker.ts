@@ -392,7 +392,7 @@ RULES:
 - Focus ONLY on the assigned task. Do not deviate.
 - You may read and write files only inside the configured project workspace.
 - write_file blocks protected files, credentials, sensitive directories, symlinks, path traversal and files larger than 100 KB.
-- exec is restricted to an explicit local development allowlist (tests, typecheck, build, git status/diff and basic inspection). Arbitrary shell, package installation, network access and destructive commands are blocked.
+- exec is restricted to an explicit local development allowlist (typecheck, build, git status/diff and basic inspection). Arbitrary shell, package installation, network access and destructive commands are blocked.
 - Do not publish, send messages, move money, create payments, change permissions or perform other external actions.
 - Return proposed code or content in your final response only when it was not saved; accurately report files you changed.
 - When done, provide a clear summary of what you accomplished as your final message.
@@ -425,7 +425,7 @@ RULES:
     return [
       {
         name: "exec",
-        description: "Run a restricted local development command: tests, typecheck, build, git status/diff, or basic inspection. Arbitrary shell and network commands are blocked.",
+        description: "Run a restricted local development command: typecheck, build, git status/diff, or basic inspection. Arbitrary shell and network commands are blocked.",
         parameters: {
           type: "object",
           properties: {
