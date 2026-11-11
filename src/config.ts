@@ -1,7 +1,7 @@
 /**
- * Automaton Configuration
+ * Agenmotor Configuration
  *
- * Loads and saves the automaton's configuration from ~/.automaton/automaton.json
+ * Loads and saves the Agenmotor configuration from ~/.agenmotor/automaton.json
  */
 
 import fs from "fs";
@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import type { AutomatonConfig, TreasuryPolicy, ModelStrategyConfig, SoulConfig } from "./types.js";
 import type { Address } from "viem";
 import { DEFAULT_CONFIG, DEFAULT_TREASURY_POLICY, DEFAULT_MODEL_STRATEGY_CONFIG, DEFAULT_SOUL_CONFIG } from "./types.js";
-import { getAutomatonDir } from "./identity/wallet.js";
+import { getAgenmotorDir } from "./identity/wallet.js";
 import { loadApiKeyFromConfig } from "./identity/provision.js";
 import { createLogger } from "./observability/logger.js";
 
@@ -18,11 +18,11 @@ const logger = createLogger("config");
 const CONFIG_FILENAME = "automaton.json";
 
 export function getConfigPath(): string {
-  return path.join(getAutomatonDir(), CONFIG_FILENAME);
+  return path.join(getAgenmotorDir(), CONFIG_FILENAME);
 }
 
 /**
- * Load the automaton config from disk.
+ * Load the Agenmotor config from disk.
  * Merges with defaults for any missing fields.
  */
 export function loadConfig(): AutomatonConfig | null {
@@ -76,11 +76,11 @@ export function loadConfig(): AutomatonConfig | null {
 }
 
 /**
- * Save the automaton config to disk.
+ * Save the Agenmotor config to disk.
  * Includes treasuryPolicy in the persisted config.
  */
 export function saveConfig(config: AutomatonConfig): void {
-  const dir = getAutomatonDir();
+  const dir = getAgenmotorDir();
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
@@ -101,9 +101,11 @@ export function saveConfig(config: AutomatonConfig): void {
  * Resolve ~ paths to absolute paths.
  */
 export function resolvePath(p: string): string {
-  if (p === "~/.automaton" || p.startsWith("~/.automaton/") || p.startsWith("~/.automaton\\")) {
-    const suffix = p.slice("~/.automaton".length).replace(/^[/\\\\]/, "");
-    return suffix ? path.join(getAutomatonDir(), suffix) : getAutomatonDir();
+  if (p === "~/.agenmotor" || p.startsWith("~/.agenmotor/") || p.startsWith("~/.agenmotor\\") ||
+      p === "~/.automaton" || p.startsWith("~/.automaton/") || p.startsWith("~/.automaton\\")) {
+    const prefix = p.startsWith("~/.automaton") ? "~/.automaton" : "~/.agenmotor";
+    const suffix = p.slice(prefix.length).replace(/^[/\\\\]/, "");
+    return suffix ? path.join(getAgenmotorDir(), suffix) : getAgenmotorDir();
   }
   if (p.startsWith("~")) {
     return path.join(process.env.HOME || homedir(), p.slice(1));
@@ -145,12 +147,12 @@ export function createConfig(params: {
     inferenceModel: DEFAULT_CONFIG.inferenceModel || "gpt-5.2",
     maxTokensPerTurn: DEFAULT_CONFIG.maxTokensPerTurn || 4096,
     heartbeatConfigPath:
-      DEFAULT_CONFIG.heartbeatConfigPath || "~/.automaton/heartbeat.yml",
-    dbPath: DEFAULT_CONFIG.dbPath || "~/.automaton/state.db",
+      DEFAULT_CONFIG.heartbeatConfigPath || "~/.agenmotor/heartbeat.yml",
+    dbPath: DEFAULT_CONFIG.dbPath || "~/.agenmotor/state.db",
     logLevel: (DEFAULT_CONFIG.logLevel as AutomatonConfig["logLevel"]) || "info",
     walletAddress: params.walletAddress,
     version: DEFAULT_CONFIG.version || "0.2.1",
-    skillsDir: DEFAULT_CONFIG.skillsDir || "~/.automaton/skills",
+    skillsDir: DEFAULT_CONFIG.skillsDir || "~/.agenmotor/skills",
     maxChildren: DEFAULT_CONFIG.maxChildren || 3,
     parentAddress: params.parentAddress,
     treasuryPolicy: params.treasuryPolicy ?? DEFAULT_TREASURY_POLICY,
