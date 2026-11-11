@@ -49,7 +49,8 @@
     "test:security": "vitest run --testNamePattern='security|injection|policy|financial'",
     "test:financial": "vitest run --testNamePattern='financial|spend|treasury'",
     "test:ci": "vitest run --reporter=verbose",
-    "clean": "rm -rf dist && pnpm -r clean"
+    "clean": "rm -rf dist && pnpm -r clean",
+    "research:seed": "tsx scripts/seed-market-research.ts"
   },
   "dependencies": {
     "@types/better-sqlite3": "^7.6.0",
