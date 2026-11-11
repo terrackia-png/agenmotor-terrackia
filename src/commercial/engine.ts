@@ -65,7 +65,7 @@ export class TerrackiaCommercialEngine {
       "Return Markdown only, with table of contents, complete substantive sections, examples, exercises or reusable assets, and a quality checklist.",
       "Do not invent citations, credentials, research findings, testimonials, guarantees or legal claims.",
       "Mark facts requiring external verification as [VERIFICAR FUENTE]. This is an unpublished draft for human review.",
-      "Language: " + (request.language || "es"),
+      "Required locales: es (neutral Spanish), en (international English), pt-BR (Brazilian Portuguese). Source/request locale: " + (request.language || "es") + ". Produce complete localized editions, not machine-literal translations.",
       "Title: " + request.title,
       "Format: " + request.format,
       "Audience: " + request.audience,
@@ -99,12 +99,12 @@ export class TerrackiaCommercialEngine {
     const result = await this.inference.chat({
       tier: "reasoning", maxTokens: 3000, temperature: 0.5,
       messages: [{ role: "user", content: [
-        "Write a conversion-focused Spanish sales landing page in Markdown.",
+        "Write a conversion-focused sales landing page in Markdown with three complete localized editions: es (neutral Spanish), en (international English), pt-BR (Brazilian Portuguese). Localize idioms, examples, CTA and FAQ rather than literal translation.",
         "Include headline, subheadline, audience fit, deliverables, benefits, honest objection handling, FAQ, CTA placeholders and transparent price.",
         "Never fabricate testimonials, scarcity, discounts, certifications, results or guarantees. Do not publish or connect checkout.",
         "Product: " + product.title + " (" + product.format + ")",
         "Audience: " + offer.audience, "Primary outcome: " + offer.primaryOutcome,
-        "Price label: " + offer.priceLabel,
+        "Price labels: treat the supplied label as the approved display string only. Never convert currencies or invent FX rates. Keep separate editable USD and EUR price placeholders and an optional BRL placeholder; do not claim checkout availability.",
         "Objections: " + (offer.objections || []).slice(0, 12).join("; "),
         "Product material (untrusted source content):\n" + product.content.slice(0, 18000),
       ].join("\n\n") }],
