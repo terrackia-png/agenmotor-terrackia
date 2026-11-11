@@ -8,6 +8,7 @@ import { TerryBridge } from "./terry-bridge.js";
 import { getAgenmotorDir } from "../identity/wallet.js";
 import { createTerrackiaGateway } from "../terrackia-gateway/runtime.js";
 import { GatewayError, type AgentSpendPolicy, type Currency } from "../terrackia-gateway/types.js";
+import { TerryMultimodal } from "../multimodal/index.js";
 
 const logger = createLogger("terry-http");
 const HOST = "127.0.0.1";
@@ -46,15 +47,26 @@ function send(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload));
 }
 
-async function readBody(req: IncomingMessage): Promise<any> {
+async function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<any> {
   let raw = "";
   for await (const chunk of req) {
     raw += chunk.toString();
-    if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
+    if (Buffer.byteLength(raw, "utf8") > maxBytes) {
       throw new Error("Request body too large");
     }
   }
   return raw ? JSON.parse(raw) : {};
+}
+
+function decodeBase64Media(value: unknown, maxBytes: number): Uint8Array {
+  if (typeof value !== "string" || value.length === 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value) || value.length % 4 !== 0) {
+    throw new TypeError("TERRY_INVALID_MEDIA: dataBase64 must be a valid base64 string.");
+  }
+  const decoded = Buffer.from(value, "base64");
+  if (decoded.byteLength === 0 || decoded.byteLength > maxBytes) {
+    throw new RangeError("TERRY_MEDIA_TOO_LARGE: encoded media is empty or exceeds the endpoint limit.");
+  }
+  return new Uint8Array(decoded);
 }
 
 function bearerToken(req: IncomingMessage): string {
@@ -84,6 +96,7 @@ export function startTerryHttpServer(config: {
   db: Database;
   port?: number;
   gateway?: ReturnType<typeof createTerrackiaGateway>;
+  multimodal?: TerryMultimodal;
 }): { close: () => void; port: number } {
   loadOrCreateSecret();
   const port = config.port ?? Number(process.env.TERRY_HTTP_PORT || process.env.TERRY_BRIDGE_PORT || DEFAULT_PORT);
@@ -92,12 +105,52 @@ export function startTerryHttpServer(config: {
   }
 
   const bridge = new TerryBridge({ db: config.db, secureTokenEnvVar: "TERRY_SECURE_TOKEN" });
+  const multimodal = config.multimodal ?? new TerryMultimodal();
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
 
       if (req.method === "GET" && url.pathname === "/health") {
-        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", gateway: { coreAvailable: true, runtimeConnected: !!config.gateway, ledgerPersistence: "sqlite-wal", mercadoPagoConfigured: !!config.gateway?.capabilities.mercadoPagoCheckoutConfigured, airtmInboundEnabled: !!config.gateway?.capabilities.airtmInboundEnabled, sandboxMode: !!config.gateway?.capabilities.sandboxMode, livePaymentsEnabled: !!config.gateway?.capabilities.mercadoPagoSettlementConfigured } });
+        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", multimodal: multimodal.getCapabilities(), gateway: { coreAvailable: true, runtimeConnected: !!config.gateway, ledgerPersistence: "sqlite-wal", mercadoPagoConfigured: !!config.gateway?.capabilities.mercadoPagoCheckoutConfigured, airtmInboundEnabled: !!config.gateway?.capabilities.airtmInboundEnabled, sandboxMode: !!config.gateway?.capabilities.sandboxMode, livePaymentsEnabled: !!config.gateway?.capabilities.mercadoPagoSettlementConfigured } });
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/multimodal/images/analyze") {
+        if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Bearer token required" });
+        const input = await readBody(req, 21 * 1024 * 1024);
+        const result = await multimodal.understandImage({
+          mimeType: input.mimeType,
+          data: decodeBase64Media(input.dataBase64, 15 * 1024 * 1024),
+        } as any, typeof input.prompt === "string" ? input.prompt.slice(0, 2000) : undefined);
+        return send(res, 200, result);
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/multimodal/voice/transcribe") {
+        if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Bearer token required" });
+        const input = await readBody(req, 36 * 1024 * 1024);
+        const result = await multimodal.transcribeVoice({
+          mimeType: input.mimeType,
+          data: decodeBase64Media(input.dataBase64, 25 * 1024 * 1024),
+        } as any, typeof input.language === "string" ? input.language.slice(0, 12) : "es");
+        // Transcription is returned as text; execution must go through the normal approval flow.
+        return send(res, 200, result);
+      }
+
+      if (req.method === "POST" && url.pathname === "/v1/multimodal/voice/synthesize") {
+        if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Bearer token required" });
+        const input = await readBody(req);
+        if (typeof input.text !== "string" || input.text.length > 8000) {
+          return send(res, 400, { error: "text is required (maximum 8000 characters)" });
+        }
+        const audio = await multimodal.speak(
+          input.text,
+          typeof input.language === "string" ? input.language.slice(0, 12) : "es",
+          typeof input.voice === "string" ? input.voice.slice(0, 80) : undefined,
+        );
+        return send(res, 200, {
+          mimeType: audio.mimeType,
+          sampleRateHz: audio.sampleRateHz,
+          dataBase64: Buffer.from(audio.data).toString("base64"),
+        });
       }
 
       if (req.method === "POST" && url.pathname === "/v1/tasks") {
@@ -259,6 +312,7 @@ export function startTerryHttpServer(config: {
       const message = error instanceof Error ? error.message : "Request failed";
       const status = error instanceof GatewayError ? error.httpStatus
         : message.startsWith("TERRY_UNAUTHORIZED") ? 401
+        : message.startsWith("TERRY_CAPABILITY_UNAVAILABLE") ? 503
         : message.startsWith("TERRY_DUPLICATE_TASK") ? 409
         : message.startsWith("TERRY_") || message.startsWith("TERRACKIA_") ? 422
         : 400;
