@@ -43,7 +43,7 @@ export default function App() {
   }
 
   return <main className="shell">
-    <header><div><p className="eyebrow">TERRACKIA · OPERACIONES</p><h1>Centro de control</h1><p className="muted">Gestión de tareas y ejecuciones con aprobación humana.</p></div>
+    <header><div><p className="eyebrow">TERRACKIA · TERRY</p><h1>Centro de operaciones de Terry</h1><p className="muted">Asistente y orquestador de agentes, tareas y servicios.</p></div>
       <div className="status"><span className={health.includes("operativo") ? "dot good" : "dot"} />{health}</div></header>
     {error && <div className="error" role="alert">{error}</div>}
     <section className="metrics"><article><span>Tareas registradas</span><strong>{tasks.length}</strong></article><article><span>Aprobaciones pendientes</span><strong>{approvals.filter(a => a.status === "pending").length}</strong></article><article><span>Conexión Agenmotor</span><strong>{agentConfigured ? "Configurada" : "Pendiente"}</strong></article></section>
@@ -58,6 +58,6 @@ export default function App() {
       {!agentConfigured && <p className="notice">El puente funciona, pero la URL del endpoint de ejecución de Agenmotor todavía no está configurada. Las solicitudes no se ejecutarán hasta conectarlo.</p>}
     </section>
     <section className="panel"><h2>Aprobaciones humanas</h2>{approvals.filter(a => a.status === "pending").length === 0 ? <p className="muted">No hay aprobaciones pendientes.</p> : approvals.filter(a => a.status === "pending").map(a => <article className="task" key={a.id}><div><strong>{a.description}</strong><small>Solicitud {a.id}</small></div><div className="actions"><button disabled={busy} onClick={() => void decide(a.id, "approve")}>Aprobar</button><button className="danger" disabled={busy} onClick={() => void decide(a.id, "reject")}>Rechazar</button></div></article>)}</section>
-    <footer>Sin pagos, transferencias, publicación externa ni acciones financieras automáticas.</footer>
+    <footer>Gateway en integración técnica. Las operaciones financieras reales permanecen desactivadas hasta completar persistencia, conciliación y configuración de proveedores.</footer>
   </main>;
 }
