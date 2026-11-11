@@ -164,7 +164,7 @@ export function startTerryHttpServer(config: {
             kind:"credit",source:"airtm:verified-inbound",createdAt:receipt.receivedAt});
           return send(res,200,{accepted:true,credited:true,providerReference:receipt.providerReference});
         }
-        const sandboxCheckoutMatch=url.pathname.match(/^\/sandbox\/checkout\/([^/]+)$/);
+        const sandboxCheckoutMatch=url.pathname.match(/^\/v1\/gateway\/sandbox\/checkout\/([^/]+)$/);
         if(req.method==="GET"&&sandboxCheckoutMatch&&config.gateway.capabilities.sandboxMode){
           const order=config.gateway.orders.get(decodeURIComponent(sandboxCheckoutMatch[1]));
           return send(res,200,{sandbox:true,provider:"mercadopago-mock",order:{
