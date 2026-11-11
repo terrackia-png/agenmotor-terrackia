@@ -120,18 +120,27 @@ export function startJarvisHttpServer(config: {
             description,
             stage: typeof task.stage === "string" ? task.stage : undefined,
             evidence: typeof task.evidence === "string" ? task.evidence : undefined,
+            executionScope: ["local_analysis", "local_read", "local_write", "external", "financial"].includes(task.executionScope) ? task.executionScope : "external",
           },
         });
-        if (!submitted.approvalToken) {
-          return send(res, 500, { error: "A one-use approval token was not issued" });
+        if (submitted.status === "awaiting_approval") {
+          if (!submitted.approvalToken) {
+            return send(res, 500, { error: "A one-use approval token was not issued" });
+          }
+          // External and financial tasks reach this endpoint only after the local UI approval.
+          const approved = bridge.approveTask(submitted.taskId, submitted.approvalToken);
+          return send(res, 202, {
+            taskId: submitted.taskId,
+            status: "pending",
+            approval: approved.status,
+          });
         }
 
-        // This endpoint is called only after the local UI records the human approval.
-        const approved = bridge.approveTask(submitted.taskId, submitted.approvalToken);
         return send(res, 202, {
           taskId: submitted.taskId,
           status: "pending",
-          approval: approved.status,
+          approval: "not_required",
+          executionScope: task.executionScope,
         });
       }
 
