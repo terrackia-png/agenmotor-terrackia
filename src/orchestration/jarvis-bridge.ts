@@ -111,8 +111,8 @@ export class TerryBridge {
 
     const transaction = this.db.transaction(() => {
       this.db.prepare(`
-        INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, priority, result, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, priority, result, created_at, execution_scope)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)
       `).run(
         taskId,
         request.goalId,
@@ -122,6 +122,7 @@ export class TerryBridge {
         request.agentRole || "generalist",
         Math.max(0, Math.min(100, Number(request.priority ?? 50))),
         approvalTokenHash ? JSON.stringify({ approvalTokenHash, approvalExpiresAt }) : null,
+        executionScope,
       );
     });
 
