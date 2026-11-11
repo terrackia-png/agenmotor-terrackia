@@ -2,7 +2,7 @@ export type TaskStatus = "pending" | "in_progress" | "done" | "failed";
 export type ExecutionScope = "local_analysis" | "local_read" | "local_write" | "external" | "financial";
 export interface Task {
   id: string; title: string; description: string; status: TaskStatus;
-  priority: "low" | "medium" | "high"; executionScope: ExecutionScope; createdAt: string;
+  priority: "low" | "medium" | "high"; executionScope?: ExecutionScope; createdAt: string;
   agenmotorTaskId?: string; result?: string; error?: string;
 }
 export interface Approval {
