@@ -82,6 +82,11 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
 
   return {
     db,ledger,orders,wallet,policies,providers:{mercadopago,airtm},
+    capabilities:{
+      mercadoPagoCheckoutConfigured:!!process.env.MP_ACCESS_TOKEN,
+      mercadoPagoSettlementConfigured:!!process.env.MP_ACCESS_TOKEN&&!!process.env.MP_WEBHOOK_SECRET&&!!process.env.MP_WEBHOOK_URL,
+      airtmInboundEnabled:process.env.AIRTM_ENABLED==="true"&&!!options.airtmInboundVerifier,
+    },
     setPolicy(policy:AgentSpendPolicy){
       if(!policy.agentId?.trim()||!Array.isArray(policy.allowedCurrencies)||!Array.isArray(policy.allowedRails)||
         !Number.isSafeInteger(policy.maxPerOrderMinor)||policy.maxPerOrderMinor<=0||
