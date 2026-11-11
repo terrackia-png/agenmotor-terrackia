@@ -44,6 +44,13 @@ export function validateLocalWorkerCommand(command: string): string {
   if (normalized.length > 400 || !SAFE_LOCAL_COMMANDS.some((pattern) => pattern.test(normalized))) {
     throw new Error("LOCAL_COMMAND_BLOCKED: command is outside the local development allowlist");
   }
+  const inspectedPath = normalized.match(/^(?:ls|node --check) ([A-Za-z0-9_./-]+)$/)?.[1];
+  if (inspectedPath) {
+    const target = path.resolve(WORKSPACE_ROOT, inspectedPath);
+    if (!isInsideWorkspace(target) || isSensitiveLocalPath(target)) {
+      throw new Error("LOCAL_COMMAND_BLOCKED: inspection path is outside the safe workspace");
+    }
+  }
   return normalized;
 }
 
