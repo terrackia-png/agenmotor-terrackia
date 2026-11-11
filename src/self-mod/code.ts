@@ -81,6 +81,7 @@ const PROTECTED_FILES: readonly string[] = Object.freeze([
   "agent/policy-rules/path-protection.ts",
   "agent/policy-rules/financial.ts",
   "agent/policy-rules/rate-limits.ts",
+  "agent/policy-rules/validation.ts",
   // Local worker sandbox and task-scope enforcement
   "orchestration/local-workspace.ts",
   "orchestration/local-worker.ts",
