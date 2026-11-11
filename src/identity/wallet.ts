@@ -1,6 +1,6 @@
 /**
  * Agenmotor wallet and local identity storage.
- * Existing ~/.automaton data is retained and reused when present.
+ * Existing local identity files are migrated without overwriting newer data.
  */
 import type { PrivateKeyAccount } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -10,34 +10,37 @@ import { homedir } from "node:os";
 import type { WalletData } from "../types.js";
 
 const homeDir = process.env.HOME || homedir();
-const primaryAgenmotorDir = path.join(homeDir, ".agenmotor");
-const legacyAutomatonDir = path.join(homeDir, ".automaton");
-const legacyRootDir = path.join("/root", ".automaton");
-const hasExistingIdentity = (dir: string) =>
-  fs.existsSync(path.join(dir, "automaton.json")) ||
-  fs.existsSync(path.join(dir, "agenmotor.json")) ||
-  fs.existsSync(path.join(dir, "wallet.json"));
+const AGENMOTOR_DIR = process.env.AGENMOTOR_HOME || path.join(homeDir, ".agenmotor");
+const LEGACY_DATA_DIRS = [
+  process.env.AUTOMATON_HOME,
+  path.join(homeDir, ".automaton"),
+  path.join("/root", ".automaton"),
+].filter((value): value is string => !!value && path.resolve(value) !== path.resolve(AGENMOTOR_DIR));
 
-/** New installations use ~/.agenmotor; legacy paths remain readable. */
-const AGENMOTOR_DIR =
-  process.env.AGENMOTOR_HOME ||
-  process.env.AUTOMATON_HOME ||
-  (hasExistingIdentity(primaryAgenmotorDir)
-    ? primaryAgenmotorDir
-    : hasExistingIdentity(legacyAutomatonDir)
-      ? legacyAutomatonDir
-      : hasExistingIdentity(legacyRootDir)
-        ? legacyRootDir
-        : primaryAgenmotorDir);
+function migrateLegacyIdentityFiles(): void {
+  fs.mkdirSync(AGENMOTOR_DIR, { recursive: true, mode: 0o700 });
+  const migrations: Array<[string, string[]]> = [
+    ["wallet.json", ["wallet.json"]],
+    ["agenmotor.json", ["agenmotor.json", "automaton.json"]],
+  ];
+  for (const [targetName, sourceNames] of migrations) {
+    const target = path.join(AGENMOTOR_DIR, targetName);
+    if (fs.existsSync(target)) continue;
+    for (const legacyDir of LEGACY_DATA_DIRS) {
+      const sourceName = sourceNames.find((name) => fs.existsSync(path.join(legacyDir, name)));
+      if (!sourceName) continue;
+      fs.copyFileSync(path.join(legacyDir, sourceName), target, fs.constants.COPYFILE_EXCL);
+      try { fs.chmodSync(target, targetName === "wallet.json" ? 0o600 : 0o600); } catch { /* Windows ACLs apply. */ }
+      break;
+    }
+  }
+}
+
+migrateLegacyIdentityFiles();
 const WALLET_FILE = path.join(AGENMOTOR_DIR, "wallet.json");
 
 export function getAgenmotorDir(): string {
   return AGENMOTOR_DIR;
-}
-
-/** @deprecated Use getAgenmotorDir; retained for source compatibility. */
-export function getAutomatonDir(): string {
-  return getAgenmotorDir();
 }
 
 export function getWalletPath(): string {
@@ -45,9 +48,6 @@ export function getWalletPath(): string {
 }
 
 export async function getWallet(): Promise<{ account: PrivateKeyAccount; isNew: boolean }> {
-  if (!fs.existsSync(AGENMOTOR_DIR)) {
-    fs.mkdirSync(AGENMOTOR_DIR, { recursive: true, mode: 0o700 });
-  }
   if (fs.existsSync(WALLET_FILE)) {
     const walletData: WalletData = JSON.parse(fs.readFileSync(WALLET_FILE, "utf-8"));
     return { account: privateKeyToAccount(walletData.privateKey), isNew: false };
