@@ -32,7 +32,7 @@ function Brand() {
       </div>
       <div className="leading-tight">
         <div className="font-semibold text-white tracking-tight">Terrackia</div>
-        <div className="text-[11px] text-slate-400">Fábrica de Agentes</div>
+        <div className="text-[11px] text-slate-400">Terry · Inteligencia de Terrackia</div>
       </div>
     </div>
   );
