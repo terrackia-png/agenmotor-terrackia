@@ -16,7 +16,7 @@ import { createWorkspaceAuditStore, getLocalWorkerCapabilities, runSafeLocalComm
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
-import type { Database } from "better-sqlite3";
+import type Database from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
 
 function truncateOutput(text: string, maxLen: number): string {
@@ -45,7 +45,7 @@ interface WorkerInferenceClient {
 }
 
 interface LocalWorkerConfig {
-  db: Database;
+  db: Database.Database;
   inference: WorkerInferenceClient;
   conway: ConwayClient;
   workerId: string;
