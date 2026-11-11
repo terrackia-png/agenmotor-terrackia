@@ -15,7 +15,7 @@ const MAX_BODY_BYTES = 16_384;
 
 function loadOrCreateSecret(): string {
   const tokenPath = resolve(
-    process.env.JARVIS_TOKEN_FILE || join(getAutomatonDir(), "jarvis-bridge.token"),
+    process.env.TERRY_TOKEN_FILE || process.env.JARVIS_TOKEN_FILE || join(getAutomatonDir(), "jarvis-bridge.token"),
   );
   mkdirSync(dirname(tokenPath), { recursive: true, mode: 0o700 });
 
