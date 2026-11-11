@@ -96,7 +96,7 @@ describe("TerryBridge - Suite de Pruebas Unitarias e Integración", () => {
     expect(taskInDb.result).toBeNull();
   });
 
-  it("permite escrituras locales dentro del espacio protegido sin aprobación", async () => {
+  it("requiere aprobación humana de un solo uso para escrituras locales", async () => {
     const res = await bridge.submitTask({
       token: MOCK_TOKEN,
       goalId: "goal_001",
@@ -104,10 +104,11 @@ describe("TerryBridge - Suite de Pruebas Unitarias e Integración", () => {
       metadata: { executionScope: "local_write" }
     });
 
-    expect(res.status).toBe("queued");
-    expect(res.approvalToken).toBeUndefined();
-    const taskInDb = db.prepare("SELECT status FROM task_graph WHERE id = ?").get(res.taskId);
-    expect(taskInDb.status).toBe("pending");
+    expect(res.status).toBe("awaiting_approval");
+    expect(res.approvalToken).toBeDefined();
+    const taskInDb = db.prepare("SELECT status, result FROM task_graph WHERE id = ?").get(res.taskId);
+    expect(taskInDb.status).toBe("awaiting_approval");
+    expect(taskInDb.result).toContain("approvalTokenHash");
   });
 
   it("mantiene tareas de análisis en modo local aunque mencionen una acción externa", async () => {
