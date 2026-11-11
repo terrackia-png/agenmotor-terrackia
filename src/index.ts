@@ -20,7 +20,7 @@ import {
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
-import { startJarvisHttpServer } from "./orchestration/jarvis-http-server.js";
+import { startTerryHttpServer } from "./orchestration/jarvis-http-server.js";
 import { ModelRegistry } from "./inference/registry.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
@@ -301,7 +301,7 @@ async function run(): Promise<void> {
   const spendTracker = new SpendTracker(db.raw);
 
   // Local-only HTTP bridge for the Terrackia approval UI.
-  const jarvisHttpServer = startJarvisHttpServer({ db: db.raw });
+  const terryHttpServer = startTerryHttpServer({ db: db.raw });
 
   // Load and sync heartbeat config
   const heartbeatConfigPath = resolvePath(config.heartbeatConfigPath);
@@ -352,7 +352,7 @@ async function run(): Promise<void> {
   // Handle graceful shutdown
   const shutdown = () => {
     logger.info(`[${new Date().toISOString()}] Shutting down...`);
-    jarvisHttpServer.close();
+    terryHttpServer.close();
     heartbeat.stop();
     db.setAgentState("sleeping");
     db.close();
