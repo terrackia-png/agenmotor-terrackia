@@ -6,7 +6,7 @@ import { AgentSpendPolicy, Currency, GatewayError } from "./types.js";
 /** Durable agent wallet. Scheduled records are intents only and never execute payments. */
 export class AgentWallet {
   private schedules=new Map<string,{agentId:string;amountMinor:number;currency:Currency;purpose:string;runAt:string;status:"scheduled"|"due"|"cancelled"}>();
-  constructor(private ledger:WalletLedger,private policies:Map<string,AgentSpendPolicy>,private db?:Database) {
+  constructor(private ledger:WalletLedger,private policies:Map<string,AgentSpendPolicy>,private db?:Database.Database) {
     if (!db) return;
     db.exec("CREATE TABLE IF NOT EXISTS wallet_schedules (" +
       "id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, amount_minor INTEGER NOT NULL, currency TEXT NOT NULL, " +
