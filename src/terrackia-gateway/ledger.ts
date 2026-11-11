@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { LedgerEntry, Currency, GatewayError } from "./types.js";
 
 export class WalletLedger {
-  private readonly db: Database;
+  private readonly db: Database.Database;
   private readonly ownsDatabase: boolean;
 
   constructor(database?: Database) {
