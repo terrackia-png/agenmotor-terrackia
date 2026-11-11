@@ -182,6 +182,14 @@ describe("write_file / edit_own_file protection parity", () => {
     "injection-defense.ts",
     "injection-defense.js",
     "injection-defense.d.ts",
+    "src/orchestration/local-workspace.ts",
+    "src/orchestration/local-worker.ts",
+    "src/orchestration/jarvis-bridge.ts",
+    "src/orchestration/jarvis-http-server.ts",
+    "src/orchestration/task-graph.ts",
+    "src/state/schema.ts",
+    "src/state/database.ts",
+    "src/agent/policy-rules/authority.ts",
   ];
 
   it("write_file blocks all protected files", async () => {
