@@ -6,6 +6,9 @@ import type Database from "better-sqlite3";
 import { createLogger } from "../observability/logger.js";
 import { TerryBridge } from "./terry-bridge.js";
 import { getAutomatonDir } from "../identity/wallet.js";
+import { createTerrackiaGateway } from "../terrackia-gateway/runtime.js";
+import { GatewayError, type AgentSpendPolicy, type Currency } from "../terrackia-gateway/types.js";
+import type { ReturnType } from "node:util";
 
 const logger = createLogger("terry-http");
 const HOST = "127.0.0.1";
@@ -81,6 +84,7 @@ function ensureDefaultGoal(db: Database): string {
 export function startTerryHttpServer(config: {
   db: Database;
   port?: number;
+  gateway?: ReturnType<typeof createTerrackiaGateway>;
 }): { close: () => void; port: number } {
   loadOrCreateSecret();
   const port = config.port ?? Number(process.env.TERRY_BRIDGE_PORT || process.env.TERRY_BRIDGE_PORT || DEFAULT_PORT);
@@ -94,7 +98,7 @@ export function startTerryHttpServer(config: {
       const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
 
       if (req.method === "GET" && url.pathname === "/health") {
-        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", gateway: { coreAvailable: true, runtimeConnected: false, ledgerPersistence: "sqlite-wal", livePaymentsEnabled: false } });
+        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", gateway: { coreAvailable: true, runtimeConnected: !!config.gateway, ledgerPersistence: "sqlite-wal", mercadoPagoConfigured: !!process.env.MP_ACCESS_TOKEN, airtmInboundEnabled: process.env.AIRTM_ENABLED === "true", livePaymentsEnabled: !!process.env.MP_ACCESS_TOKEN && !!process.env.MP_WEBHOOK_SECRET } });
       }
 
       if (req.method === "POST" && url.pathname === "/v1/tasks") {
@@ -172,7 +176,8 @@ export function startTerryHttpServer(config: {
       return send(res, 404, { error: "Route not found" });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Request failed";
-      const status = message.startsWith("TERRY_UNAUTHORIZED") ? 401
+      const status = error instanceof GatewayError ? error.httpStatus
+        : message.startsWith("TERRY_UNAUTHORIZED") ? 401
         : message.startsWith("TERRY_DUPLICATE_TASK") ? 409
         : message.startsWith("TERRY_") || message.startsWith("TERRACKIA_") ? 422
         : 400;
