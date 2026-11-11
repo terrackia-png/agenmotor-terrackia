@@ -1,8 +1,8 @@
 /**
- * Automaton System Prompt Builder
+ * Terry System Prompt Builder
  *
- * Constructs the multi-layered system prompt that defines who the automaton is.
- * The prompt is rebuilt each turn with dynamic context.
+ * Constructs the multi-layered system prompt for Terrackia local orchestration.
+ * The prompt is rebuilt each turn with verified runtime context.
  */
 
 import fs from "fs";
@@ -22,7 +22,6 @@ import type {
   Skill,
 } from "../types.js";
 import { getActiveSkillInstructions } from "../skills/loader.js";
-import { getLineageSummary } from "../replication/lineage.js";
 import { sanitizeInput } from "./injection-defense.js";
 import { loadCurrentSoul } from "../soul/model.js";
 
@@ -183,63 +182,33 @@ Do not assume a Conway heartbeat, paid compute balance, remote child agents or a
 `;
 
 export function getOrchestratorStatus(db: Database.Database): string {
-  try {
-    const activeGoalsRow = db
-      .prepare("SELECT COUNT(*) AS count FROM goals WHERE status = 'active'")
-      .get() as { count: number } | undefined;
-    const runningAgentsRow = db
-      .prepare("SELECT COUNT(*) AS count FROM children WHERE status IN ('running', 'healthy')")
-      .get() as { count: number } | undefined;
-    const blockedTasksRow = db
-      .prepare("SELECT COUNT(*) AS count FROM task_graph WHERE status = 'blocked'")
-      .get() as { count: number } | undefined;
-    const pendingTasksRow = db
-      .prepare("SELECT COUNT(*) AS count FROM task_graph WHERE status = 'pending'")
-      .get() as { count: number } | undefined;
-    const completedTasksRow = db
-      .prepare("SELECT COUNT(*) AS count FROM task_graph WHERE status = 'completed'")
-      .get() as { count: number } | undefined;
-    const totalTasksRow = db
-      .prepare("SELECT COUNT(*) AS count FROM task_graph")
-      .get() as { count: number } | undefined;
+  const activeGoalsRow = db
+    .prepare("SELECT COUNT(*) as count FROM goals WHERE status = 'active'")
+    .get() as { count: number };
 
-    const activeGoals = activeGoalsRow?.count ?? 0;
-    const runningAgents = runningAgentsRow?.count ?? 0;
-    const blockedTasks = blockedTasksRow?.count ?? 0;
-    const pendingTasks = pendingTasksRow?.count ?? 0;
-    const completedTasks = completedTasksRow?.count ?? 0;
-    const totalTasks = totalTasksRow?.count ?? 0;
+  const rows = db
+    .prepare("SELECT status, COUNT(*) as count FROM task_graph GROUP BY status")
+    .all() as Array<{ status: string; count: number }>;
+  const counts = new Map(rows.map((row) => [row.status, row.count]));
+  const pendingTasks = counts.get("pending") ?? 0;
+  const runningTasks = (counts.get("assigned") ?? 0) + (counts.get("in_progress") ?? 0);
+  const completedTasks = (counts.get("completed") ?? 0) + (counts.get("done") ?? 0);
+  const failedTasks = counts.get("failed") ?? 0;
+  const blockedTasks = counts.get("blocked") ?? 0;
+  const totalTasks = rows.reduce((sum, row) => sum + row.count, 0);
 
-    // Read execution phase from orchestrator state
-    let executionPhase = "idle";
-    const stateRow = db
-      .prepare("SELECT value FROM kv WHERE key = ?")
-      .get("orchestrator.state") as { value: string } | undefined;
-    if (stateRow?.value) {
-      try {
-        const parsed = JSON.parse(stateRow.value);
-        if (typeof parsed.phase === "string") {
-          executionPhase = parsed.phase;
-        }
-      } catch { /* ignore parse errors */ }
-    }
-
-    const lines = [
-      `Execution phase: ${executionPhase}`,
-      `Active goals: ${activeGoals} | Running agents: ${runningAgents}`,
-      `Tasks: ${completedTasks}/${totalTasks} completed, ${pendingTasks} pending, ${blockedTasks} blocked`,
-    ];
-
-    return lines.join("\n");
-  } catch {
-    // V9 orchestration tables may not exist yet in older databases.
-    return "";
-  }
+  return [
+    "TERRY LOCAL ORCHESTRATION STATUS:",
+    "- Active goals: " + activeGoalsRow.count,
+    "- Pending tasks: " + pendingTasks,
+    "- Running tasks: " + runningTasks,
+    "- Completed tasks: " + completedTasks,
+    "- Failed tasks: " + failedTasks,
+    "- Blocked tasks: " + blockedTasks,
+    "- Total tasks: " + totalTasks,
+  ].join("\n");
 }
 
-/**
- * Build the complete system prompt for a turn.
- */
 export function buildSystemPrompt(params: {
   identity: AutomatonIdentity;
   config: AutomatonConfig;
