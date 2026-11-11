@@ -41,14 +41,14 @@ export class TerryBridge {
   }
 
   private validateToken(token: string): void {
-    const expectedToken = process.env[this.secureTokenEnvVar] || process.env.JARVIS_SECURE_TOKEN;
+    const expectedToken = process.env[this.secureTokenEnvVar] || process.env.TERRY_SECURE_TOKEN;
     if (!expectedToken || !token) {
-      throw new Error("JARVIS_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
+      throw new Error("TERRY_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
     }
     const expected = Buffer.from(expectedToken, "utf8");
     const supplied = Buffer.from(token, "utf8");
     if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
-      throw new Error("JARVIS_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
+      throw new Error("TERRY_UNAUTHORIZED: Token de seguridad inválido o no configurado en el entorno.");
     }
   }
 
@@ -57,7 +57,7 @@ export class TerryBridge {
       .prepare("SELECT id FROM goals WHERE id = ?")
       .get(goalId);
     if (!goal) {
-      throw new Error(`JARVIS_GOAL_NOT_FOUND: El objetivo '${goalId}' no existe en la base de datos.`);
+      throw new Error(`TERRY_GOAL_NOT_FOUND: El objetivo '${goalId}' no existe en la base de datos.`);
     }
   }
 
@@ -67,7 +67,7 @@ export class TerryBridge {
       .prepare("SELECT id FROM task_graph WHERE goal_id = ? AND title = ? AND status NOT IN ('failed','completed','cancelled')")
       .get(goalId, title);
     if (duplicate) {
-      throw new Error("JARVIS_DUPLICATE_TASK: Ya existe una tarea idéntica activa en la cola para este objetivo.");
+      throw new Error("TERRY_DUPLICATE_TASK: Ya existe una tarea idéntica activa en la cola para este objetivo.");
     }
   }
 
@@ -124,7 +124,7 @@ export class TerryBridge {
     try {
       transaction();
     } catch (sqliteError: any) {
-      throw new Error(`JARVIS_SQLITE_ERROR: Fallo al guardar en base de datos. ${sqliteError.message}`);
+      throw new Error(`TERRY_SQLITE_ERROR: Fallo al guardar en base de datos. ${sqliteError.message}`);
     }
 
     return {
@@ -144,17 +144,17 @@ export class TerryBridge {
         .get(taskId) as { status: string; result: string | null } | undefined;
 
       if (!task) {
-        throw new Error(`JARVIS_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
+        throw new Error(`TERRY_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
       }
       if (task.status !== "awaiting_approval") {
-        throw new Error(`JARVIS_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede ser aprobada.`);
+        throw new Error(`TERRY_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede ser aprobada.`);
       }
 
       let approval: { approvalTokenHash?: string; approvalExpiresAt?: number } = {};
       try {
         approval = JSON.parse(task.result || "{}");
       } catch {
-        throw new Error("JARVIS_APPROVAL_TOKEN_INVALID: Token de aprobación inválido.");
+        throw new Error("TERRY_APPROVAL_TOKEN_INVALID: Token de aprobación inválido.");
       }
 
       const expectedHash = Buffer.from(approval.approvalTokenHash || "", "hex");
@@ -166,7 +166,7 @@ export class TerryBridge {
         expectedHash.length !== suppliedHash.length ||
         !timingSafeEqual(expectedHash, suppliedHash)
       ) {
-        throw new Error("JARVIS_APPROVAL_TOKEN_INVALID: Token inválido, vencido o ya utilizado.");
+        throw new Error("TERRY_APPROVAL_TOKEN_INVALID: Token inválido, vencido o ya utilizado.");
       }
 
       // Clearing result consumes the token atomically; a replay cannot approve again.
