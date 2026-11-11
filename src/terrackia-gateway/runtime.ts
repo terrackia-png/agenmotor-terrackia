@@ -86,6 +86,7 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
       mercadoPagoCheckoutConfigured:!!process.env.MP_ACCESS_TOKEN,
       mercadoPagoSettlementConfigured:!!process.env.MP_ACCESS_TOKEN&&!!process.env.MP_WEBHOOK_SECRET&&!!process.env.MP_WEBHOOK_URL,
       airtmInboundEnabled:process.env.AIRTM_ENABLED==="true"&&!!options.airtmInboundVerifier,
+      sandboxMode:process.env.TERRACKIA_GATEWAY_MODE==="mock",
     },
     setPolicy(policy:AgentSpendPolicy){
       if(!policy.agentId?.trim()||!Array.isArray(policy.allowedCurrencies)||!Array.isArray(policy.allowedRails)||
@@ -99,6 +100,32 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
       policies.set(policy.agentId,policy);return policy;
     },
     startCheckout,mercadoPagoWebhook,
+    sandboxSettleOrder(orderId:string,paymentId:string){
+      if(process.env.TERRACKIA_GATEWAY_MODE!=="mock")throw new GatewayError("SANDBOX_DISABLED","Gateway mock mode is disabled",404);
+      if(!orderId.trim()||!paymentId.trim())throw new GatewayError("SANDBOX_INPUT","orderId and paymentId are required");
+      const order=orders.get(orderId);
+      if(order.rail!=="mercadopago"||order.currency!=="ARS")throw new GatewayError("SANDBOX_RAIL","Sandbox settlement only supports Mercado Pago ARS orders",422);
+      if(order.status==="paid")return {accepted:true,duplicate:true,order};
+      if(order.status!=="processing")throw new GatewayError("ORDER_STATE","Order must be approved and checked out before sandbox settlement",409);
+      const settle=db.transaction(()=>{
+        const paid=orders.transition(orderId,"paid");
+        ledger.post({id:"sandbox:mp:"+paymentId,accountId:"terrackia:revenue:mercadopago",orderId,
+          currency:"ARS",amountMinor:order.amountMinor,kind:"credit",source:"sandbox:mercadopago:simulated",createdAt:new Date().toISOString()});
+        return paid;
+      });
+      return {accepted:true,duplicate:false,order:settle.immediate()};
+    },
+    sandboxCreditAirtm(input:{reference:string;amountMinor:number}){
+      if(process.env.TERRACKIA_GATEWAY_MODE!=="mock")throw new GatewayError("SANDBOX_DISABLED","Gateway mock mode is disabled",404);
+      if(!input.reference.trim()||!Number.isSafeInteger(input.amountMinor)||input.amountMinor<=0)
+        throw new GatewayError("SANDBOX_INPUT","A unique reference and positive amountMinor are required");
+      const credit=db.transaction(()=>{
+        ledger.post({id:"sandbox:airtm:"+input.reference,accountId:"terrackia:revenue:airtm",orderId:"sandbox:airtm:"+input.reference,
+          currency:"USD",amountMinor:input.amountMinor,kind:"credit",source:"sandbox:airtm:simulated",createdAt:new Date().toISOString()});
+      });
+      credit.immediate();
+      return {accepted:true,simulated:true,reference:input.reference,currency:"USD",amountMinor:input.amountMinor};
+    },
     close(){if(ownsDatabase&&db.open)db.close();},
   };
 }
