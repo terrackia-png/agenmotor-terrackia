@@ -84,7 +84,7 @@ export function startTerryHttpServer(config: {
   port?: number;
 }): { close: () => void; port: number } {
   loadOrCreateSecret();
-  const port = config.port ?? Number(process.env.JARVIS_BRIDGE_PORT || DEFAULT_PORT);
+  const port = config.port ?? Number(process.env.TERRY_BRIDGE_PORT || process.env.JARVIS_BRIDGE_PORT || DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("JARVIS_BRIDGE_PORT must be a valid TCP port");
   }
@@ -173,9 +173,9 @@ export function startTerryHttpServer(config: {
       return send(res, 404, { error: "Route not found" });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Request failed";
-      const status = message.startsWith("JARVIS_UNAUTHORIZED") ? 401
-        : message.startsWith("JARVIS_DUPLICATE_TASK") ? 409
-        : message.startsWith("JARVIS_") || message.startsWith("TERRACKIA_") ? 422
+      const status = message.startsWith("TERRY_UNAUTHORIZED") ? 401
+        : message.startsWith("TERRY_DUPLICATE_TASK") ? 409
+        : message.startsWith("TERRY_") || message.startsWith("TERRACKIA_") ? 422
         : 400;
       return send(res, status, { error: message });
     }
