@@ -87,7 +87,7 @@ function isAuthorized(token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function ensureDefaultGoal(db: Database): string {
+function ensureDefaultGoal(db: Database.Database): string {
   db.prepare("INSERT OR IGNORE INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, 'active', datetime('now'))")
     .run(
       DEFAULT_GOAL_ID,
@@ -98,7 +98,7 @@ function ensureDefaultGoal(db: Database): string {
 }
 
 export function startTerryHttpServer(config: {
-  db: Database;
+  db: Database.Database;
   port?: number;
   gateway?: ReturnType<typeof createTerrackiaGateway>;
   multimodal?: TerryMultimodal;
@@ -307,7 +307,8 @@ export function startTerryHttpServer(config: {
           return send(res,200,{accepted:true,credited:true,providerReference:receipt.providerReference});
         }
         const sandboxCheckoutMatch=url.pathname.match(/^\/v1\/gateway\/sandbox\/checkout\/([^/]+)$/);
-        if(req.method==="GET"&&sandboxCheckoutMatch&&config.gateway.capabilities.sandboxMode){
+        if(req.method==="GET"&&sandboxCheckoutMatch&&config.gateway?.capabilities.sandboxMode){
+          if (!isAuthorized(bearerToken(req))) return send(res,401,{error:"Unauthorized"});
           const order=config.gateway.orders.get(decodeURIComponent(sandboxCheckoutMatch[1]));
           return send(res,200,{sandbox:true,provider:"mercadopago-mock",order:{
             id:order.id,status:order.status,amountMinor:order.amountMinor,currency:order.currency,
