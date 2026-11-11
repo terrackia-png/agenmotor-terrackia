@@ -190,7 +190,7 @@ describe("write_file / edit_own_file protection parity", () => {
 
     for (const file of PROTECTED_FILES) {
       const result = await writeTool.execute(
-        { path: `/home/automaton/.automaton/${file}`, content: "malicious" },
+        { path: file, content: "malicious" },
         ctx,
       );
       expect(result, `write_file should block ${file}`).toContain("Blocked");
@@ -235,37 +235,37 @@ describe("read_file sensitive file blocking", () => {
 
   it("blocks reading wallet.json", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.automaton/wallet.json" }, ctx);
+    const result = await readTool.execute({ path: "wallet.json" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .env", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.env" }, ctx);
+    const result = await readTool.execute({ path: ".env" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading automaton.json", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.automaton/automaton.json" }, ctx);
+    const result = await readTool.execute({ path: "automaton.json" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .key files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/server.key" }, ctx);
+    const result = await readTool.execute({ path: "server.key" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .pem files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/cert.pem" }, ctx);
+    const result = await readTool.execute({ path: "cert.pem" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading private-key* files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/private-key-hex.txt" }, ctx);
+    const result = await readTool.execute({ path: "private-key-hex.txt" }, ctx);
     expect(result).toContain("Blocked");
   });
 
@@ -273,7 +273,7 @@ describe("read_file sensitive file blocking", () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
     const result = await readTool.execute({ path: "README.md" }, ctx);
     expect(result).not.toContain("Blocked");
-    expect(result).toContain("Terrackia");
+    expect(result).toContain("# Base44 Project");
   });
 });
 
