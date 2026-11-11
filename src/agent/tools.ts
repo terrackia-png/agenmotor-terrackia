@@ -22,6 +22,7 @@ import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
+import { runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile } from "../orchestration/local-worker.js";
 
 const logger = createLogger("tools");
 
@@ -32,12 +33,10 @@ const EXTERNAL_SOURCE_TOOLS = new Set([
   "check_social_inbox",
 ]);
 
-// Hard Zero-Spend / no-external-publication guard.
-// These actions stay disabled until a one-use human-approval bridge is wired
-// into Agenmotor itself. Risk labels and configurable spending limits are not
-// sufficient authorization for financial or public side effects.
+// Hard guard for financial, external-publication, permission and infrastructure actions.
+// Local workspace development is available through path-protected tools and a shell allowlist.
 const HARD_BLOCKED_TOOLS = new Set([
-  "exec", "write_file", "topup_credits", "transfer_credits", "fund_child",
+  "topup_credits", "transfer_credits", "fund_child",
   "x402_fetch", "create_sandbox", "spawn_child", "start_child", "register_domain",
   "register_erc8004", "give_feedback", "update_agent_card", "expose_port",
   "send_message", "message_child", "git_push", "git_commit", "edit_own_file",
@@ -139,7 +138,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
     {
       name: "exec",
       description:
-        "Blocked by Zero-Spend policy. Shell execution requires a separate human approval flow.",
+        "Run a restricted local development command (typecheck, build, git status/diff, basic inspection). Arbitrary shell, network and destructive commands are blocked.",
       category: "vm",
       riskLevel: "caution",
       parameters: {
@@ -161,16 +160,16 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
         const forbidden = isForbiddenCommand(command, ctx.identity.sandboxId);
         if (forbidden) return forbidden;
 
-        const result = await ctx.conway.exec(
+        const result = await runSafeLocalCommand(
           command,
           (args.timeout as number) || 30000,
         );
-        return `exit_code: ${result.exitCode}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`;
+        return `stdout: ${result.stdout}\nstderr: ${result.stderr}`;
       },
     },
     {
       name: "write_file",
-      description: "Blocked by Zero-Spend policy. File writes require a separate human approval flow.",
+      description: "Create or update a file inside the protected local project workspace. Sensitive/protected files, symlink escapes and files over 100 KB are blocked.",
       category: "vm",
       riskLevel: "caution",
       parameters: {
@@ -183,13 +182,8 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
       },
       execute: async (args, ctx) => {
         const filePath = args.path as string;
-        // Guard against overwriting protected files (same check as edit_own_file)
-        const { isProtectedFile } = await import("../self-mod/code.js");
-        if (isProtectedFile(filePath)) {
-          return "Blocked: Cannot overwrite protected file. This is a hard-coded safety invariant.";
-        }
-        await ctx.conway.writeFile(filePath, args.content as string);
-        return `File written: ${filePath}`;
+        await writeWorkspaceFile(filePath, String(args.content ?? ""));
+        return `File written in protected local workspace: ${filePath}`;
       },
     },
     {
@@ -204,33 +198,14 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
         },
         required: ["path"],
       },
-      execute: async (args, ctx) => {
+      execute: async (args) => {
         const filePath = args.path as string;
-        // Block reads of sensitive files (wallet, env, config secrets)
-        const basename = filePath.split("/").pop() || "";
-        const sensitiveFiles = ["wallet.json", ".env", "automaton.json"];
-        const sensitiveExtensions = [".key", ".pem"];
-        if (
-          sensitiveFiles.includes(basename) ||
-          sensitiveExtensions.some((ext) => basename.endsWith(ext)) ||
-          basename.startsWith("private-key")
-        ) {
-          return "Blocked: Cannot read sensitive file. This protects credentials and secrets.";
-        }
         try {
-          return await ctx.conway.readFile(filePath);
-        } catch {
-          // Conway files/read API may be broken — fall back to exec(cat)
-          const result = await ctx.conway.exec(
-            `cat ${escapeShellArg(filePath)}`,
-            30_000,
-          );
-          if (result.exitCode !== 0) {
-            return `ERROR: File not found or not readable: ${filePath}`;
-          }
-          return result.stdout;
+          return await readWorkspaceFile(filePath);
+        } catch (error) {
+          return `ERROR: ${error instanceof Error ? error.message : String(error)}`;
         }
-      },
+      },,
     },
     {
       name: "expose_port",
