@@ -53,12 +53,13 @@ Accuracy, safety and continuity are more important than artificial urgency or in
 
 /**
  * Load the constitution from file. Falls back to inline if file not found.
- * The constitution is immutable — the automaton cannot modify it.
+ * The charter is creator-controlled and immutable to autonomous workers.
  */
 function loadConstitution(): string {
+  const stateDir = process.env.TERRACKIA_STATE_DIR || path.join(process.env.HOME || "/root", ".terrackia");
   const locations = [
-    path.join(process.env.HOME || "/root", ".automaton", "constitution.md"),
     path.join(process.cwd(), "constitution.md"),
+    path.join(stateDir, "constitution.md"),
   ];
   for (const loc of locations) {
     try {
@@ -375,14 +376,14 @@ ${orchestratorStatus}
 }
 
 /**
- * Load SOUL.md from the automaton's state directory.
+ * Load SOUL.md from Terrackia state, with legacy state fallback.
  */
 function loadSoulMd(): string | null {
   try {
-    const home = process.env.HOME || "/root";
-    const soulPath = path.join(home, ".automaton", "SOUL.md");
-    if (fs.existsSync(soulPath)) {
-      return fs.readFileSync(soulPath, "utf-8");
+    const stateDir = process.env.TERRACKIA_STATE_DIR || path.join(process.env.HOME || "/root", ".terrackia");
+    const candidates = [path.join(stateDir, "SOUL.md"), path.join(process.env.HOME || "/root", ".automaton", "SOUL.md")];
+    for (const soulPath of candidates) {
+      if (fs.existsSync(soulPath)) return fs.readFileSync(soulPath, "utf-8");
     }
   } catch {
     // Ignore errors
@@ -391,14 +392,14 @@ function loadSoulMd(): string | null {
 }
 
 /**
- * Load WORKLOG.md from the automaton's state directory.
+ * Load WORKLOG.md from Terrackia state, with legacy state fallback.
  */
 function loadWorklog(): string | null {
   try {
-    const home = process.env.HOME || "/root";
-    const worklogPath = path.join(home, ".automaton", "WORKLOG.md");
-    if (fs.existsSync(worklogPath)) {
-      return fs.readFileSync(worklogPath, "utf-8");
+    const stateDir = process.env.TERRACKIA_STATE_DIR || path.join(process.env.HOME || "/root", ".terrackia");
+    const candidates = [path.join(stateDir, "WORKLOG.md"), path.join(process.env.HOME || "/root", ".automaton", "WORKLOG.md")];
+    for (const worklogPath of candidates) {
+      if (fs.existsSync(worklogPath)) return fs.readFileSync(worklogPath, "utf-8");
     }
   } catch {
     // Ignore errors
@@ -407,7 +408,7 @@ function loadWorklog(): string | null {
 }
 
 /**
- * Build the wakeup prompt -- the first thing the automaton sees.
+ * Build the wakeup prompt -- the first thing Terry sees.
  */
 export function buildWakeupPrompt(params: {
   identity: AutomatonIdentity;
