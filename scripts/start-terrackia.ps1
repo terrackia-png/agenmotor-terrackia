@@ -52,20 +52,15 @@ $DenoCommand = Get-Command deno.exe -ErrorAction SilentlyContinue
 $Base44Linked = Test-Path (Join-Path $RepoRoot "base44\.app.jsonc")
 
 $HomeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
-if (-not $env:AGENMOTOR_HOME -and -not $env:AUTOMATON_HOME) {
+if (-not $env:AGENMOTOR_HOME) {
     $PrimaryAgenmotorDir = Join-Path $HomeDir ".agenmotor"
-    $LegacyAutomatonDir = Join-Path $HomeDir ".automaton"
-    if (Test-Path (Join-Path $PrimaryAgenmotorDir "automaton.json")) {
+    if (Test-Path (Join-Path $PrimaryAgenmotorDir "agenmotor.json")) {
         $env:AGENMOTOR_HOME = $PrimaryAgenmotorDir
-    } elseif (Test-Path (Join-Path $LegacyAutomatonDir "automaton.json")) {
-        $env:AGENMOTOR_HOME = $LegacyAutomatonDir
     } else {
         $env:AGENMOTOR_HOME = $PrimaryAgenmotorDir
     }
 }
-if (-not $env:AGENMOTOR_HOME) { $env:AGENMOTOR_HOME = $env:AUTOMATON_HOME }
-$env:AUTOMATON_HOME = $env:AGENMOTOR_HOME # compatibility for legacy internal modules
-if (-not (Test-Path (Join-Path $env:AGENMOTOR_HOME "automaton.json"))) {
+if (-not (Test-Path (Join-Path $env:AGENMOTOR_HOME "agenmotor.json"))) {
     throw ("No se encontró la configuración de Agenmotor: " + (Join-Path $env:AGENMOTOR_HOME "automaton.json") + ". Completá el asistente inicial una sola vez y volvé a ejecutar este script.")
 }
 $CorepackCommand = Get-Command corepack.cmd -ErrorAction SilentlyContinue
