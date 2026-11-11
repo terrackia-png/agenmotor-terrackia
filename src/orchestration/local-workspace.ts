@@ -1,13 +1,39 @@
 import { exec as execCb } from "node:child_process";
+import { createHash } from "node:crypto";
+import { ulid } from "ulid";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isProtectedFile } from "../self-mod/code.js";
+import type { Database } from "better-sqlite3";
+import type { ModificationEntry } from "../types.js";
 
 const WORKSPACE_ROOT = path.resolve(process.env.TERRACKIA_WORKSPACE_ROOT || process.cwd());
 const MAX_LOCAL_FILE_BYTES = 100_000;
 const MAX_LOCAL_COMMAND_TIMEOUT_MS = 5 * 60_000;
 
 export type LocalWorkerExecutionScope = "local_analysis" | "local_read" | "local_write" | "external" | "financial";
+
+export interface WorkspaceAuditStore {
+  getRecentModifications(limit: number): Array<Pick<ModificationEntry, "timestamp">>;
+  insertModification(entry: ModificationEntry): void;
+}
+
+export function createWorkspaceAuditStore(db: Database): WorkspaceAuditStore {
+  return {
+    getRecentModifications(limit) {
+      const rows = db.prepare("SELECT timestamp FROM modifications ORDER BY timestamp DESC LIMIT ?")
+        .all(limit) as Array<{ timestamp: string }>;
+      return rows.reverse();
+    },
+    insertModification(entry) {
+      db.prepare(`INSERT INTO modifications (id, timestamp, type, description, file_path, diff, reversible)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+        entry.id, entry.timestamp, entry.type, entry.description,
+        entry.filePath ?? null, entry.diff ?? null, entry.reversible ? 1 : 0,
+      );
+    },
+  };
+}
 
 export function getLocalWorkerCapabilities(scope: LocalWorkerExecutionScope) {
   const localScope = scope === "local_analysis" || scope === "local_read" || scope === "local_write";
@@ -93,7 +119,7 @@ export function runSafeLocalCommand(command: string, timeoutMs = 30_000): Promis
   });
 }
 
-export async function writeWorkspaceFile(filePath: string, content: string): Promise<void> {
+export async function writeWorkspaceFile(filePath: string, content: string, auditStore: WorkspaceAuditStore, reason = "Local agent workspace edit"): Promise<void> {
   if (typeof content !== "string" || Buffer.byteLength(content, "utf8") > MAX_LOCAL_FILE_BYTES) {
     throw new Error("Blocked: WORKSPACE_WRITE_LIMIT: file content exceeds 100 KB");
   }
@@ -125,12 +151,42 @@ export async function writeWorkspaceFile(filePath: string, content: string): Pro
   if (!isInsideWorkspace(realParent)) {
     throw new Error("Blocked: WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
   }
+  const recent = auditStore.getRecentModifications(20);
+  if (recent.length >= 20 && new Date(recent[0].timestamp).getTime() > Date.now() - 60 * 60 * 1000) {
+    throw new Error("Blocked: WORKSPACE_RATE_LIMIT: maximum 20 local code writes per hour");
+  }
+
+  let previousContent: string | null = null;
   try {
-    await verifyExistingPath(resolved);
+    const realTarget = await verifyExistingPath(resolved);
+    previousContent = await fs.readFile(realTarget, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+  if (previousContent === content) return;
+
   await fs.writeFile(resolved, content, { encoding: "utf8", mode: 0o600 });
+  try {
+    const oldHash = previousContent === null ? "new-file" : createHash("sha256").update(previousContent).digest("hex");
+    const newHash = createHash("sha256").update(content).digest("hex");
+    const entry: ModificationEntry = {
+      id: ulid(),
+      timestamp: new Date().toISOString(),
+      type: "code_edit",
+      description: reason.slice(0, 300),
+      filePath: resolved,
+      diff: oldHash + " -> " + newHash + " (" + Buffer.byteLength(content, "utf8") + " bytes)",
+      reversible: false,
+    };
+    auditStore.insertModification(entry);
+  } catch (error) {
+    if (previousContent === null) {
+      await fs.unlink(resolved).catch(() => undefined);
+    } else {
+      await fs.writeFile(resolved, previousContent, "utf8");
+    }
+    throw new Error("Blocked: WORKSPACE_AUDIT_FAILED: local write rolled back because the audit log could not be recorded");
+  }
 }
 
 export async function readWorkspaceFile(filePath: string): Promise<string> {
