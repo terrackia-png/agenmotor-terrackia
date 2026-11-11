@@ -89,7 +89,7 @@ export default function Dashboard() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Centro de operaciones</h1>
           <p className="text-muted-foreground mt-1">
-            Fábrica autónoma de agentes, negocios digitales y monetización.
+            Terry coordina la fábrica de agentes, los negocios digitales y la operación de Terrackia.
           </p>
         </div>
         <div className="flex gap-2">
