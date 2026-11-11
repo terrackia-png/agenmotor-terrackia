@@ -715,7 +715,7 @@ export interface TaskGraphRow {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
-  executionScope: "local_analysis" | "local_read" | "local_write" | "external" | "financial";
+  executionScope?: "local_analysis" | "local_read" | "local_write" | "external" | "financial";
 }
 
 export interface EventStreamRow {
