@@ -97,7 +97,7 @@ export class JarvisBridge {
     const executionScope = request.metadata?.executionScope || "external";
     const requiresApproval = executionScope !== "local_analysis" && executionScope !== "local_read";
     const requestedWork = `${request.title} ${request.metadata?.description || ""}`;
-    const externalSideEffectIntent = /\\b(transferir|transferencia|pagar|pago|comprar|checkout|publicar|publicación|enviar|mandar|borrar|eliminar|modificar|editar|guardar|deploy|push|commit|withdraw|withdrawal|buy|pay|send|publish|delete|modify)\\b/i;
+    const externalSideEffectIntent = /\b(transferir|transferencia|pagar|pago|comprar|checkout|publicar|publicación|enviar|mandar|borrar|eliminar|modificar|editar|guardar|deploy|push|commit|withdraw|withdrawal|buy|pay|send|publish|delete|modify)\b/i;
     if (!requiresApproval && externalSideEffectIntent.test(requestedWork)) {
       throw new Error("TERRACKIA_SCOPE_REQUIRES_APPROVAL: La tarea contiene una acción externa o modificadora; seleccioná un alcance con aprobación.");
     }
