@@ -54,14 +54,7 @@ $Base44Linked = Test-Path (Join-Path $RepoRoot "base44\.app.jsonc")
 $HomeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
 if (-not $env:AGENMOTOR_HOME) {
     $PrimaryAgenmotorDir = Join-Path $HomeDir ".agenmotor"
-    if (Test-Path (Join-Path $PrimaryAgenmotorDir "agenmotor.json")) {
         $env:AGENMOTOR_HOME = $PrimaryAgenmotorDir
-    } else {
-        $env:AGENMOTOR_HOME = $PrimaryAgenmotorDir
-    }
-}
-if (-not (Test-Path (Join-Path $env:AGENMOTOR_HOME "agenmotor.json"))) {
-    throw ("No se encontró la configuración de Agenmotor: " + (Join-Path $env:AGENMOTOR_HOME "automaton.json") + ". Completá el asistente inicial una sola vez y volvé a ejecutar este script.")
 }
 $CorepackCommand = Get-Command corepack.cmd -ErrorAction SilentlyContinue
 if ($CorepackCommand) {
