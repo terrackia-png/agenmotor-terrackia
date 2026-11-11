@@ -40,3 +40,10 @@ Las tareas y aprobaciones del panel se guardan en `data/state.json`. El secreto 
 - El puente no escucha en interfaces públicas y solo acepta URLs HTTP de loopback.
 
 Esto habilita el ciclo local de **tarea → aprobación → orquestación → resultado**. No equivale todavía a una venta real ni procesa pagos de Hotmart.
+
+
+## Terrackia Engine — Fábrica Comercial
+
+La especificación de agentes, fábrica de infoproductos, marketing multimodal, embudos, conversación omnicanal, gateway y criterios de producción está en [`docs/architecture/terrackia-engine-commercial-factory.md`](../../docs/architecture/terrackia-engine-commercial-factory.md). Los perfiles y contratos de agentes están en [`config/terrackia-engine/agent-profiles.json`](../../config/terrackia-engine/agent-profiles.json).
+
+Estos archivos definen la arquitectura objetivo; no significan que proveedores visuales, APIs de mensajería, campañas o pagos reales estén conectados. Consultar el estado de integración y aprobación antes de habilitar operaciones externas.
