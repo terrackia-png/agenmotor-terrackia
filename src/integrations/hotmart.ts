@@ -101,6 +101,9 @@ export function normalizeHotmartEvent(payload: unknown): NormalizedHotmartEvent 
   const nextCharge = data.date_next_charge ?? purchase.date_next_charge ?? subscription.date_next_charge;
   let accessUntil: string | null = null;
   if (action === "schedule_revoke" && nextCharge !== undefined) {
+    if (typeof nextCharge !== "string" && typeof nextCharge !== "number") {
+      throw new Error("INVALID_HOTMART_ACCESS_DATE");
+    }
     const date = new Date(nextCharge);
     if (Number.isNaN(date.getTime())) throw new Error("INVALID_HOTMART_ACCESS_DATE");
     accessUntil = date.toISOString();
