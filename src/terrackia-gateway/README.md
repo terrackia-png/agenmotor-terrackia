@@ -16,8 +16,8 @@ This package is intentionally **not connected to live money by default**.
 - The current UI displays this distinction. Persistent ledger, authenticated Gateway HTTP routes and worker policy wiring remain required before operational wallet use.
 
 ## Agent execution policy
-- `local_analysis` and `local_read` tasks enter the worker queue automatically.
-- `local_write`, `external` and `financial` tasks require the existing one-use human approval.
+- `local_analysis`, `local_read` and protected `local_write` tasks enter the worker queue automatically.
+- `external` and `financial` tasks require the existing one-use human approval. Local writes remain subject to protected-file and workspace path rules.
 - The runtime rejects obvious side-effect verbs when a task claims a safe local scope. The tool-level policy engine remains the enforcement boundary; scope labels alone do not authorize payments, publishing or unrestricted file access.
 - Old tasks without an explicit scope default to `external` and keep the approval path.
 
