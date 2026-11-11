@@ -12,6 +12,7 @@ export function createMercadoPagoWebhook(input: {
   accessToken?: string;
   secret?: string;
   apiBase?: string;
+  onApprovedPayment?: (input: { paymentId: string; orderId: string; amountMinor: number; currency: "ARS" }) => void;
 }) {
   const base = input.apiBase ?? "https://api.mercadopago.com";
 
@@ -92,7 +93,11 @@ export function createMercadoPagoWebhook(input: {
       throw new GatewayError("MP_ORDER_STATE", "Order must be processing before payment settlement", 409);
     }
 
-    input.orders.transition(orderId, "paid");
+    if (input.onApprovedPayment) {
+      input.onApprovedPayment({paymentId:String(payment.id),orderId,amountMinor:Math.round(payment.transaction_amount*100),currency:"ARS"});
+    } else {
+      input.orders.transition(orderId, "paid");
+    }
     return { accepted: true, settled: true, duplicate: false, paymentId: String(payment.id), orderId };
   };
 }
