@@ -32,6 +32,17 @@ const WORKSPACE_ROOT = path.resolve(process.env.TERRACKIA_WORKSPACE_ROOT || proc
 const MAX_LOCAL_FILE_BYTES = 100_000;
 const MAX_LOCAL_COMMAND_TIMEOUT_MS = 5 * 60_000;
 
+export type LocalWorkerExecutionScope = "local_analysis" | "local_read" | "local_write" | "external" | "financial";
+
+export function getLocalWorkerCapabilities(scope: LocalWorkerExecutionScope) {
+  const localScope = scope === "local_analysis" || scope === "local_read" || scope === "local_write";
+  return {
+    canRunLocalCommands: localScope,
+    canReadWorkspace: true,
+    canWriteWorkspace: scope === "local_write",
+  };
+}
+
 const SAFE_LOCAL_COMMANDS = [
   /^(pwd|ls|ls -la|git status|git status --short|git diff --check|git diff --stat|pnpm run typecheck|pnpm run build|pnpm exec tsc --noEmit|npm run build|npm --prefix apps\/terrackia-base44 run build|node --check apps\/terrackia-base44\/bridge\/server\.mjs)$/,
   /^ls [A-Za-z0-9_./-]+$/,
@@ -432,7 +443,8 @@ RULES:
     return lines.join("\n");
   }
 
-  private buildWorkerTools(executionScope: "local_analysis" | "local_read" | "local_write" | "external" | "financial"): WorkerTool[] {
+  private buildWorkerTools(executionScope: LocalWorkerExecutionScope): WorkerTool[] {
+    const capabilities = getLocalWorkerCapabilities(executionScope);
     return [
       {
         name: "exec",
@@ -509,9 +521,9 @@ RULES:
       },
     ].filter((tool) => {
       if (tool.name === "exec") {
-        return executionScope === "local_analysis" || executionScope === "local_read" || executionScope === "local_write";
+        return capabilities.canRunLocalCommands;
       }
-      if (tool.name === "write_file") return executionScope === "local_write";
+      if (tool.name === "write_file") return capabilities.canWriteWorkspace;
       return true;
     });
   }
