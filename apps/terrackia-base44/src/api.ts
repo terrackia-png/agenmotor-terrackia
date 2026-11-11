@@ -17,7 +17,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 export const api = {
-  health: () => request<{ status: string; agentConfigured: boolean }>("/api/health"),
+  health: () => request<{ status: string; assistant: string; agentConfigured: boolean; gateway: { coreAvailable: boolean; runtimeConnected: boolean; ledgerPersistence: string; livePaymentsEnabled: boolean } }>("/api/health"),
   tasks: () => request<{ tasks: Task[] }>("/api/tasks"),
   createTask: (title: string, description: string, priority: Task["priority"]) =>
     request<{ task: Task }>("/api/tasks", { method: "POST", body: JSON.stringify({ title, description, priority }) }),
