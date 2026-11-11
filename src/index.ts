@@ -20,7 +20,7 @@ import {
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
-import { startTerryHttpServer } from "./orchestration/jarvis-http-server.js";
+import { startTerryHttpServer } from "./orchestration/terry-http-server.js";
 import { ModelRegistry } from "./inference/registry.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
