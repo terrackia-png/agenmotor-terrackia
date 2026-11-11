@@ -80,6 +80,14 @@ export class OrderService {
     this.persist(updated); this.orders.set(id,updated); return {...updated};
   }
 
+  setProviderRef(id: string, providerRef: string): Order {
+    const order=this.get(id);
+    if(order.status!=="processing") throw new GatewayError("ORDER_STATE","Provider reference requires a processing order",409);
+    if(!providerRef?.trim()) throw new GatewayError("PROVIDER_REFERENCE","Provider reference is required");
+    const updated={...order,providerRef,updatedAt:new Date().toISOString()};
+    this.persist(updated);this.orders.set(id,updated);return {...updated};
+  }
+
   get(id: string): Order {
     const order=this.orders.get(id);
     if (!order) throw new GatewayError("ORDER_NOT_FOUND","Order not found",404);
