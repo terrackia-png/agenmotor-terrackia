@@ -117,14 +117,13 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
     },
     sandboxCreditAirtm(input:{reference:string;amountMinor:number}){
       if(process.env.TERRACKIA_GATEWAY_MODE!=="mock")throw new GatewayError("SANDBOX_DISABLED","Gateway mock mode is disabled",404);
-      if(!input.reference.trim()||!Number.isSafeInteger(input.amountMinor)||input.amountMinor<=0)
-        throw new GatewayError("SANDBOX_INPUT","A unique reference and positive amountMinor are required");
+      const receipt=airtm.simulateInbound(input);
       const credit=db.transaction(()=>{
-        ledger.post({id:"sandbox:airtm:"+input.reference,accountId:"terrackia:revenue:airtm",orderId:"sandbox:airtm:"+input.reference,
-          currency:"USD",amountMinor:input.amountMinor,kind:"credit",source:"sandbox:airtm:simulated",createdAt:new Date().toISOString()});
+        ledger.post({id:"sandbox:airtm:"+receipt.providerReference,accountId:"terrackia:revenue:airtm",orderId:"sandbox:airtm:"+receipt.providerReference,
+          currency:receipt.currency,amountMinor:receipt.amountMinor,kind:"credit",source:"sandbox:airtm:simulated",createdAt:receipt.receivedAt});
       });
       credit.immediate();
-      return {accepted:true,simulated:true,reference:input.reference,currency:"USD",amountMinor:input.amountMinor};
+      return {accepted:true,simulated:true,receipt};
     },
     close(){if(ownsDatabase&&db.open)db.close();},
   };
