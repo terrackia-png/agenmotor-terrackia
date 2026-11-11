@@ -97,7 +97,7 @@ export function startTerryHttpServer(config: {
       const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
 
       if (req.method === "GET" && url.pathname === "/health") {
-        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", gateway: { coreAvailable: true, runtimeConnected: !!config.gateway, ledgerPersistence: "sqlite-wal", mercadoPagoConfigured: !!process.env.MP_ACCESS_TOKEN, airtmInboundEnabled: process.env.AIRTM_ENABLED === "true", livePaymentsEnabled: !!process.env.MP_ACCESS_TOKEN && !!process.env.MP_WEBHOOK_SECRET } });
+        return send(res, 200, { status: "ok", mode: "local-only", assistant: "Terry", gateway: { coreAvailable: true, runtimeConnected: !!config.gateway, ledgerPersistence: "sqlite-wal", mercadoPagoConfigured: !!config.gateway?.capabilities.mercadoPagoCheckoutConfigured, airtmInboundEnabled: !!config.gateway?.capabilities.airtmInboundEnabled, livePaymentsEnabled: !!config.gateway?.capabilities.mercadoPagoSettlementConfigured } });
       }
 
       if (req.method === "POST" && url.pathname === "/v1/tasks") {
