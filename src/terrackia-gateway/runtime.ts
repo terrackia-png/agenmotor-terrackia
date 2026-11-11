@@ -54,7 +54,8 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
     let order=orders.get(orderId);
     if(order.status!=="approved")
       throw new GatewayError("ORDER_APPROVAL_REQUIRED","Order must be approved before contacting a payment provider",409);
-    const provider=order.rail==="mercadopago"?mercadopago:order.rail==="airtm"?airtm:undefined;
+    if(order.rail==="airtm")throw new GatewayError("AIRTM_INBOUND_ONLY","Airtm receives inbound USD transfers; it does not create outbound checkout orders",405);
+    const provider=order.rail==="mercadopago"?mercadopago:undefined;
     if(!provider)throw new GatewayError("PAYMENT_RAIL_UNSUPPORTED","Internal rail does not create an external checkout",400);
     order=orders.transition(orderId,"processing");
     try {
