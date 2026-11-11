@@ -35,7 +35,7 @@ const SAFE_LOCAL_COMMANDS = [
   /^(pwd|ls|ls -la|git status|git status --short|git diff --check|git diff --stat|pnpm run typecheck|pnpm run build|pnpm exec tsc --noEmit|npm run build|npm --prefix apps\/terrackia-base44 run build|node --check apps\/terrackia-base44\/bridge\/server\.mjs)$/,
   /^ls [A-Za-z0-9_./-]+$/,
   /^git log -[1-9][0-9]? --oneline$/,
-  /^node --check [A-Za-z0-9_./-]+$/,
+  /^node --check [A-Za-z0-9_./-]+\\.(mjs|cjs|js)$/,
 ];
 
 export function validateLocalWorkerCommand(command: string): string {
