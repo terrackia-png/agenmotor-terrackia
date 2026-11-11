@@ -448,8 +448,7 @@ RULES:
         execute: async (args) => {
           try {
             const result = await localExec(String(args.command || ""), Number(args.timeout_ms) || 30_000);
-            return truncateOutput([result.stdout, result.stderr].filter(Boolean).join("
-"), 12_000) || "(command completed with no output)";
+            return truncateOutput([result.stdout, result.stderr].filter(Boolean).join("\n"), 12_000) || "(command completed with no output)";
           } catch (error) {
             return "exec error: " + (error instanceof Error ? error.message : String(error));
           }
