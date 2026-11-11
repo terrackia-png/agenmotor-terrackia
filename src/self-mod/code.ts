@@ -71,11 +71,25 @@ const PROTECTED_FILES: readonly string[] = Object.freeze([
   "automaton.json",
   "package.json",
   "SOUL.md",
-  // Policy engine (protect from self-modification)
+  // Policy engine and enforcement rules (protect from self-modification)
   "agent/policy-engine.ts",
   "agent/policy-engine.js",
   "agent/policy-rules/index.ts",
   "agent/policy-rules/index.js",
+  "agent/policy-rules/authority.ts",
+  "agent/policy-rules/command-safety.ts",
+  "agent/policy-rules/path-protection.ts",
+  "agent/policy-rules/financial.ts",
+  "agent/policy-rules/rate-limits.ts",
+  // Local worker sandbox and task-scope enforcement
+  "orchestration/local-workspace.ts",
+  "orchestration/local-worker.ts",
+  "orchestration/jarvis-bridge.ts",
+  "orchestration/jarvis-http-server.ts",
+  "orchestration/task-graph.ts",
+  "state/schema.ts",
+  "state/database.ts",
+  "agent/loop.ts",
 ]);
 
 /**
