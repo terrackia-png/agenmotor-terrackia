@@ -9,6 +9,11 @@ import { getAgenmotorDir } from "../identity/wallet.js";
 import { createTerrackiaGateway } from "../terrackia-gateway/runtime.js";
 import { GatewayError, type AgentSpendPolicy, type Currency } from "../terrackia-gateway/types.js";
 import { TerryMultimodal } from "../multimodal/index.js";
+import { join } from "node:path";
+import { ProviderRegistry } from "../inference/provider-registry.js";
+import { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { TerrackiaCommercialEngine } from "../commercial/engine.js";
+import { TerrackiaMarketingStudio } from "../commercial/marketing.js";
 
 const logger = createLogger("terry-http");
 const HOST = "127.0.0.1";
@@ -106,6 +111,34 @@ export function startTerryHttpServer(config: {
 
   const bridge = new TerryBridge({ db: config.db, secureTokenEnvVar: "TERRY_SECURE_TOKEN" });
   const multimodal = config.multimodal ?? new TerryMultimodal();
+  // Commercial drafting uses the same loopback-only Qwen provider as the agent workers.
+  // It deliberately has no cloud fallback and creates reviewable drafts only.
+  const inferenceProvidersPath = join(process.env.HOME || process.cwd(), ".automaton", "inference-providers.json");
+  const commercialProviders = ProviderRegistry.fromConfig(inferenceProvidersPath);
+  commercialProviders.configureQwenLocalOnly();
+  const commercialInference = new UnifiedInferenceClient(commercialProviders);
+  const commercial = new TerrackiaCommercialEngine(config.db, {
+    chat: async (input) => {
+      const result = await commercialInference.chat({
+        tier: input.tier || "reasoning",
+        messages: input.messages,
+        maxTokens: input.maxTokens,
+        temperature: input.temperature,
+      });
+      return { content: result.content, metadata: { modelId: result.metadata.modelId } };
+    },
+  });
+  const marketing = new TerrackiaMarketingStudio(config.db, {
+    chat: async (input) => {
+      const result = await commercialInference.chat({
+        tier: input.tier || "reasoning",
+        messages: input.messages,
+        maxTokens: input.maxTokens,
+        temperature: input.temperature,
+      });
+      return { content: result.content, metadata: { modelId: result.metadata.modelId } };
+    },
+  });
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
@@ -200,6 +233,34 @@ export function startTerryHttpServer(config: {
           approval: "not_required",
           executionScope: task.executionScope,
         });
+      }
+
+      if (url.pathname.startsWith("/v1/commercial/")) {
+        if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Unauthorized" });
+        if (req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
+        const input = await readBody(req, 128 * 1024);
+        if (url.pathname === "/v1/commercial/product-drafts") {
+          const draft = await commercial.createProductDraft(input);
+          return send(res, 201, { draft });
+        }
+        if (url.pathname === "/v1/commercial/sales-pages") {
+          if (typeof input.productId !== "string" || typeof input.priceLabel !== "string" ||
+              typeof input.audience !== "string" || typeof input.primaryOutcome !== "string") {
+            return send(res, 400, { error: "Invalid sales-page draft request" });
+          }
+          const draft = await commercial.createSalesPageDraft(input.productId, {
+            priceLabel: input.priceLabel,
+            audience: input.audience,
+            primaryOutcome: input.primaryOutcome,
+            objections: Array.isArray(input.objections) ? input.objections.filter((v: unknown) => typeof v === "string").slice(0, 12) : [],
+          });
+          return send(res, 201, { draft });
+        }
+        if (url.pathname === "/v1/commercial/campaign-drafts") {
+          const draft = await marketing.createCampaignDraft(input);
+          return send(res, 201, { draft });
+        }
+        return send(res, 404, { error: "Commercial route not found" });
       }
 
       if (url.pathname.startsWith("/v1/gateway/")) {
