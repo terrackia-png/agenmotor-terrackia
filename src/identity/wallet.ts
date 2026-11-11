@@ -43,6 +43,11 @@ export function getAgenmotorDir(): string {
   return AGENMOTOR_DIR;
 }
 
+/** @deprecated Use getAgenmotorDir; retained for existing integrations. */
+export function getAutomatonDir(): string {
+  return getAgenmotorDir();
+}
+
 export function getWalletPath(): string {
   return WALLET_FILE;
 }
