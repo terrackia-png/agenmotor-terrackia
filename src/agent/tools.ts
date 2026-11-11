@@ -187,7 +187,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
       execute: async (args, ctx) => {
         const filePath = args.path as string;
         try {
-          await writeWorkspaceFile(filePath, String(args.content ?? ""));
+          await writeWorkspaceFile(filePath, String(args.content ?? ""), ctx.db, "Main Terry agent workspace write");
           return `File written in protected local workspace: ${filePath}`;
         } catch (error) {
           return "Blocked: " + (error instanceof Error ? error.message : String(error));
