@@ -121,7 +121,7 @@ const server = createServer(async (req, res) => {
       try { token = await readJarvisToken(); if (!token) throw new Error("empty"); }
       catch { return send(res, 503, { error: "Iniciá Agenmotor para generar el token local de Terry." }); }
 
-      const safeLocalScope = task.executionScope === "local_analysis" || task.executionScope === "local_read";
+      const safeLocalScope = task.executionScope === "local_analysis" || task.executionScope === "local_read" || task.executionScope === "local_write";
       if (safeLocalScope) {
         const approval = { id: randomUUID(), taskId: task.id, status: "approved", description: `Ejecución local automática: ${task.title}`, createdAt: new Date().toISOString() };
         try {
