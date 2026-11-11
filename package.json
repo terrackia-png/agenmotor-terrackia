@@ -20,8 +20,7 @@
     }
   },
   "bin": {
-    "agenmotor": "dist/index.js",
-    "automaton": "dist/index.js"
+    "agenmotor": "dist/index.js"
   },
   "repository": {
     "type": "git",
