@@ -15,11 +15,11 @@ const MAX_BODY_BYTES = 16_384;
 
 function loadOrCreateSecret(): string {
   const tokenPath = resolve(
-    process.env.TERRY_TOKEN_FILE || process.env.TERRY_TOKEN_FILE || join(getAutomatonDir(), "terry-secure-token"),
+    process.env.TERRY_TOKEN_FILE || join(getAutomatonDir(), "terry-secure-token"),
   );
   mkdirSync(dirname(tokenPath), { recursive: true, mode: 0o700 });
 
-  let token = process.env.TERRY_SECURE_TOKEN?.trim() || ;
+  let token = process.env.TERRY_SECURE_TOKEN?.trim() || "";
   if (!token) {
     try {
       token = readFileSync(tokenPath, "utf8").trim();
