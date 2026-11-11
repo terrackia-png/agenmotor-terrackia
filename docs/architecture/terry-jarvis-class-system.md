@@ -1,6 +1,6 @@
-# Terry — JARVIS-class personal AI system
+# Terry — Terry-class personal AI system
 
-Status: expanded product vision and implementation contract. "JARVIS-class" means a broad, integrated, natural-language computer and environment operator inspired by the fictional assistant in Iron Man. It is a target, not a claim that current software can reproduce fictional omniscience, perfect prediction, holography, robotics, or armor control.
+Status: expanded product vision and implementation contract. "Terry-class" means a broad, integrated, natural-language computer and environment operator inspired by the fictional assistant in Iron Man. It is a target, not a claim that current software can reproduce fictional omniscience, perfect prediction, holography, robotics, or armor control.
 
 ## Core identity
 
@@ -12,7 +12,7 @@ Terry has two complementary command domains:
 
 The same Terry identity, memory, task ledger, permissions, and audit history should span both domains.
 
-## JARVIS-inspired capability catalogue
+## Terry capability capability catalogue
 
 ### A. Natural interaction and intelligence
 - Natural voice conversation, streaming spoken responses, interruption/barge-in, push-to-talk and optional wake word.
@@ -64,7 +64,7 @@ The same Terry identity, memory, task ledger, permissions, and audit history sho
 - **Terry Core:** persistent identity, intent understanding, planner, policy engine, task graph, memory interface and reporting.
 - **Local inference:** Qwen through the configured OpenAI-compatible llama.cpp endpoint; the provider configuration must have one source of truth. No silent cloud/Conway fallback.
 - **Agenmotor execution:** tool registry, ReAct/task loop, specialist workers, orchestration, queues, retries, cancellation and durable state.
-- **JarvisBridge / Terry Bridge:** authenticated loopback API for voice/UI and desktop interaction; no unauthenticated network binding. Migrate legacy naming without breaking approval semantics.
+- **TerryBridge / Terry Bridge:** authenticated loopback API for voice/UI and desktop interaction; no unauthenticated network binding. Migrate legacy naming without breaking approval semantics.
 - **Multimodal layer:** speech-to-text, text-to-speech, screenshot/image understanding, optional camera/video and image/3D generation through explicitly configured local or approved tools.
 - **Desktop HUD:** live status, listening/speaking state, task board, agent activity, approvals, alerts, system telemetry, artifacts and audit timeline. The UI is a control surface, not a substitute for real backend behavior.
 - **Device adapters:** optional, individually paired connectors with capability declarations and policy enforcement.
@@ -119,9 +119,9 @@ Terry may autonomously complete all permitted internal steps and prepare approva
 - Explicit per-device safety and failure policies.
 
 
-## Spanish JARVIS-inspired voice identity
+## Spanish Terry capability voice identity
 
-Terry's default spoken voice should evoke the *style* of J.A.R.V.I.S. without copying a protected voice performance or pretending to be the film character:
+Terry's default spoken voice should evoke the *style* of the fictional assistant without copying a protected voice performance or pretending to be the film character:
 - Spanish-language male-presenting voice, low-to-mid-low register, warm, composed, polished and confident.
 - Refined, precise diction; measured pace; subtle British-inspired restraint in delivery, while speaking idiomatic, natural Spanish. Do not force a British accent onto Spanish phonetics.
 - Neutral Latin American Spanish as the default pronunciation, with natural Argentine comprehension and vocabulary when speaking with the user.
@@ -138,7 +138,7 @@ Implementation requirements:
 5. Do not claim the film actor's exact voice or clone a real actor. Target the broad vocal qualities above.
 6. Acceptance test: user gives a multi-step instruction in Spanish by voice; Terry transcribes accurately, confirms only ambiguous/high-impact details, executes permitted work, speaks concise progress, can be interrupted, and reads the final result naturally in Spanish.
 
-## Definition of JARVIS-class success
+## Definition of Terry-class success
 
 A controlled end-to-end demonstration must show Terry receiving a natural-language goal, clarifying only truly missing essentials, planning tasks, researching with citations, delegating to multiple workers, creating a real artifact, running independent QA, correcting a detected defect, operating approved local tools, presenting an external-action approval, executing only after approval, recovering after restart, and producing an auditable report.
 
