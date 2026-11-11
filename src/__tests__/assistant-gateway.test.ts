@@ -6,6 +6,12 @@ describe("local assistant gateway foundations", () => {
     expect(buildAssistantSystemPrompt()).toContain("same language as the user's latest message");
   });
 
+  it("uses Terry as the canonical assistant identity", () => {
+    const prompt = buildAssistantSystemPrompt();
+    expect(prompt).toContain("You are Terry");
+    expect(prompt).not.toContain("JARVIS");
+  });
+
   it("accepts only local HTTP service URLs", () => {
     expect(isLoopbackUrl("http://127.0.0.1:8080")).toBe(true);
     expect(isLoopbackUrl("http://localhost:8081")).toBe(true);
