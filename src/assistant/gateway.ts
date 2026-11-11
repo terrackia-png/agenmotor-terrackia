@@ -7,6 +7,8 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { TerrackiaCommercialEngine, type CommercialInference, type CommercialSqlite } from "../commercial/engine.js";
+import { TerrackiaMarketingStudio, type MarketingInference, type MarketingSqlite } from "../commercial/marketing.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -114,6 +116,8 @@ export class AssistantGateway {
   private readonly port: number;
   private readonly token?: string;
   private readonly fetcher: typeof fetch;
+  private readonly commercial: TerrackiaCommercialEngine;
+  private readonly marketing: TerrackiaMarketingStudio;
   private server?: Server;
 
   constructor(options: AssistantGatewayOptions) {
@@ -123,6 +127,14 @@ export class AssistantGateway {
     this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
     this.token = options.token ?? process.env.ASSISTANT_API_TOKEN;
     this.fetcher = options.fetcher || fetch;
+    this.commercial = new TerrackiaCommercialEngine(
+      this.db.raw as unknown as CommercialSqlite,
+      this.inference as unknown as CommercialInference,
+    );
+    this.marketing = new TerrackiaMarketingStudio(
+      this.db.raw as unknown as MarketingSqlite,
+      this.inference as unknown as MarketingInference,
+    );
 
     // Port 0 asks the operating system for an ephemeral port; useful for safe tests.
     if (!Number.isInteger(this.port) || this.port < 0 || this.port > 65535) {
@@ -241,6 +253,12 @@ export class AssistantGateway {
         await this.vision(request, response);
       } else if (pathname === "/v1/research") {
         await this.research(request, response);
+      } else if (pathname === "/v1/commercial/product-drafts") {
+        await this.createProductDraft(request, response);
+      } else if (pathname === "/v1/commercial/sales-pages") {
+        await this.createSalesPageDraft(request, response);
+      } else if (pathname === "/v1/commercial/campaign-drafts") {
+        await this.createCampaignDraft(request, response);
       } else {
         writeJson(response, 404, { error: "NOT_FOUND" });
       }
@@ -326,6 +344,66 @@ export class AssistantGateway {
       sessionId,
       languageMode: "automatic",
     });
+  }
+
+  private async createProductDraft(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const body = await readJson(request);
+    if (typeof body.title !== "string" || typeof body.audience !== "string" ||
+        typeof body.promise !== "string" ||
+        !["ebook", "template", "kit", "course"].includes(String(body.format))) {
+      throw new Error("INVALID_PRODUCT_DRAFT_REQUEST");
+    }
+    const draft = await this.commercial.createProductDraft({
+      title: body.title,
+      audience: body.audience,
+      promise: body.promise,
+      format: body.format as "ebook" | "template" | "kit" | "course",
+      language: typeof body.language === "string" ? body.language : "es",
+      constraints: Array.isArray(body.constraints)
+        ? body.constraints.filter((item): item is string => typeof item === "string").slice(0, 20)
+        : [],
+    });
+    writeJson(response, 201, draft);
+  }
+
+  private async createSalesPageDraft(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const body = await readJson(request);
+    if (typeof body.productId !== "string" || typeof body.priceLabel !== "string" ||
+        typeof body.audience !== "string" || typeof body.primaryOutcome !== "string") {
+      throw new Error("INVALID_SALES_PAGE_REQUEST");
+    }
+    const draft = await this.commercial.createSalesPageDraft(body.productId, {
+      priceLabel: body.priceLabel,
+      audience: body.audience,
+      primaryOutcome: body.primaryOutcome,
+      objections: Array.isArray(body.objections)
+        ? body.objections.filter((item): item is string => typeof item === "string").slice(0, 12)
+        : [],
+    });
+    writeJson(response, 201, draft);
+  }
+
+  private async createCampaignDraft(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const body = await readJson(request);
+    if (typeof body.productName !== "string" || typeof body.audience !== "string" ||
+        typeof body.differentiator !== "string" ||
+        !["tiktok", "reels", "shorts", "multi"].includes(String(body.channel))) {
+      throw new Error("INVALID_CAMPAIGN_REQUEST");
+    }
+    const draft = await this.marketing.createCampaignDraft({
+      productName: body.productName,
+      audience: body.audience,
+      differentiator: body.differentiator,
+      channel: body.channel as "tiktok" | "reels" | "shorts" | "multi",
+      tone: typeof body.tone === "string" ? body.tone : undefined,
+      virtualActor: body.virtualActor && typeof body.virtualActor === "object"
+        ? {
+            description: String((body.virtualActor as Record<string, unknown>).description || ""),
+            brandRole: String((body.virtualActor as Record<string, unknown>).brandRole || ""),
+          }
+        : undefined,
+    });
+    writeJson(response, 201, draft);
   }
 
   private async transcribe(request: IncomingMessage, response: ServerResponse): Promise<void> {
