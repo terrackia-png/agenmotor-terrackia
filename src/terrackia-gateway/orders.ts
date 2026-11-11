@@ -11,7 +11,7 @@ export class OrderService {
     private policies: Map<string, AgentSpendPolicy>,
     private usage: (agentId: string, currency: Currency) => { dailyMinor: number; monthlyMinor: number },
     private humanApprovalRequired = true,
-    private db?: Database,
+    private db?: Database.Database,
   ) {
     if (!db) return;
     db.exec("CREATE TABLE IF NOT EXISTS gateway_orders (" +
