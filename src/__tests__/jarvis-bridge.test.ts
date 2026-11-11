@@ -80,6 +80,34 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
     expect(taskInDb.status).toBe("awaiting_approval");
   });
 
+  it("encola automáticamente análisis local seguro sin token ni aprobación manual", async () => {
+    const res = await bridge.submitTask({
+      token: MOCK_TOKEN,
+      goalId: "goal_001",
+      title: "Analizar archivos locales",
+      metadata: { executionScope: "local_analysis" }
+    });
+
+    expect(res.status).toBe("queued");
+    expect(res.approvalToken).toBeUndefined();
+    const taskInDb = db.prepare("SELECT status, result FROM task_graph WHERE id = ?").get(res.taskId);
+    expect(taskInDb.status).toBe("pending");
+    expect(taskInDb.result).toBeNull();
+  });
+
+  it("mantiene aprobación humana para acciones externas y financieras", async () => {
+    for (const executionScope of ["external", "financial"] as const) {
+      const res = await bridge.submitTask({
+        token: MOCK_TOKEN,
+        goalId: "goal_001",
+        title: `Acción protegida ${executionScope}`,
+        metadata: { executionScope }
+      });
+      expect(res.status).toBe("awaiting_approval");
+      expect(res.approvalToken).toBeDefined();
+    }
+  });
+
   it("debe consumir el token de aprobación y rechazar su reutilización", async () => {
     const res = await bridge.submitTask({
       token: MOCK_TOKEN,
