@@ -53,8 +53,7 @@ $Base44Linked = Test-Path (Join-Path $RepoRoot "base44\.app.jsonc")
 
 $HomeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
 if (-not $env:AGENMOTOR_HOME) {
-    $PrimaryAgenmotorDir = Join-Path $HomeDir ".agenmotor"
-        $env:AGENMOTOR_HOME = $PrimaryAgenmotorDir
+    $env:AGENMOTOR_HOME = Join-Path $HomeDir ".agenmotor"
 }
 $CorepackCommand = Get-Command corepack.cmd -ErrorAction SilentlyContinue
 if ($CorepackCommand) {
