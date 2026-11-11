@@ -183,12 +183,14 @@ export function startTerryHttpServer(config: {
           if (!submitted.approvalToken) {
             return send(res, 500, { error: "A one-use approval token was not issued" });
           }
-          // External and financial tasks reach this endpoint only after the local UI approval.
-          const approved = bridge.approveTask(submitted.taskId, submitted.approvalToken);
+          // Never approve inside the submission request. A separate human-controlled
+          // approval action must consume this one-use token.
           return send(res, 202, {
             taskId: submitted.taskId,
-            status: "pending",
-            approval: approved.status,
+            status: "awaiting_approval",
+            approval: "required",
+            approvalToken: submitted.approvalToken,
+            message: submitted.message,
           });
         }
 
