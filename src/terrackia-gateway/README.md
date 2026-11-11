@@ -15,6 +15,12 @@ This package is intentionally **not connected to live money by default**.
 - The local health endpoint reports Gateway core availability separately from runtime connectivity; do not treat core files being present as a live payment integration.
 - The current UI displays this distinction. Persistent ledger, authenticated Gateway HTTP routes and worker policy wiring remain required before operational wallet use.
 
+## Agent execution policy
+- `local_analysis` and `local_read` tasks enter the worker queue automatically.
+- `local_write`, `external` and `financial` tasks require the existing one-use human approval.
+- The runtime rejects obvious side-effect verbs when a task claims a safe local scope. The tool-level policy engine remains the enforcement boundary; scope labels alone do not authorize payments, publishing or unrestricted file access.
+- Old tasks without an explicit scope default to `external` and keep the approval path.
+
 ## Safety gates
 - Human approval is required by default in `OrderService`.
 - Agent policies must explicitly enable wallet, currencies, rails and limits.
