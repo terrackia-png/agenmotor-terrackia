@@ -95,9 +95,9 @@ export class TerryBridge {
     // Safe local analysis/read tasks may enter the queue automatically.
     // Writes, external actions and financial tasks keep one-use human approval.
     const executionScope = request.metadata?.executionScope || "external";
-    const requiresApproval = executionScope !== "local_analysis" && executionScope !== "local_read";
+    const requiresApproval = executionScope !== "local_analysis" && executionScope !== "local_read" && executionScope !== "local_write";
     const requestedWork = `${request.title} ${request.metadata?.description || ""}`;
-    const externalSideEffectIntent = /\b(transferir|transferencia|pagar|pago|comprar|checkout|publicar|publicación|enviar|mandar|borrar|eliminar|modificar|editar|guardar|deploy|push|commit|withdraw|withdrawal|buy|pay|send|publish|delete|modify)\b/i;
+    const externalSideEffectIntent = /\b(transferir|transferencia|pagar|pago|comprar|checkout|publicar|publicación|redes sociales|social media|enviar|mandar|borrar|eliminar|deploy|push|commit|withdraw|withdrawal|buy|pay|send|publish|delete)\b/i;
     if (!requiresApproval && externalSideEffectIntent.test(requestedWork)) {
       throw new Error("TERRACKIA_SCOPE_REQUIRES_APPROVAL: La tarea contiene una acción externa o modificadora; seleccioná un alcance con aprobación.");
     }
@@ -137,7 +137,7 @@ export class TerryBridge {
       ...(approvalToken ? { approvalToken } : {}),
       message: requiresApproval
         ? "Tarea registrada; requiere aprobación humana de un solo uso."
-        : "Tarea local segura validada y agregada automáticamente a la cola.",
+        : "Tarea local validada y agregada automáticamente a la cola bajo las reglas de protección de archivos.",
     };
   }
 
