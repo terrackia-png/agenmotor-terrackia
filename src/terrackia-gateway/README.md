@@ -7,15 +7,15 @@ This package is intentionally **not connected to live money by default**.
 - `ledger.ts`: integer minor-unit ledger with no negative balances and idempotent entry IDs.
 - `agent-wallet.ts`: agent balance queries and future payment intents (not payment execution).
 - `providers/mercadopago.ts`: Checkout Pro preference creation + webhook signature verifier.
-- `webhooks/mercadopago.ts`: signature verification, authoritative payment lookup at MP, idempotent credit.
+- `webhooks/mercadopago.ts`: signature verification, authoritative payment lookup at MP, amount/order matching and idempotent order settlement. Customer revenue is not credited to an agent's spendable wallet.
 - `providers/airtm.ts`: disabled adapter placeholder pending Airtm's verified merchant API contract.
 
-## Safety gates
+## Integration status\n- Terry is the canonical assistant identity in the conversational system prompt and frontend branding. The legacy JARVIS bridge path/token names remain for compatibility.\n- The local health endpoint reports Gateway core availability separately from runtime connectivity; do not treat core files being present as a live payment integration.\n- The current UI displays this distinction. Persistent ledger, authenticated Gateway HTTP routes and worker policy wiring remain required before operational wallet use.\n\n## Safety gates
 - Human approval is required by default in `OrderService`.
 - Agent policies must explicitly enable wallet, currencies, rails and limits.
-- Webhook credits only after signature validation **and** querying MP's API.
+- Webhook settlement occurs only after signature validation, querying MP's API, matching the order, currency and exact amount, and confirming the order is in `processing`.
 - Never accept browser redirects as payment proof.
 - Airtm stays disabled; do not guess endpoints or automate settlements.
-- This in-memory ledger is a development foundation, not production accounting. Persist with transactional DB, reconciliation, audit logs and concurrency controls before real funds.
+- Gateway core is not yet mounted as a live HTTP API for the UI. The ledger and order service are in-memory development foundations, not production accounting. Persist with transactional DB, reconciliation, audit logs and concurrency controls before real funds.
 - Secrets belong in backend environment variables only; never commit them:
   `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`, `MP_WEBHOOK_URL`, `MP_SUCCESS_URL`, `MP_CANCEL_URL`, `MP_PENDING_URL`.
