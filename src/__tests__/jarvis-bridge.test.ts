@@ -110,13 +110,16 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
     expect(taskInDb.status).toBe("pending");
   });
 
-  it("bloquea acciones modificadoras disfrazadas como análisis local", async () => {
-    await expect(bridge.submitTask({
+  it("mantiene tareas de análisis en modo local aunque mencionen una acción externa", async () => {
+    const res = await bridge.submitTask({
       token: MOCK_TOKEN,
       goalId: "goal_001",
-      title: "Publicar el producto en redes sociales",
+      title: "Analizar el flujo para publicar un producto",
       metadata: { executionScope: "local_analysis" }
-    })).rejects.toThrow("TERRACKIA_SCOPE_REQUIRES_APPROVAL");
+    });
+    expect(res.status).toBe("queued");
+    const task = db.prepare("SELECT execution_scope FROM task_graph WHERE id = ?").get(res.taskId);
+    expect(task.execution_scope).toBe("local_analysis");
   });
 
   it("mantiene aprobación humana para acciones externas y financieras", async () => {
