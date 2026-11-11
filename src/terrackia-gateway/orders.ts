@@ -35,7 +35,9 @@ export class OrderService {
       "INSERT INTO gateway_orders(id,agent_id,idempotency_key,status,currency,amount_minor,rail,order_json,created_at,updated_at) " +
       "VALUES(@id,@agentId,@idempotencyKey,@status,@currency,@amountMinor,@rail,@orderJson,@createdAt,@updatedAt) " +
       "ON CONFLICT(id) DO UPDATE SET status=excluded.status,order_json=excluded.order_json,updated_at=excluded.updated_at"
-    ).run({...order, orderJson: JSON.stringify(order)});
+    ).run({id:order.id,agentId:order.agentId,idempotencyKey:order.idempotencyKey,status:order.status,
+        currency:order.currency,amountMinor:order.amountMinor,rail:order.rail,orderJson:JSON.stringify(order),
+        createdAt:order.createdAt,updatedAt:order.updatedAt});
   }
 
   create(input: {
