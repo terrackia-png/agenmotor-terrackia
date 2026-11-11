@@ -47,8 +47,8 @@ export class TerrackiaMarketingStudio {
       ? "Virtual actor: " + brief.virtualActor.description + ". Brand role: " + brief.virtualActor.brandRole
       : "No virtual actor requested.";
     const prompt = [
-      "You are the creative studio for Terrackia. Produce a Spanish campaign package in Markdown.",
-      "Include 10 opening hooks, 3 short scripts (15-30 seconds), shot lists, captions, CTA variants, a visual-generation prompt, and a fact-check checklist.",
+      "You are the creative studio for Terrackia. Produce a fully localized campaign package in es (neutral Spanish), en (international English) and pt-BR (Brazilian Portuguese). Localize idioms, hooks and CTAs rather than literal translations.",
+      "For each locale include 10 opening hooks, 3 short scripts (15-30 seconds), shot lists, captions and CTA variants; also include one shared visual-generation prompt and a fact-check checklist.",
       "Optimize for TikTok, Instagram Reels and YouTube Shorts as specified.",
       "If a virtual actor is requested, make the character clearly fictional and label the character/content as AI-generated in the publication notes.",
       "Never imitate a real person's face, voice, identity or mannerisms. Never invent testimonials, first-person customer experiences, product outcomes or endorsements.",
