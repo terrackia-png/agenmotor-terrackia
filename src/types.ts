@@ -1,5 +1,5 @@
 /**
- * Conway Automaton - Type Definitions
+ * Agenmotor - Shared Type Definitions
  *
  * All shared interfaces for the sovereign AI agent runtime.
  */
@@ -7,9 +7,6 @@
 import type { PrivateKeyAccount, Address } from "viem";
 
 // ─── Identity ────────────────────────────────────────────────────
-
-/** @deprecated Use AgenmotorConfig. */
-export type AutomatonConfig = AgenmotorConfig;
 
 export interface AutomatonIdentity {
   name: string;
