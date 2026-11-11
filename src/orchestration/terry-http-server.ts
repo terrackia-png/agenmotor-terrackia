@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import type Database from "better-sqlite3";
 import { createLogger } from "../observability/logger.js";
 import { TerryBridge } from "./terry-bridge.js";
-import { getAutomatonDir } from "../identity/wallet.js";
+import { getAgenmotorDir } from "../identity/wallet.js";
 import { createTerrackiaGateway } from "../terrackia-gateway/runtime.js";
 import { GatewayError, type AgentSpendPolicy, type Currency } from "../terrackia-gateway/types.js";
 
@@ -17,7 +17,7 @@ const MAX_BODY_BYTES = 16_384;
 
 function loadOrCreateSecret(): string {
   const tokenPath = resolve(
-    process.env.TERRY_TOKEN_FILE || join(getAutomatonDir(), "terry-secure-token"),
+    process.env.TERRY_TOKEN_FILE || join(getAgenmotorDir(), "terry-secure-token"),
   );
   mkdirSync(dirname(tokenPath), { recursive: true, mode: 0o700 });
 
@@ -86,7 +86,7 @@ export function startTerryHttpServer(config: {
   gateway?: ReturnType<typeof createTerrackiaGateway>;
 }): { close: () => void; port: number } {
   loadOrCreateSecret();
-  const port = config.port ?? Number(process.env.TERRY_BRIDGE_PORT || process.env.TERRY_BRIDGE_PORT || DEFAULT_PORT);
+  const port = config.port ?? Number(process.env.TERRY_HTTP_PORT || process.env.TERRY_BRIDGE_PORT || DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("TERRY_BRIDGE_PORT must be a valid TCP port");
   }
