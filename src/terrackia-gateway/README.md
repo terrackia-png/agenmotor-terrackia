@@ -10,7 +10,12 @@ This package is intentionally **not connected to live money by default**.
 - `webhooks/mercadopago.ts`: signature verification, authoritative payment lookup at MP, amount/order matching and idempotent order settlement. Customer revenue is not credited to an agent's spendable wallet.
 - `providers/airtm.ts`: disabled adapter placeholder pending Airtm's verified merchant API contract.
 
-## Integration status\n- Terry is the canonical assistant identity in the conversational system prompt and frontend branding. The legacy JARVIS bridge path/token names remain for compatibility.\n- The local health endpoint reports Gateway core availability separately from runtime connectivity; do not treat core files being present as a live payment integration.\n- The current UI displays this distinction. Persistent ledger, authenticated Gateway HTTP routes and worker policy wiring remain required before operational wallet use.\n\n## Safety gates
+## Integration status
+- Terry is the canonical assistant identity in the conversational system prompt and frontend branding. The legacy JARVIS bridge path/token names remain for compatibility.
+- The local health endpoint reports Gateway core availability separately from runtime connectivity; do not treat core files being present as a live payment integration.
+- The current UI displays this distinction. Persistent ledger, authenticated Gateway HTTP routes and worker policy wiring remain required before operational wallet use.
+
+## Safety gates
 - Human approval is required by default in `OrderService`.
 - Agent policies must explicitly enable wallet, currencies, rails and limits.
 - Webhook settlement occurs only after signature validation, querying MP's API, matching the order, currency and exact amount, and confirming the order is in `processing`.
