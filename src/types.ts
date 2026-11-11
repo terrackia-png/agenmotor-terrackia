@@ -8,6 +8,9 @@ import type { PrivateKeyAccount, Address } from "viem";
 
 // ─── Identity ────────────────────────────────────────────────────
 
+/** @deprecated Use AgenmotorConfig. */
+export type AutomatonConfig = AgenmotorConfig;
+
 export interface AutomatonIdentity {
   name: string;
   address: Address;
@@ -31,9 +34,7 @@ export interface ProvisionResult {
 
 // ─── Configuration ───────────────────────────────────────────────
 
-export type AgenmotorConfig = AutomatonConfig;
-
-export interface AutomatonConfig {
+export interface AgenmotorConfig {
   name: string;
   genesisPrompt: string;
   creatorMessage?: string;
