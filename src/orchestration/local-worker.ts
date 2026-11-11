@@ -156,6 +156,10 @@ async function localReadFile(filePath: string): Promise<string> {
   return fs.readFile(real, "utf8");
 }
 
+export const runSafeLocalCommand = localExec;
+export const writeWorkspaceFile = localWriteFile;
+export const readWorkspaceFile = localReadFile;
+
 const logger = createLogger("orchestration.local-worker");
 
 const MAX_TURNS = 25;
