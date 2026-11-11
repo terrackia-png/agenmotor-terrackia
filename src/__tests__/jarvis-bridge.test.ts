@@ -12,6 +12,7 @@ describe("JarvisBridge - Suite de Pruebas Unitarias e Integración", () => {
     db = new Database(":memory:");
     db.pragma("foreign_keys = ON");
     db.exec(MIGRATION_V9);
+    db.exec(MIGRATION_V11);
 
     db.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES (?, 'goal', 'desc', 'active', datetime('now'))").run("goal_001");
 
