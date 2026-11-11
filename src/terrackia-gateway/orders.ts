@@ -44,15 +44,27 @@ export class OrderService {
     agentId: string; idempotencyKey: string; amountMinor: number; currency: Currency;
     rail: PaymentRail; purpose: string; customerId?: string;
   }): Order {
+    const execute=()=>this.createInTransaction(input);
+    return this.db ? this.db.transaction(execute).immediate() : execute();
+  }
+
+  private createInTransaction(input: {
+    agentId: string; idempotencyKey: string; amountMinor: number; currency: Currency;
+    rail: PaymentRail; purpose: string; customerId?: string;
+  }): Order {
     if (!input.agentId?.trim() || !input.idempotencyKey?.trim() || !input.purpose?.trim())
       throw new GatewayError("ORDER_INPUT", "Agent, idempotency key and purpose are required");
     const scopedKey = this.scopedKey(input.agentId, input.idempotencyKey);
-    const existingId = this.keys.get(scopedKey);
-    if (existingId) {
-      const existing = this.orders.get(existingId)!;
+    const stored=this.db?.prepare("SELECT order_json FROM gateway_orders WHERE agent_id=? AND idempotency_key=?")
+      .get(input.agentId,input.idempotencyKey) as {order_json:string}|undefined;
+    const existingId = stored ? undefined : this.keys.get(scopedKey);
+    if (stored || existingId) {
+      const existing = stored ? JSON.parse(stored.order_json) as Order : this.orders.get(existingId!)!;
       const same = existing.amountMinor === input.amountMinor && existing.currency === input.currency
         && existing.rail === input.rail && existing.purpose === input.purpose && existing.customerId === input.customerId;
       if (!same) throw new GatewayError("IDEMPOTENCY_CONFLICT", "Idempotency key was already used with different order data", 409);
+      this.orders.set(existing.id,existing);
+      this.keys.set(scopedKey,existing.id);
       return {...existing};
     }
     const policy = this.policies.get(input.agentId);
@@ -62,12 +74,7 @@ export class OrderService {
     const order: Order = {...input,id:randomUUID(),idempotencyKey:input.idempotencyKey,
       status:approvalRequired ? "pending_approval" : "approved",createdAt:now,updatedAt:now,
       approval:{required:approvalRequired}};
-    if (this.db) {
-      const save = this.db.transaction(() => {
-        this.persist(order);
-      });
-      save.immediate();
-    }
+    this.persist(order);
     this.orders.set(order.id, order);
     this.keys.set(scopedKey, order.id);
     return {...order};
