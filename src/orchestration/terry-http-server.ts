@@ -13,6 +13,7 @@ import { ProviderRegistry } from "../inference/provider-registry.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { TerrackiaCommercialEngine } from "../commercial/engine.js";
 import { TerrackiaMarketingStudio } from "../commercial/marketing.js";
+import { initializeMarketResearch, getMarketResearchSnapshot } from "../commercial/market-research.js";
 
 const logger = createLogger("terry-http");
 const HOST = "127.0.0.1";
@@ -110,6 +111,7 @@ export function startTerryHttpServer(config: {
 
   const bridge = new TerryBridge({ db: config.db, secureTokenEnvVar: "TERRY_SECURE_TOKEN" });
   const multimodal = config.multimodal ?? new TerryMultimodal();
+  initializeMarketResearch(config.db);
   // Commercial drafting uses the same loopback-only Qwen provider as the agent workers.
   // It deliberately has no cloud fallback and creates reviewable drafts only.
   const inferenceProvidersPath = join(process.env.HOME || process.cwd(), ".automaton", "inference-providers.json");
@@ -232,6 +234,31 @@ export function startTerryHttpServer(config: {
           approval: "not_required",
           executionScope: task.executionScope,
         });
+      }
+
+      if (url.pathname.startsWith("/v1/research/")) {
+        if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Unauthorized" });
+        if (req.method === "GET" && url.pathname === "/v1/research/market-snapshot") {
+          return send(res, 200, getMarketResearchSnapshot(config.db));
+        }
+        if (req.method === "POST" && url.pathname === "/v1/research/flowkit-draft") {
+          const draft = await commercial.createProductDraft({
+            title: "FlowKit Local — Automation Workflow Launch Kit",
+            audience: "Independent creators, solo operators and small digital-product teams",
+            promise: "A reusable local-first workflow system for planning, creating, launching and measuring digital products without handing over payment or publishing control",
+            format: "kit",
+            language: "es, en, pt-BR",
+            constraints: [
+              "Produce three localized editions: Spanish, English and Brazilian Portuguese.",
+              "Include workflow blueprints, reviewed n8n examples, content calendar, launch checklist, UTM/conversion tracker, multilingual landing page framework, short-video shot lists and local deployment/rollback guide.",
+              "Do not include tax, legal, accounting, medical, investment or crypto trading advice.",
+              "All external imports, payment setup, publication and deployment remain manual approval gates.",
+              "Mark all price points as hypotheses, not validated market prices."
+            ]
+          });
+          return send(res, 201, { draft, publication: "disabled", humanApprovalRequired: true });
+        }
+        return send(res, 404, { error: "Research route not found" });
       }
 
       if (url.pathname.startsWith("/v1/commercial/")) {
