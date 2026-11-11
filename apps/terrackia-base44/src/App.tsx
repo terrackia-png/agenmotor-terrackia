@@ -54,6 +54,7 @@ export default function App() {
       <label>Descripción<textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={2000} rows={2} /></label>
       <label>Prioridad<select value={priority} onChange={e => setPriority(e.target.value as Task["priority"])}><option value="low">Baja</option><option value="medium">Media</option><option value="high">Alta</option></select></label>
       <label>Alcance de ejecución<select value={executionScope} onChange={e => setExecutionScope(e.target.value as ExecutionScope)}><option value="local_analysis">Análisis local automático</option><option value="local_read">Lectura local automática</option><option value="local_write">Escritura local · requiere aprobación</option><option value="external">Acción externa · requiere aprobación</option><option value="financial">Financiero · requiere aprobación</option></select></label>
+      <p className="muted">Terry ejecuta automáticamente análisis y lecturas locales. Escrituras, publicaciones, pagos y otras acciones externas siguen bajo aprobación.</p>
       <button disabled={busy || !title.trim()}>Crear tarea</button>
     </form></section>
     <section className="panel"><div className="section-head"><h2>Tareas</h2><button className="secondary" onClick={() => void refresh()}>Actualizar</button></div>
