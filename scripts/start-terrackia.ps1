@@ -52,18 +52,20 @@ $DenoCommand = Get-Command deno.exe -ErrorAction SilentlyContinue
 $Base44Linked = Test-Path (Join-Path $RepoRoot "base44\.app.jsonc")
 
 $HomeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
-if (-not $env:AUTOMATON_HOME) {
-    $PrimaryAutomatonDir = Join-Path $HomeDir ".automaton"
-    $LegacyAutomatonDir = Join-Path $env:SystemDrive "root\.automaton"
-    if (Test-Path (Join-Path $PrimaryAutomatonDir "automaton.json")) {
-        $env:AUTOMATON_HOME = $PrimaryAutomatonDir
+if (-not $env:AGENMOTOR_HOME -and -not $env:AUTOMATON_HOME) {
+    $PrimaryAgenmotorDir = Join-Path $HomeDir ".agenmotor"
+    $LegacyAutomatonDir = Join-Path $HomeDir ".automaton"
+    if (Test-Path (Join-Path $PrimaryAgenmotorDir "automaton.json")) {
+        $env:AGENMOTOR_HOME = $PrimaryAgenmotorDir
     } elseif (Test-Path (Join-Path $LegacyAutomatonDir "automaton.json")) {
-        $env:AUTOMATON_HOME = $LegacyAutomatonDir
+        $env:AGENMOTOR_HOME = $LegacyAutomatonDir
     } else {
         $env:AUTOMATON_HOME = $PrimaryAutomatonDir
     }
 }
-if (-not (Test-Path (Join-Path $env:AUTOMATON_HOME "automaton.json"))) {
+if (-not $env:AGENMOTOR_HOME) { $env:AGENMOTOR_HOME = $env:AUTOMATON_HOME }
+$env:AUTOMATON_HOME = $env:AGENMOTOR_HOME # compatibility for legacy internal modules
+if (-not (Test-Path (Join-Path $env:AGENMOTOR_HOME "automaton.json"))) {
     throw ("No se encontró la configuración de Agenmotor: " + (Join-Path $env:AUTOMATON_HOME "automaton.json") + ". Completá el asistente inicial una sola vez y volvé a ejecutar este script.")
 }
 $CorepackCommand = Get-Command corepack.cmd -ErrorAction SilentlyContinue
@@ -121,7 +123,7 @@ try {
     $env:TERRACKIA_LOCAL_ONLY = "true"
     $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
     $env:QWEN_MODEL = $QwenModelPath
-    $env:JARVIS_BRIDGE_PORT = "8788"
+    $env:TERRY_HTTP_PORT = "8788"
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8788/health")) {
         Start-ManagedProcess "Agenmotor-runtime" $Node @("dist/index.js", "--run") $RepoRoot
@@ -165,7 +167,7 @@ try {
         Write-Host "Interfaz Base44: no iniciada (requiere Base44 CLI, Deno y enlace previo)."
     }
     Write-Host "Qwen llama.cpp:                   http://127.0.0.1:8080"
-    Write-Host "Agenmotor/JARVIS API:             http://127.0.0.1:8788/health"
+    Write-Host "Terry API:             http://127.0.0.1:8788/health"
     Write-Host ("Logs: {0}" -f $LogDir)
     if (-not $SkipBrowser) {
         Start-Process "http://127.0.0.1:5173"
