@@ -101,10 +101,8 @@ export function saveConfig(config: AgenmotorConfig): void {
  * Resolve ~ paths to absolute paths.
  */
 export function resolvePath(p: string): string {
-  if (p === "~/.agenmotor" || p.startsWith("~/.agenmotor/") || p.startsWith("~/.agenmotor\\") ||
-      p === "~/.automaton" || p.startsWith("~/.automaton/") || p.startsWith("~/.automaton\\")) {
-    const prefix = p.startsWith("~/.automaton") ? "~/.automaton" : "~/.agenmotor";
-    const suffix = p.slice(prefix.length).replace(/^[/\\\\]/, "");
+  if (p === "~/.agenmotor" || p.startsWith("~/.agenmotor/") || p.startsWith("~/.agenmotor\\\\")) {
+    const suffix = p.slice("~/.agenmotor".length).replace(/^[/\\\\]/, "");
     return suffix ? path.join(getAgenmotorDir(), suffix) : getAgenmotorDir();
   }
   if (p.startsWith("~")) {
