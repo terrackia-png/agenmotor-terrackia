@@ -15,6 +15,7 @@ import { exec as execCb } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../observability/logger.js";
+import { isProtectedFile } from "../self-mod/code.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
@@ -26,9 +27,72 @@ function truncateOutput(text: string, maxLen: number): string {
   return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
 }
 
+const WORKSPACE_ROOT = path.resolve(process.env.TERRACKIA_WORKSPACE_ROOT || process.cwd());
+const MAX_LOCAL_FILE_BYTES = 100_000;
+const MAX_LOCAL_COMMAND_TIMEOUT_MS = 5 * 60_000;
+
+const SAFE_LOCAL_COMMANDS = [
+  /^(pwd|ls|ls -la|git status|git status --short|git diff|git diff --check|git diff --stat|pnpm test|pnpm run typecheck|pnpm run build|pnpm exec tsc --noEmit|npm test|npm run build|npm --prefix apps\/terrackia-base44 run build|node --check apps\/terrackia-base44\/bridge\/server\.mjs)$/,
+  /^ls [A-Za-z0-9_./-]+$/,
+  /^cat [A-Za-z0-9_./-]+$/,
+  /^git diff -- [A-Za-z0-9_./-]+$/,
+  /^git log -[1-9][0-9]? --oneline$/,
+  /^node --check [A-Za-z0-9_./-]+$/,
+  /^pnpm exec vitest run [A-Za-z0-9_./-]+$/,
+];
+
+export function validateLocalWorkerCommand(command: string): string {
+  const normalized = command.trim().replace(/\s+/g, " ");
+  if (normalized.length > 400 || !SAFE_LOCAL_COMMANDS.some((pattern) => pattern.test(normalized))) {
+    throw new Error("LOCAL_COMMAND_BLOCKED: command is outside the local development allowlist");
+  }
+  return normalized;
+}
+
+function isInsideWorkspace(target: string): boolean {
+  const relative = path.relative(WORKSPACE_ROOT, target);
+  return relative === "" || (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative));
+}
+
+function isSensitiveLocalPath(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/").toLowerCase();
+  const parts = normalized.split("/");
+  const base = parts[parts.length - 1] || "";
+  return [".env", "wallet.json", "config.json", "automaton.json"].includes(base)
+    || base.endsWith(".key")
+    || base.endsWith(".pem")
+    || base.startsWith("private-key")
+    || parts.some((part) => [".ssh", ".gnupg", ".gpg", ".aws", ".azure", ".gcloud", ".kube", ".docker"].includes(part));
+}
+
+function resolveWorkspacePath(filePath: string): string {
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    throw new Error("WORKSPACE_PATH_INVALID: file path is required");
+  }
+  const resolved = path.resolve(WORKSPACE_ROOT, filePath);
+  if (!isInsideWorkspace(resolved)) {
+    throw new Error("WORKSPACE_PATH_BLOCKED: path escapes the configured workspace");
+  }
+  return resolved;
+}
+
+async function verifyExistingPath(resolved: string): Promise<string> {
+  const stat = await fs.lstat(resolved);
+  if (stat.isSymbolicLink()) {
+    throw new Error("WORKSPACE_SYMLINK_BLOCKED: symbolic links are not writable or readable by workers");
+  }
+  const real = await fs.realpath(resolved);
+  if (!isInsideWorkspace(real)) {
+    throw new Error("WORKSPACE_PATH_BLOCKED: resolved path escapes the configured workspace");
+  }
+  return real;
+}
+
 function localExec(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
+  const safeCommand = validateLocalWorkerCommand(command);
+  const boundedTimeout = Math.min(Math.max(Number(timeoutMs) || 30_000, 1_000), MAX_LOCAL_COMMAND_TIMEOUT_MS);
   return new Promise((resolve, reject) => {
-    const proc = execCb(command, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    execCb(safeCommand, { cwd: WORKSPACE_ROOT, timeout: boundedTimeout, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       if (error && !stdout && !stderr) {
         reject(error);
         return;
@@ -39,12 +103,50 @@ function localExec(command: string, timeoutMs: number): Promise<{ stdout: string
 }
 
 async function localWriteFile(filePath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, content, "utf8");
+  if (typeof content !== "string" || Buffer.byteLength(content, "utf8") > MAX_LOCAL_FILE_BYTES) {
+    throw new Error("WORKSPACE_WRITE_LIMIT: file content exceeds 100 KB");
+  }
+  const resolved = resolveWorkspacePath(filePath);
+  if (isProtectedFile(resolved) || isSensitiveLocalPath(resolved)) {
+    throw new Error("WORKSPACE_WRITE_BLOCKED: target is a protected or sensitive file");
+  }
+
+  let ancestor = path.dirname(resolved);
+  while (true) {
+    try {
+      const realAncestor = await fs.realpath(ancestor);
+      if (!isInsideWorkspace(realAncestor)) {
+        throw new Error("WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
+      }
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const parent = path.dirname(ancestor);
+      if (parent === ancestor) throw error;
+      ancestor = parent;
+    }
+  }
+
+  await fs.mkdir(path.dirname(resolved), { recursive: true });
+  const realParent = await fs.realpath(path.dirname(resolved));
+  if (!isInsideWorkspace(realParent)) {
+    throw new Error("WORKSPACE_PATH_BLOCKED: parent resolves outside workspace");
+  }
+  try {
+    await verifyExistingPath(resolved);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  await fs.writeFile(resolved, content, { encoding: "utf8", mode: 0o600 });
 }
 
 async function localReadFile(filePath: string): Promise<string> {
-  return fs.readFile(filePath, "utf8");
+  const resolved = resolveWorkspacePath(filePath);
+  if (isSensitiveLocalPath(resolved)) {
+    throw new Error("WORKSPACE_READ_BLOCKED: sensitive files are not available to workers");
+  }
+  const real = await verifyExistingPath(resolved);
+  return fs.readFile(real, "utf8");
 }
 
 const logger = createLogger("orchestration.local-worker");
@@ -288,9 +390,11 @@ complete this task using the tools available to you and then provide your final 
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- Use read_file only to inspect existing files.
-- exec and write_file are intentionally blocked by the Zero-Spend policy; do not call them.
-- Return proposed code or content in your final response; never claim it was saved to disk.
+- You may read and write files only inside the configured project workspace.
+- write_file blocks protected files, credentials, sensitive directories, symlinks, path traversal and files larger than 100 KB.
+- exec is restricted to an explicit local development allowlist (tests, typecheck, build, git status/diff and basic inspection). Arbitrary shell, package installation, network access and destructive commands are blocked.
+- Do not publish, send messages, move money, create payments, change permissions or perform other external actions.
+- Return proposed code or content in your final response only when it was not saved; accurately report files you changed.
 - When done, provide a clear summary of what you accomplished as your final message.
 - If you cannot complete the task, explain why in your final message.
 - Do NOT call tools after you are done. Just give your final text response.
@@ -320,7 +424,7 @@ RULES:
     return [
       {
         name: "exec",
-        description: "Blocked by Zero-Spend policy. Do not call; shell execution requires a separate human approval flow.",
+        description: "Run a restricted local development command: tests, typecheck, build, git status/diff, or basic inspection. Arbitrary shell and network commands are blocked.",
         parameters: {
           type: "object",
           properties: {
@@ -329,13 +433,18 @@ RULES:
           },
           required: ["command"],
         },
-        execute: async (_args) => {
-          return "Blocked: ejecución deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          try {
+            const result = await localExec(String(args.command || ""), Number(args.timeout_ms) || 30_000);
+            return truncateOutput([result.stdout, result.stderr].filter(Boolean).join("\n"), 12_000) || "(command completed with no output)";
+          } catch (error) {
+            return "exec error: " + (error instanceof Error ? error.message : String(error));
+          }
         },
       },
       {
         name: "write_file",
-        description: "Blocked by Zero-Spend policy. Do not call; file writes require a separate human approval flow.",
+        description: "Create or update a file inside the protected project workspace. Sensitive/protected files, symlink escapes and files over 100 KB are blocked.",
         parameters: {
           type: "object",
           properties: {
@@ -344,8 +453,13 @@ RULES:
           },
           required: ["path", "content"],
         },
-        execute: async (_args) => {
-          return "Blocked: escritura deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          try {
+            await localWriteFile(String(args.path || ""), String(args.content ?? ""));
+            return "Wrote file inside workspace: " + String(args.path);
+          } catch (error) {
+            return "write error: " + (error instanceof Error ? error.message : String(error));
+          }
         },
       },
       {
