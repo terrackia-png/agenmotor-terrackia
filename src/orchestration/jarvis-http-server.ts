@@ -4,10 +4,10 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type Database from "better-sqlite3";
 import { createLogger } from "../observability/logger.js";
-import { JarvisBridge } from "./jarvis-bridge.js";
+import { TerryBridge } from "./jarvis-bridge.js";
 import { getAutomatonDir } from "../identity/wallet.js";
 
-const logger = createLogger("jarvis-http");
+const logger = createLogger("terry-http");
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 8788;
 const DEFAULT_GOAL_ID = "terrackia-local-bridge";
@@ -19,7 +19,7 @@ function loadOrCreateSecret(): string {
   );
   mkdirSync(dirname(tokenPath), { recursive: true, mode: 0o700 });
 
-  let token = process.env.JARVIS_SECURE_TOKEN?.trim();
+  let token = process.env.TERRY_SECURE_TOKEN?.trim() || process.env.JARVIS_SECURE_TOKEN?.trim();
   if (!token) {
     try {
       token = readFileSync(tokenPath, "utf8").trim();
@@ -31,6 +31,7 @@ function loadOrCreateSecret(): string {
 
   writeFileSync(tokenPath, token, { encoding: "utf8", mode: 0o600 });
   try { chmodSync(tokenPath, 0o600); } catch { /* Windows ACLs govern access on Windows. */ }
+  process.env.TERRY_SECURE_TOKEN = token;
   process.env.JARVIS_SECURE_TOKEN = token;
   return token;
 }
@@ -61,7 +62,7 @@ function bearerToken(req: IncomingMessage): string {
 }
 
 function isAuthorized(token: string): boolean {
-  const expected = process.env.JARVIS_SECURE_TOKEN || "";
+  const expected = process.env.TERRY_SECURE_TOKEN || process.env.JARVIS_SECURE_TOKEN || "";
   if (!expected || !token) return false;
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(token, "utf8");
@@ -78,7 +79,7 @@ function ensureDefaultGoal(db: Database): string {
   return DEFAULT_GOAL_ID;
 }
 
-export function startJarvisHttpServer(config: {
+export function startTerryHttpServer(config: {
   db: Database;
   port?: number;
 }): { close: () => void; port: number } {
@@ -88,7 +89,7 @@ export function startJarvisHttpServer(config: {
     throw new Error("JARVIS_BRIDGE_PORT must be a valid TCP port");
   }
 
-  const bridge = new JarvisBridge({ db: config.db });
+  const bridge = new TerryBridge({ db: config.db, secureTokenEnvVar: "TERRY_SECURE_TOKEN" });
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://" + HOST + ":" + port);
@@ -181,10 +182,10 @@ export function startJarvisHttpServer(config: {
   });
 
   server.on("error", (error) => {
-    logger.error("Jarvis HTTP bridge failed", error instanceof Error ? error : undefined);
+    logger.error("Terry HTTP bridge failed", error instanceof Error ? error : undefined);
   });
   server.listen(port, HOST, () => {
-    logger.info("Jarvis HTTP bridge listening on http://" + HOST + ":" + port + "; token stored outside repository.");
+    logger.info("Terry HTTP bridge listening on http://" + HOST + ":" + port + "; token stored outside repository.");
   });
 
   return {
@@ -192,3 +193,7 @@ export function startJarvisHttpServer(config: {
     close: () => { server.close(); },
   };
 }
+
+
+// Backward-compatible server export for older startup scripts.
+export const startJarvisHttpServer = startTerryHttpServer;
