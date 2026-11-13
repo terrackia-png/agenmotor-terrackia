@@ -250,6 +250,18 @@ export class ProviderRegistry {
     const baseUrl = normalizedBaseUrl.endsWith("/v1")
       ? normalizedBaseUrl
       : `${normalizedBaseUrl}/v1`;
+    let parsedBaseUrl: URL;
+    try {
+      parsedBaseUrl = new URL(baseUrl);
+    } catch {
+      throw new Error("QWEN_BASE_URL must be a valid loopback HTTP URL.");
+    }
+    if (
+      parsedBaseUrl.protocol !== "http:" ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(parsedBaseUrl.hostname)
+    ) {
+      throw new Error("QWEN_BASE_URL must use loopback HTTP in local-only mode.");
+    }
 
     let local = this.providers.find((provider) => provider.id === "local");
     if (!local) {
