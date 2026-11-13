@@ -53,7 +53,7 @@ export function createInferenceClient(
     }
     localModelCheck = (async () => {
       try {
-        const response = await fetch(`${ollamaBaseUrl.replace(/\\/$/, "")}/v1/models`, {
+        const response = await fetch(`${ollamaBaseUrl.replace(/\/+$/, "")}/v1/models`, {
           signal: AbortSignal.timeout(5_000),
         });
         if (!response.ok) {
@@ -66,7 +66,7 @@ export function createInferenceClient(
         const modelIds = (payload.data ?? [])
           .map((entry) => String(entry.id ?? ""))
           .filter(Boolean);
-        const expected = options.expectedLocalModel!.split(/[\\\\/]/).pop()!.toLowerCase();
+        const expected = options.expectedLocalModel!.replace(/\\\\/g, "/").split("/").pop()!.toLowerCase();
         const match = modelIds.find((id) =>
           id.toLowerCase().includes(expected) ||
           expected.includes(id.toLowerCase()),

@@ -152,9 +152,14 @@ try {
     }
 
     # Verify that port 8080 is serving the requested Qwen model, not a different local model.
-    $models = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -TimeoutSec 5
+    $modelIds = @()
+    try {
+        $models = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -TimeoutSec 5
+        $modelIds = @($models.data | ForEach-Object { [string]$_.id })
+    } catch {
+        Write-Warning ("[QWEN] /health responde, pero /v1/models no está disponible: {0}. Se continúa con el modelo configurado." -f $_.Exception.Message)
+    }
     $expectedModelName = [System.IO.Path]::GetFileName($QwenModelPath)
-    $modelIds = @($models.data | ForEach-Object { [string]$_.id })
     $modelId = $modelIds | Where-Object { $_ -like ("*" + $expectedModelName + "*") } | Select-Object -First 1
     if (-not $modelId) {
         Write-Warning ("[QWEN] El puerto 8080 está saludable, pero /v1/models no anuncia el archivo esperado '{0}'. Modelos detectados: {1}. Se continúa y Agenmotor reportará el desacople." -f $expectedModelName, ($modelIds -join ", "))
