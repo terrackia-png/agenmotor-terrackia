@@ -82,9 +82,10 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
   const isMemoryDatabase = dbPath === ":memory:";
   const isSqliteUri = dbPath.startsWith("file:");
   const resolvedDbPath = isMemoryDatabase || isSqliteUri ? dbPath : path.resolve(dbPath);
-  const existing = databaseInstances.get(resolvedDbPath);
+  const cacheKey = isMemoryDatabase ? undefined : resolvedDbPath;
+  const existing = cacheKey ? databaseInstances.get(cacheKey) : undefined;
   if (existing?.raw.open) return existing;
-  if (existing) databaseInstances.delete(resolvedDbPath);
+  if (existing && cacheKey) databaseInstances.delete(cacheKey);
   // Resolve once so directory creation and SQLite open target the same file,
   // including when the process was launched from a different working directory.
   if (!isMemoryDatabase && !isSqliteUri) {
@@ -538,7 +539,7 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
   const close = (): void => {
     if (closed || !db.open) {
       closed = true;
-      if (databaseInstances.get(resolvedDbPath) === api) databaseInstances.delete(resolvedDbPath);
+      if (cacheKey && databaseInstances.get(cacheKey) === api) databaseInstances.delete(cacheKey);
       return;
     }
 
@@ -594,7 +595,7 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
     close,
     raw: db,
   };
-  databaseInstances.set(resolvedDbPath, api);
+  if (cacheKey) databaseInstances.set(cacheKey, api);
   return api;
 }
 
