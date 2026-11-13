@@ -312,6 +312,7 @@ async function run(): Promise<void> {
     anthropicApiKey,
     ollamaBaseUrl,
     getModelProvider,
+    expectedLocalModel: localOnly ? (process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf") : undefined,
   });
 
   if (!localOnly && ollamaBaseUrl) {

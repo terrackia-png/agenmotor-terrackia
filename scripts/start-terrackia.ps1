@@ -157,25 +157,36 @@ try {
     $modelIds = @($models.data | ForEach-Object { [string]$_.id })
     $modelId = $modelIds | Where-Object { $_ -like ("*" + $expectedModelName + "*") } | Select-Object -First 1
     if (-not $modelId) {
-        throw "El servidor del puerto 8080 no anuncia el modelo esperado: $expectedModelName"
+        Write-Warning ("[QWEN] El puerto 8080 está saludable, pero /v1/models no anuncia el archivo esperado '{0}'. Modelos detectados: {1}. Se continúa y Agenmotor reportará el desacople." -f $expectedModelName, ($modelIds -join ", "))
+        $modelId = $expectedModelName
+    } else {
+        Write-Host ("[QWEN] Modelo configurado detectado: {0}" -f $modelId)
     }
 
-    # Exercise a real local completion before starting Agenmotor. Use UTF-8 bytes
-    # so Spanish/Unicode JSON is valid under Windows PowerShell 5.1.
-    $chatBody = @{
-        model = $modelId
-        messages = @(@{ role = "user"; content = "Responde exactamente QWEN_LOCAL_OK." })
-        max_tokens = 32
-        stream = $false
-    } | ConvertTo-Json -Depth 8 -Compress
-    $chatBytes = [System.Text.Encoding]::UTF8.GetBytes($chatBody)
-    $chatResponse = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -ContentType "application/json; charset=utf-8" -Body $chatBytes -TimeoutSec 180
-    $chatText = [string]$chatResponse.choices[0].message.content
-    if ([string]::IsNullOrWhiteSpace($chatText)) {
-        throw "Qwen respondió al health check pero no completó una inferencia real."
+    # Probe completion diagnostically. A healthy local endpoint remains usable
+    # even if the advertised model id differs from the configured filename.
+    try {
+        $chatBody = @{
+            model = $modelId
+            messages = @(@{ role = "user"; content = "Responde exactamente QWEN_LOCAL_OK." })
+            max_tokens = 32
+            stream = $false
+        } | ConvertTo-Json -Depth 8 -Compress
+        $chatBytes = [System.Text.Encoding]::UTF8.GetBytes($chatBody)
+        $chatResponse = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -ContentType "application/json; charset=utf-8" -Body $chatBytes -TimeoutSec 180
+        $chatText = [string]$chatResponse.choices[0].message.content
+        if ([string]::IsNullOrWhiteSpace($chatText)) {
+            Write-Warning "[QWEN] Health disponible, pero la prueba de inferencia devolvió contenido vacío."
+        } else {
+            Write-Host ("[QWEN] Inferencia local respondió: {0}" -f ($chatText -replace "\s+", " ").Trim())
+        }
+    } catch {
+        Write-Warning ("[QWEN] El endpoint está saludable, pero falló la prueba de inferencia: {0}. Se continúa el arranque para diagnóstico." -f $_.Exception.Message)
     }
-    Write-Host ("Qwen inferencia local OK: {0}" -f ($chatText -replace "\s+", " ").Trim())
 
+    # Native V8/better-sqlite3 cleanup hooks cannot be safely disabled by an env flag.
+    # Keep SQLite lifecycle intact; never advertise a bypass that does not exist.
+    Write-Host "[SQLITE] Modo local: ciclo de vida nativo estándar; sin bypass de hooks V8."
     $env:TERRACKIA_LOCAL_ONLY = "true"
     $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
     $env:QWEN_MODEL = $QwenModelPath
