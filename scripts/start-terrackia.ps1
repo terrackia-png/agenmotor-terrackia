@@ -197,21 +197,18 @@ try {
     $AgenmotorPid = $null
     if (-not $AgenmotorReady) {
         Write-PortDiagnostics "http://127.0.0.1:8788/health" "Agenmotor/Terry API antes del arranque"
-        $AgenmotorPid = Start-ManagedProcess "Agenmotor-runtime" $Node @("dist/index.js", "--run") $RepoRoot
-        # Node/SQLite initialization can take longer on Windows; keep the process detached.
-        $AgenmotorReady = Wait-HttpEndpoint "http://127.0.0.1:8788/health" 900 "Agenmotor/Terry API"
+        $SupervisorPath = Join-Path $RepoRoot "run-terrackia.cjs"
+        if (-not (Test-Path $SupervisorPath)) { throw "No se encontró el supervisor local: $SupervisorPath" }
+        $AgenmotorPid = Start-ManagedProcess "Agenmotor-supervisor" $Node @("run-terrackia.cjs", "--run") $RepoRoot
+        # Do not block the approval console on a native SQLite startup failure.
+        $AgenmotorReady = Wait-HttpEndpoint "http://127.0.0.1:8788/health" 90 "Agenmotor/Terry API"
         if (-not $AgenmotorReady) {
-            $runtimeProcess = Get-Process -Id $AgenmotorPid -ErrorAction SilentlyContinue
-            $runtimeOut = Join-Path $LogDir "Agenmotor-runtime.out.log"
-            $runtimeErr = Join-Path $LogDir "Agenmotor-runtime.err.log"
-            $outTail = if (Test-Path $runtimeOut) { (Get-Content $runtimeOut -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stdout)" }
-            $errTail = if (Test-Path $runtimeErr) { (Get-Content $runtimeErr -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stderr)" }
-            if ($runtimeProcess) {
-                Write-Warning "Agenmotor sigue ejecutándose en segundo plano (PID $AgenmotorPid), pero 8788 aún no responde tras 900s."
-                Write-Warning "Se conserva el proceso; se difiere la verificación SQLite para evitar una segunda conexión durante la inicialización."
-                Write-Warning ("STDOUT:" + [Environment]::NewLine + $outTail + [Environment]::NewLine + "STDERR:" + [Environment]::NewLine + $errTail)
+            $supervisorProcess = Get-Process -Id $AgenmotorPid -ErrorAction SilentlyContinue
+            if ($supervisorProcess) {
+                Write-Warning "Agenmotor está aislado bajo supervisor (PID $AgenmotorPid); 8788 todavía no está saludable."
+                Write-Warning "La consola de aprobaciones se iniciará igualmente. Revisar Agenmotor-supervisor.out.log y .err.log."
             } else {
-                throw ("Agenmotor terminó antes de abrir 8788 (PID $AgenmotorPid)." + [Environment]::NewLine + "STDOUT:" + [Environment]::NewLine + $outTail + [Environment]::NewLine + "STDERR:" + [Environment]::NewLine + $errTail)
+                Write-Warning "El supervisor de Agenmotor terminó. La consola se iniciará igualmente para diagnóstico; Qwen no debe recibir tareas hasta recuperar 8788."
             }
         }
     }
@@ -221,7 +218,7 @@ try {
         & $Node (Join-Path $RepoRoot "scripts\verify-runtime-db.cjs")
         if ($LASTEXITCODE -ne 0) { throw "La base SQLite no superó la verificación de persistencia." }
     } else {
-        Write-Warning "Verificación SQLite diferida hasta que Agenmotor exponga /health."
+        Write-Warning "Verificación SQLite diferida: no se abre una conexión paralela al runtime supervisado."
     }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8787/api/health")) {
