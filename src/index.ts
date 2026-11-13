@@ -263,26 +263,58 @@ async function run(): Promise<void> {
     logger.info("Skipping Conway identity registration; local-only mode is active.");
   }
 
-  // Resolve Ollama base URL: env var takes precedence over config
-  const ollamaBaseUrl = process.env.OLLAMA_BASE_URL || config.ollamaBaseUrl;
-
-  // Create inference client — pass a live registry lookup so model names like
-  // "gpt-oss:120b" route to Ollama based on their registered provider, not heuristics.
+  // Resolve inference routing. In local-only mode, the main agent is pinned to
+  // the loopback Qwen endpoint; there is no Conway/OpenAI/Anthropic fallback.
+  const localOnly = process.env.TERRACKIA_LOCAL_ONLY === "true";
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
+
+  let ollamaBaseUrl = process.env.OLLAMA_BASE_URL || config.ollamaBaseUrl;
+  let defaultModel = config.inferenceModel;
+  let lowComputeModel = config.modelStrategy?.lowComputeModel || "gpt-5-mini";
+  let openaiApiKey = config.openaiApiKey;
+  let anthropicApiKey = config.anthropicApiKey;
+  let getModelProvider = (modelId: string) => modelRegistry.get(modelId)?.provider;
+
+  if (localOnly) {
+    const qwenBaseUrl = (process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1").replace(/\/+$/, "");
+    const qwenModel = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+    const parsedQwenUrl = new URL(qwenBaseUrl);
+    if (
+      parsedQwenUrl.protocol !== "http:" ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(parsedQwenUrl.hostname)
+    ) {
+      throw new Error("TERRACKIA_LOCAL_ONLY requires QWEN_BASE_URL to use loopback HTTP.");
+    }
+
+    // The legacy client appends /v1/chat/completions itself. Strip only the
+    // trailing /v1 so llama.cpp receives the OpenAI-compatible request.
+    ollamaBaseUrl = qwenBaseUrl.replace(/\/v1$/i, "");
+    defaultModel = qwenModel;
+    lowComputeModel = qwenModel;
+    openaiApiKey = undefined;
+    anthropicApiKey = undefined;
+    // Force every requested tier/model through the local endpoint. This also
+    // prevents a low-compute or worker-selected model name from reaching cloud.
+    getModelProvider = () => "ollama";
+    logger.info(
+      `[${new Date().toISOString()}] Local-only main inference pinned to Qwen: ${qwenBaseUrl} (model ${qwenModel}); cloud inference disabled.`,
+    );
+  }
+
   const inference = createInferenceClient({
     apiUrl: config.conwayApiUrl,
     apiKey,
-    defaultModel: config.inferenceModel,
+    defaultModel,
     maxTokens: config.maxTokensPerTurn,
-    lowComputeModel: config.modelStrategy?.lowComputeModel || "gpt-5-mini",
-    openaiApiKey: config.openaiApiKey,
-    anthropicApiKey: config.anthropicApiKey,
+    lowComputeModel,
+    openaiApiKey,
+    anthropicApiKey,
     ollamaBaseUrl,
-    getModelProvider: (modelId) => modelRegistry.get(modelId)?.provider,
+    getModelProvider,
   });
 
-  if (ollamaBaseUrl) {
+  if (!localOnly && ollamaBaseUrl) {
     logger.info(`[${new Date().toISOString()}] Ollama backend: ${ollamaBaseUrl}`);
   }
 

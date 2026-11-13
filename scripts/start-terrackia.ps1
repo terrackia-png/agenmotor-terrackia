@@ -46,6 +46,8 @@ function Start-ManagedProcess([string]$Name, [string]$FilePath, [string[]]$Argum
 }
 
 $Node = (Get-Command node.exe -ErrorAction Stop).Source
+$NodeMajor = [int]((& $Node -p "process.versions.node.split('.')[0]").Trim())
+if ($NodeMajor -lt 20) { throw "Agenmotor requiere Node.js 20 o superior. Detectado: $(& $Node --version)" }
 $Npm = (Get-Command npm.cmd -ErrorAction Stop).Source
 $Base44Command = Get-Command base44.cmd -ErrorAction SilentlyContinue
 $DenoCommand = Get-Command deno.exe -ErrorAction SilentlyContinue
@@ -66,10 +68,21 @@ if ($CorepackCommand) {
 
 Push-Location $RepoRoot
 try {
-    if (-not (Test-Path (Join-Path $RepoRoot "node_modules\.bin\tsx.cmd"))) {
-        Write-Host "Instalando dependencias Agenmotor..."
+    $InstalledSqliteVersion = ""
+    try {
+        $InstalledSqliteVersion = (& $Node -p "require('./node_modules/better-sqlite3/package.json').version" 2>$null).Trim()
+    } catch {
+        $InstalledSqliteVersion = ""
+    }
+    $NeedsAgenmotorInstall = -not (Test-Path (Join-Path $RepoRoot "node_modules\.bin\tsx.cmd")) -or ($InstalledSqliteVersion -ne "12.11.1")
+    if ($NeedsAgenmotorInstall) {
+        Write-Host "Instalando/actualizando dependencias Agenmotor (better-sqlite3 12.11.1)..."
         & $Pnpm @PnpmPrefix install --frozen-lockfile
-        if ($LASTEXITCODE -ne 0) { throw "Falló pnpm install." }
+        if ($LASTEXITCODE -ne 0) { throw "Falló pnpm install --frozen-lockfile." }
+    }
+    $InstalledSqliteVersion = (& $Node -p "require('./node_modules/better-sqlite3/package.json').version").Trim()
+    if ($InstalledSqliteVersion -ne "12.11.1") {
+        throw "Versión SQLite incorrecta: $InstalledSqliteVersion. Se requiere better-sqlite3 12.11.1."
     }
     if (-not (Test-Path (Join-Path $RepoRoot "apps\terrackia-base44\node_modules\.bin\vite.cmd"))) {
         Write-Host "Instalando consola local de aprobaciones..."
@@ -103,9 +116,26 @@ try {
     $models = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -TimeoutSec 5
     $expectedModelName = [System.IO.Path]::GetFileName($QwenModelPath)
     $modelIds = @($models.data | ForEach-Object { [string]$_.id })
-    if (-not ($modelIds | Where-Object { $_ -like ("*" + $expectedModelName + "*") })) {
+    $modelId = $modelIds | Where-Object { $_ -like ("*" + $expectedModelName + "*") } | Select-Object -First 1
+    if (-not $modelId) {
         throw "El servidor del puerto 8080 no anuncia el modelo esperado: $expectedModelName"
     }
+
+    # Exercise a real local completion before starting Agenmotor. Use UTF-8 bytes
+    # so Spanish/Unicode JSON is valid under Windows PowerShell 5.1.
+    $chatBody = @{
+        model = $modelId
+        messages = @(@{ role = "user"; content = "Responde exactamente QWEN_LOCAL_OK." })
+        max_tokens = 32
+        stream = $false
+    } | ConvertTo-Json -Depth 8 -Compress
+    $chatBytes = [System.Text.Encoding]::UTF8.GetBytes($chatBody)
+    $chatResponse = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -ContentType "application/json; charset=utf-8" -Body $chatBytes -TimeoutSec 180
+    $chatText = [string]$chatResponse.choices[0].message.content
+    if ([string]::IsNullOrWhiteSpace($chatText)) {
+        throw "Qwen respondió al health check pero no completó una inferencia real."
+    }
+    Write-Host ("Qwen inferencia local OK: {0}" -f ($chatText -replace "\s+", " ").Trim())
 
     $env:TERRACKIA_LOCAL_ONLY = "true"
     $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
@@ -115,9 +145,17 @@ try {
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8788/health")) {
         Start-ManagedProcess "Agenmotor-runtime" $Node @("dist/index.js", "--run") $RepoRoot
         if (-not (Wait-HttpEndpoint "http://127.0.0.1:8788/health" 120)) {
-            throw "Agenmotor no levantó su API local en el puerto 8788."
+            $runtimeOut = Join-Path $LogDir "Agenmotor-runtime.out.log"
+            $runtimeErr = Join-Path $LogDir "Agenmotor-runtime.err.log"
+            $outTail = if (Test-Path $runtimeOut) { (Get-Content $runtimeOut -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stdout)" }
+            $errTail = if (Test-Path $runtimeErr) { (Get-Content $runtimeErr -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stderr)" }
+            throw ("Agenmotor no levantó su API local en el puerto 8788." + [Environment]::NewLine + "STDOUT:" + [Environment]::NewLine + $outTail + [Environment]::NewLine + "STDERR:" + [Environment]::NewLine + $errTail)
         }
     }
+
+    Write-Host "Verificando integridad y migraciones de SQLite..."
+    & $Node (Join-Path $RepoRoot "scripts\verify-runtime-db.cjs")
+    if ($LASTEXITCODE -ne 0) { throw "La base SQLite no superó la verificación de persistencia." }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8787/api/health")) {
         Start-ManagedProcess "Terrackia-approval-bridge" $Node @("apps/terrackia-base44/bridge/server.mjs") $RepoRoot
