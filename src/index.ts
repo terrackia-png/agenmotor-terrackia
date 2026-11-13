@@ -509,13 +509,14 @@ function sleep(ms: number): Promise<void> {
 function sleepOrShutdown(ms: number, shutdownSignal: Promise<void>): Promise<void> {
   return new Promise((resolve) => {
     let settled = false;
+    let timer: ReturnType<typeof setTimeout>;
     const finish = () => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolve();
     };
-    const timer = setTimeout(finish, ms);
+    timer = setTimeout(finish, ms);
     void shutdownSignal.then(finish);
   });
 }
