@@ -314,7 +314,7 @@ RULES:
           },
           required: ["command"],
         },
-        execute: async (args) => {
+        execute: async (args: Record<string, unknown>) => {
           try {
             const result = await runSafeLocalCommand(String(args.command || ""), Number(args.timeout_ms) || 30_000);
             return truncateOutput([result.stdout, result.stderr].filter(Boolean).join("\n"), 12_000) || "(command completed with no output)";
@@ -334,7 +334,7 @@ RULES:
           },
           required: ["path", "content"],
         },
-        execute: async (args) => {
+        execute: async (args: Record<string, unknown>) => {
           try {
             await writeWorkspaceFile(String(args.path || ""), String(args.content ?? ""), this.workspaceAudit, "Local worker workspace write");
             return "Wrote file inside workspace: " + String(args.path);
@@ -353,7 +353,7 @@ RULES:
           },
           required: ["path"],
         },
-        execute: async (args) => {
+        execute: async (args: Record<string, unknown>) => {
           try {
             const content = await readWorkspaceFile(args.path as string);
             return content.slice(0, 10_000) || "(empty file)";
@@ -372,7 +372,7 @@ RULES:
           },
           required: ["summary"],
         },
-        execute: async (args) => {
+        execute: async (args: Record<string, unknown>) => {
           return `TASK_COMPLETE: ${args.summary as string}`;
         },
       },
