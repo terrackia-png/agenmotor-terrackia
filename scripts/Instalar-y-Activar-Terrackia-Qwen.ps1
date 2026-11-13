@@ -3,12 +3,38 @@ param(
     [string]$LlamaServerPath = "C:\llama.cpp\build\bin\llama-server.exe",
     [string]$QwenModelPath = "C:\llama.cpp\models\Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
     [int]$WorkerTimeoutSeconds = 300,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [string]$RepoRootPath = ""
 )
 
 $ErrorActionPreference = "Stop"
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$Starter = Join-Path $PSScriptRoot "start-terrackia.ps1"
+$RepoRoot = if ($RepoRootPath) { (Resolve-Path $RepoRootPath).Path } else { (Resolve-Path (Join-Path $PSScriptRoot "..")).Path }
+
+function Invoke-Git([string[]]$GitArgs) {
+    & git -C $RepoRoot @GitArgs
+    if ($LASTEXITCODE -ne 0) { throw ("Git command failed: git " + ($GitArgs -join " ")) }
+}
+
+# Always run the reviewed integration branch. Never switch branches over local edits.
+if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) { throw "Git no está instalado o no está en PATH." }
+$branch = (& git -C $RepoRoot branch --show-current).Trim()
+if ($LASTEXITCODE -ne 0) { throw "La carpeta indicada no es un repositorio Git: $RepoRoot" }
+$changes = @(& git -C $RepoRoot status --porcelain)
+if ($LASTEXITCODE -ne 0) { throw "No se pudo comprobar el estado del repositorio." }
+if ($changes.Count -gt 0) {
+    throw "Hay cambios locales sin guardar. No los voy a sobrescribir. Guardalos/commitealos y volvé a ejecutar el instalador."
+}
+Invoke-Git @("fetch", "origin", "integracion-zip-noviembre")
+if ($branch -ne "integracion-zip-noviembre") {
+    $localBranch = & git -C $RepoRoot show-ref --verify --quiet "refs/heads/integracion-zip-noviembre"
+    if ($LASTEXITCODE -eq 0) {
+        Invoke-Git @("switch", "integracion-zip-noviembre")
+    } else {
+        Invoke-Git @("switch", "--track", "-c", "integracion-zip-noviembre", "origin/integracion-zip-noviembre")
+    }
+}
+Invoke-Git @("pull", "--ff-only", "origin", "integracion-zip-noviembre")
+$Starter = Join-Path $RepoRoot "scripts\start-terrackia.ps1"
 $QwenBaseUrl = "http://127.0.0.1:8080/v1"
 $TerryBaseUrl = "http://127.0.0.1:8788"
 $HomeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
