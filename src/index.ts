@@ -277,7 +277,7 @@ async function run(): Promise<void> {
   let getModelProvider = (modelId: string) => modelRegistry.get(modelId)?.provider;
 
   if (localOnly) {
-    const qwenBaseUrl = (process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1").replace(/\\/+$/, "");
+    const qwenBaseUrl = (process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1").replace(/\/+$/, "");
     const qwenModel = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
     const parsedQwenUrl = new URL(qwenBaseUrl);
     if (
@@ -289,7 +289,7 @@ async function run(): Promise<void> {
 
     // The legacy client appends /v1/chat/completions itself. Strip only the
     // trailing /v1 so llama.cpp receives the OpenAI-compatible request.
-    ollamaBaseUrl = qwenBaseUrl.replace(/\\/v1$/i, "");
+    ollamaBaseUrl = qwenBaseUrl.replace(/\/v1$/i, "");
     defaultModel = qwenModel;
     lowComputeModel = qwenModel;
     openaiApiKey = undefined;
