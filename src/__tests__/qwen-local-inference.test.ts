@@ -46,6 +46,11 @@ describe("Qwen local inference provider", () => {
 
 
 
+  it("rejects a non-loopback Qwen endpoint in local-only mode", () => {
+    process.env.QWEN_BASE_URL = "https://inference.example.com/v1";
+    expect(() => createLocalRegistry()).toThrow("QWEN_BASE_URL must use loopback HTTP");
+  });
+
   it("routes the main agent inference client to the local Qwen OpenAI-compatible endpoint", async () => {
     const qwenModel = "C:\\llama.cpp\\models\\Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
