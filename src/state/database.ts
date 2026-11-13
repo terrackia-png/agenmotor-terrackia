@@ -76,43 +76,45 @@ import { createLogger } from "../observability/logger.js";
 const logger = createLogger("database");
 
 export function createDatabase(dbPath: string): AutomatonDatabase {
-  // Ensure directory exists
-  const dir = path.dirname(dbPath);
-  if (!fs.existsSync(dir)) {
+  // Idempotent, race-safe parent creation before SQLite opens the database.
+  if (dbPath !== ":memory:" && !dbPath.startsWith("file:")) {
+    const dir = path.dirname(path.resolve(dbPath));
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const descriptor = fs.openSync(dbPath, "a", 0o600);
+    fs.closeSync(descriptor);
   }
 
   const db = new Database(dbPath);
+  try {
+    // Finish native SQLite setup synchronously before background work starts.
+    db.pragma("journal_mode = WAL");
+    db.pragma("wal_autocheckpoint = 1000");
+    db.pragma("foreign_keys = ON");
 
-  // Enable WAL mode for better concurrent read performance
-  db.pragma("journal_mode = WAL");
-  db.pragma("wal_autocheckpoint = 1000");
-  db.pragma("foreign_keys = ON");
+    const integrity = db.pragma("integrity_check") as { integrity_check: string }[];
+    if (integrity[0]?.integrity_check !== "ok") {
+      throw new Error(`Database integrity check failed: ${JSON.stringify(integrity)}`);
+    }
 
-  // Integrity check on startup
-  const integrity = db.pragma("integrity_check") as { integrity_check: string }[];
-  if (integrity[0]?.integrity_check !== "ok") {
-    throw new Error(`Database integrity check failed: ${JSON.stringify(integrity)}`);
-  }
+    const createSchema = db.transaction(() => {
+      db.exec(CREATE_TABLES);
+    });
+    createSchema();
+    applyMigrations(db);
 
-  // Initialize schema in a transaction
-  const createSchema = db.transaction(() => {
-    db.exec(CREATE_TABLES);
-  });
-  createSchema();
-
-  // Apply migrations
-  applyMigrations(db);
-
-  // Ensure version is recorded
-  const versionRow = db
-    .prepare("SELECT MAX(version) as v FROM schema_version")
-    .get() as { v: number | null } | undefined;
-  const currentVersion = versionRow?.v ?? 0;
-  if (currentVersion < SCHEMA_VERSION) {
-    db.prepare(
-      "INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (?, datetime('now'))",
-    ).run(SCHEMA_VERSION);
+    const versionRow = db
+      .prepare("SELECT MAX(version) as v FROM schema_version")
+      .get() as { v: number | null } | undefined;
+    const currentVersion = versionRow?.v ?? 0;
+    if (currentVersion < SCHEMA_VERSION) {
+      db.prepare(
+        "INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (?, datetime('now'))",
+      ).run(SCHEMA_VERSION);
+    }
+  } catch (error) {
+    // Never leave a native connection open after a failed startup/migration.
+    if (db.open) db.close();
+    throw error;
   }
 
   // ─── Identity ────────────────────────────────────────────────
@@ -513,7 +515,10 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
 
   // ─── Close ───────────────────────────────────────────────────
 
+  let closed = false;
   const close = (): void => {
+    if (closed || !db.open) return;
+    closed = true;
     db.close();
   };
 

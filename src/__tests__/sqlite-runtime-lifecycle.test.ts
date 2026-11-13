@@ -29,6 +29,7 @@ describe("SQLite native runtime lifecycle", () => {
       expect(schemaVersion.version).toBeGreaterThanOrEqual(11);
     } finally {
       db.close();
+      db.close(); // Public close is idempotent.
     }
 
     expect(fs.existsSync(dbPath)).toBe(true);

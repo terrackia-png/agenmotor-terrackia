@@ -146,7 +146,7 @@ export function createConfig(params: {
     maxTokensPerTurn: DEFAULT_CONFIG.maxTokensPerTurn || 4096,
     heartbeatConfigPath:
       DEFAULT_CONFIG.heartbeatConfigPath || "~/.agenmotor/heartbeat.yml",
-    dbPath: DEFAULT_CONFIG.dbPath || "~/.agenmotor/state.db",
+    dbPath: DEFAULT_CONFIG.dbPath || "~/.agenmotor/terrackia.db",
     logLevel: (DEFAULT_CONFIG.logLevel as AgenmotorConfig["logLevel"]) || "info",
     walletAddress: params.walletAddress,
     version: DEFAULT_CONFIG.version || "0.2.1",

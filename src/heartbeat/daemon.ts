@@ -44,7 +44,7 @@ export interface HeartbeatDaemonOptions {
 
 export interface HeartbeatDaemon {
   start(): void;
-  stop(): void;
+  stop(): Promise<void>;
   isRunning(): boolean;
   forceRun(taskName: string): Promise<void>;
 }
@@ -61,6 +61,7 @@ export function createHeartbeatDaemon(
   const { identity, config, heartbeatConfig, db, rawDb, conway, social, onWakeRequest } = options;
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   let running = false;
+  let activeTick: Promise<void> | null = null;
 
   const legacyContext: HeartbeatLegacyContext = {
     identity,
@@ -113,14 +114,24 @@ export function createHeartbeatDaemon(
    * Recursive setTimeout loop for overlap protection.
    * Each tick must complete before the next is scheduled.
    */
+  function runTick(): Promise<void> {
+    if (activeTick) return activeTick;
+    let task: Promise<void>;
+    task = scheduler.tick()
+      .catch((err) => {
+        logger.error("Tick failed", err instanceof Error ? err : undefined);
+      })
+      .finally(() => {
+        if (activeTick === task) activeTick = null;
+      });
+    activeTick = task;
+    return task;
+  }
+
   function scheduleTick(): void {
     if (!running) return;
     timeoutId = setTimeout(async () => {
-      try {
-        await scheduler.tick();
-      } catch (err: any) {
-        logger.error("Tick failed", err instanceof Error ? err : undefined);
-      }
+      await runTick();
       scheduleTick();
     }, tickMs);
   }
@@ -132,9 +143,7 @@ export function createHeartbeatDaemon(
     running = true;
 
     // Run first tick immediately
-    scheduler.tick().catch((err) => {
-      logger.error("First tick failed", err instanceof Error ? err : undefined);
-    });
+    void runTick();
 
     // Schedule subsequent ticks
     scheduleTick();
@@ -142,13 +151,14 @@ export function createHeartbeatDaemon(
     logger.info(`Daemon started. Tick interval: ${tickMs / 1000}s (from config)`);
   };
 
-  const stop = (): void => {
-    if (!running) return;
+  const stop = async (): Promise<void> => {
     running = false;
     if (timeoutId) {
       clearTimeout(timeoutId);
       timeoutId = null;
     }
+    // Drain active scheduler work before the runtime closes its SQLite handle.
+    if (activeTick) await activeTick;
     logger.info("Daemon stopped.");
   };
 

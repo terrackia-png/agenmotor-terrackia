@@ -26,12 +26,25 @@ function Test-HttpEndpoint([string]$Url) {
     }
 }
 
-function Wait-HttpEndpoint([string]$Url, [int]$TimeoutSeconds = 90) {
+function Wait-HttpEndpoint([string]$Url, [int]$TimeoutSeconds = 90, [string]$ServiceName = "servicio") {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $delaySeconds = 1
+    $attempt = 0
+    Write-Host ("Esperando {0} en {1} (timeout: {2}s)..." -f $ServiceName, $Url, $TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        if (Test-HttpEndpoint $Url) { return $true }
-        Start-Sleep -Seconds 2
+        $attempt++
+        if (Test-HttpEndpoint $Url) {
+            Write-Host ("[OK] {0} respondió después de {1} intento(s)." -f $ServiceName, $attempt)
+            return $true
+        }
+        $remaining = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+        if ($remaining -le 0) { break }
+        $wait = [Math]::Min($delaySeconds, $remaining)
+        Write-Host ("[{0}] {1} aún inicia; nuevo intento en {2}s." -f $attempt, $ServiceName, $wait)
+        Start-Sleep -Seconds $wait
+        $delaySeconds = [Math]::Min(10, $delaySeconds * 2)
     }
+    Write-Warning ("Timeout esperando {0}: {1}" -f $ServiceName, $Url)
     return $false
 }
 
@@ -107,7 +120,7 @@ try {
         if (-not (Test-Path $LlamaServerPath)) { throw "No existe llama-server.exe: $LlamaServerPath" }
         if (-not (Test-Path $QwenModelPath)) { throw "No existe el modelo Qwen: $QwenModelPath" }
         Start-ManagedProcess "Qwen-llama-server" $LlamaServerPath @("-m", $QwenModelPath, "--host", "127.0.0.1", "--port", "8080", "-c", "8192", "-ngl", "0", "--jinja") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8080/health" 180)) {
+        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8080/health" 360 "Qwen llama-server")) {
             throw "Qwen no respondió en el puerto 8080 dentro de 180 segundos."
         }
     }
@@ -144,7 +157,7 @@ try {
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8788/health")) {
         Start-ManagedProcess "Agenmotor-runtime" $Node @("dist/index.js", "--run") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8788/health" 120)) {
+        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8788/health" 240 "Agenmotor/Terry API")) {
             $runtimeOut = Join-Path $LogDir "Agenmotor-runtime.out.log"
             $runtimeErr = Join-Path $LogDir "Agenmotor-runtime.err.log"
             $outTail = if (Test-Path $runtimeOut) { (Get-Content $runtimeOut -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stdout)" }
@@ -166,7 +179,7 @@ try {
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:5173/")) {
         Start-ManagedProcess "Terrackia-approval-ui" $Npm @("--prefix", "apps/terrackia-base44", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:5173/" 60)) {
+        if (-not (Wait-HttpEndpoint "http://127.0.0.1:5173/" 180 "Consola de aprobaciones")) {
             throw "La consola de aprobaciones no respondió en el puerto 5173."
         }
     }

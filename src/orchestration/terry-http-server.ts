@@ -103,7 +103,7 @@ export function startTerryHttpServer(config: {
   port?: number;
   gateway?: ReturnType<typeof createTerrackiaGateway>;
   multimodal?: TerryMultimodal;
-}): { close: () => void; port: number } {
+}): { close: () => Promise<void>; port: number } {
   loadOrCreateSecret();
   const port = config.port ?? Number(process.env.TERRY_HTTP_PORT || process.env.TERRY_BRIDGE_PORT || DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -429,6 +429,12 @@ export function startTerryHttpServer(config: {
 
   return {
     port,
-    close: () => { server.close(); },
+    close: () => new Promise<void>((resolve, reject) => {
+      if (!server.listening) {
+        resolve();
+        return;
+      }
+      server.close((error) => error ? reject(error) : resolve());
+    }),
   };
 }

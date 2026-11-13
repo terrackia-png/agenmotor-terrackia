@@ -90,7 +90,7 @@ Environment:
       logger.info(JSON.stringify(result));
     } catch (err: any) {
       logger.error(`Provision failed: ${err.message}`);
-      process.exit(1);
+      process.exitCode = 1;
     }
     process.exit(0);
   }
@@ -383,25 +383,28 @@ async function run(): Promise<void> {
   heartbeat.start();
   logger.info(`[${new Date().toISOString()}] Heartbeat daemon started.`);
 
-  // Handle graceful shutdown
-  const shutdown = () => {
-    logger.info(`[${new Date().toISOString()}] Shutting down...`);
-    terryHttpServer.close();
-    gateway.close();
-    heartbeat.stop();
-    db.setAgentState("sleeping");
-    db.close();
-    process.exit(0);
+  // Request shutdown first; drain active work before closing native SQLite.
+  // Avoid process.exit(), which bypasses normal Node/native resource teardown.
+  let shutdownRequested = false;
+  let resolveShutdownSignal!: () => void;
+  const shutdownSignal = new Promise<void>((resolve) => {
+    resolveShutdownSignal = resolve;
+  });
+  const requestShutdown = () => {
+    if (shutdownRequested) return;
+    shutdownRequested = true;
+    logger.info(`[${new Date().toISOString()}] Shutdown requested; draining runtime...`);
+    resolveShutdownSignal();
   };
 
-  process.on("SIGTERM", shutdown);
-  process.on("SIGINT", shutdown);
+  process.once("SIGTERM", requestShutdown);
+  process.once("SIGINT", requestShutdown);
 
   // ─── Main Run Loop ──────────────────────────────────────────
   // Agenmotor alternates between running and sleeping.
   // The heartbeat can wake it up.
 
-  while (true) {
+  while (!shutdownRequested) {
     try {
       // Reload skills (may have changed since last loop)
       try {
@@ -439,7 +442,7 @@ async function run(): Promise<void> {
         logger.info(`[${new Date().toISOString()}] Agenmotor is idle. Heartbeat will continue.`);
         // In dead state, we just wait for funding
         // The heartbeat will keep checking and broadcasting distress
-        await sleep(300_000); // Check every 5 minutes
+        await Promise.race([sleep(300_000), shutdownSignal]); // Check every 5 minutes or on shutdown
         continue;
       }
 
@@ -457,7 +460,8 @@ async function run(): Promise<void> {
         const checkInterval = Math.min(sleepMs, 30_000);
         let slept = 0;
         while (slept < sleepMs) {
-          await sleep(checkInterval);
+          await Promise.race([sleep(checkInterval), shutdownSignal]);
+          if (shutdownRequested) break;
           slept += checkInterval;
 
           // Phase 1.1: Check for wake events from wake_events table (atomic consume)
@@ -476,12 +480,25 @@ async function run(): Promise<void> {
         continue;
       }
     } catch (err: any) {
+      if (shutdownRequested) break;
       logger.error(
         `[${new Date().toISOString()}] Fatal error in run loop: ${err.message}`,
       );
-      // Wait before retrying
-      await sleep(30_000);
+      // Wait before retrying, but allow shutdown to interrupt the delay.
+      await Promise.race([sleep(30_000), shutdownSignal]);
     }
+  }
+
+  try {
+    await heartbeat.stop();
+    await terryHttpServer.close();
+  } finally {
+    gateway.close();
+    if (db.raw.open) {
+      db.setAgentState("sleeping");
+      db.close();
+    }
+    logger.info(`[${new Date().toISOString()}] Runtime shutdown complete.`);
   }
 }
 
