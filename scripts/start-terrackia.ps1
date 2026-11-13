@@ -121,7 +121,7 @@ try {
         if (-not (Test-Path $QwenModelPath)) { throw "No existe el modelo Qwen: $QwenModelPath" }
         Start-ManagedProcess "Qwen-llama-server" $LlamaServerPath @("-m", $QwenModelPath, "--host", "127.0.0.1", "--port", "8080", "-c", "8192", "-ngl", "0", "--jinja") $RepoRoot
         if (-not (Wait-HttpEndpoint "http://127.0.0.1:8080/health" 360 "Qwen llama-server")) {
-            throw "Qwen no respondió en el puerto 8080 dentro de 180 segundos."
+            throw "Qwen no respondió en el puerto 8080 dentro de 360 segundos."
         }
     }
 

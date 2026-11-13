@@ -90,7 +90,7 @@ Environment:
       logger.info(JSON.stringify(result));
     } catch (err: any) {
       logger.error(`Provision failed: ${err.message}`);
-      process.exitCode = 1;
+      process.exit(1);
     }
     process.exit(0);
   }
@@ -442,7 +442,7 @@ async function run(): Promise<void> {
         logger.info(`[${new Date().toISOString()}] Agenmotor is idle. Heartbeat will continue.`);
         // In dead state, we just wait for funding
         // The heartbeat will keep checking and broadcasting distress
-        await Promise.race([sleep(300_000), shutdownSignal]); // Check every 5 minutes or on shutdown
+        await sleepOrShutdown(300_000, shutdownSignal); // Check every 5 minutes or on shutdown
         continue;
       }
 
@@ -460,7 +460,7 @@ async function run(): Promise<void> {
         const checkInterval = Math.min(sleepMs, 30_000);
         let slept = 0;
         while (slept < sleepMs) {
-          await Promise.race([sleep(checkInterval), shutdownSignal]);
+          await sleepOrShutdown(checkInterval, shutdownSignal);
           if (shutdownRequested) break;
           slept += checkInterval;
 
@@ -485,7 +485,7 @@ async function run(): Promise<void> {
         `[${new Date().toISOString()}] Fatal error in run loop: ${err.message}`,
       );
       // Wait before retrying, but allow shutdown to interrupt the delay.
-      await Promise.race([sleep(30_000), shutdownSignal]);
+      await sleepOrShutdown(30_000, shutdownSignal);
     }
   }
 
@@ -506,9 +506,23 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function sleepOrShutdown(ms: number, shutdownSignal: Promise<void>): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    void shutdownSignal.then(finish);
+  });
+}
+
 // ─── Entry Point ───────────────────────────────────────────────
 
 main().catch((err) => {
   logger.error(`Fatal: ${err.message}`);
-  process.exit(1);
+  process.exitCode = 1;
 });

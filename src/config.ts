@@ -62,9 +62,18 @@ export function loadConfig(): AgenmotorConfig | null {
       ...(raw.soulConfig ?? {}),
     };
 
+    const configuredDbPath = raw.dbPath || DEFAULT_CONFIG.dbPath || "~/.agenmotor/terrackia.db";
+    // Preserve an existing legacy database. If the old default has never been
+    // created, new installations start at the Terrackia-specific database path.
+    const dbPath = configuredDbPath === "~/.agenmotor/state.db" &&
+      !fs.existsSync(path.join(getAgenmotorDir(), "state.db"))
+      ? "~/.agenmotor/terrackia.db"
+      : configuredDbPath;
+
     return {
       ...DEFAULT_CONFIG,
       ...raw,
+      dbPath,
       conwayApiKey: apiKey,
       treasuryPolicy,
       modelStrategy,
