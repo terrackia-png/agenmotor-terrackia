@@ -75,13 +75,18 @@ import { createLogger } from "../observability/logger.js";
 
 const logger = createLogger("database");
 
+// One native SQLite connection per resolved path and Node.js process.
+const databaseInstances = new Map<string, AutomatonDatabase>();
+
 export function createDatabase(dbPath: string): AutomatonDatabase {
-  // Resolve once so directory creation and SQLite open target the same file,
-  // including when the process was launched from a different working directory.
   const isMemoryDatabase = dbPath === ":memory:";
   const isSqliteUri = dbPath.startsWith("file:");
   const resolvedDbPath = isMemoryDatabase || isSqliteUri ? dbPath : path.resolve(dbPath);
-
+  const existing = databaseInstances.get(resolvedDbPath);
+  if (existing?.raw.open) return existing;
+  if (existing) databaseInstances.delete(resolvedDbPath);
+  // Resolve once so directory creation and SQLite open target the same file,
+  // including when the process was launched from a different working directory.
   if (!isMemoryDatabase && !isSqliteUri) {
     const dir = path.dirname(resolvedDbPath);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -533,6 +538,7 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
   const close = (): void => {
     if (closed || !db.open) {
       closed = true;
+      if (databaseInstances.get(resolvedDbPath) === api) databaseInstances.delete(resolvedDbPath);
       return;
     }
 
@@ -541,9 +547,10 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
     // correct the condition and retry instead of leaving a false closed state.
     db.close();
     closed = true;
+    if (databaseInstances.get(resolvedDbPath) === api) databaseInstances.delete(resolvedDbPath);
   };
 
-  return {
+  const api: AutomatonDatabase = {
     getIdentity,
     setIdentity,
     insertTurn,
@@ -587,6 +594,8 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
     close,
     raw: db,
   };
+  databaseInstances.set(resolvedDbPath, api);
+  return api;
 }
 
 // ─── Migration Runner ───────────────────────────────────────────
