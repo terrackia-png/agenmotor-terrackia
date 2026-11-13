@@ -14,6 +14,7 @@ import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { TerrackiaCommercialEngine } from "../commercial/engine.js";
 import { TerrackiaMarketingStudio } from "../commercial/marketing.js";
 import { initializeMarketResearch, getMarketResearchSnapshot } from "../commercial/market-research.js";
+import { insertWakeEvent } from "../state/database.js";
 
 const logger = createLogger("terry-http");
 const HOST = "127.0.0.1";
@@ -227,6 +228,15 @@ export function startTerryHttpServer(config: {
             message: submitted.message,
           });
         }
+
+        // Wake a sleeping runtime so queued local tasks are picked up without waiting
+        // for the next heartbeat interval. Only non-approval tasks reach this branch.
+        insertWakeEvent(
+          config.db,
+          "terry_task",
+          "Local task queued: " + submitted.taskId,
+          { taskId: submitted.taskId },
+        );
 
         return send(res, 202, {
           taskId: submitted.taskId,
