@@ -76,15 +76,20 @@ import { createLogger } from "../observability/logger.js";
 const logger = createLogger("database");
 
 export function createDatabase(dbPath: string): AutomatonDatabase {
-  // Idempotent, race-safe parent creation before SQLite opens the database.
-  if (dbPath !== ":memory:" && !dbPath.startsWith("file:")) {
-    const dir = path.dirname(path.resolve(dbPath));
+  // Resolve once so directory creation and SQLite open target the same file,
+  // including when the process was launched from a different working directory.
+  const isMemoryDatabase = dbPath === ":memory:";
+  const isSqliteUri = dbPath.startsWith("file:");
+  const resolvedDbPath = isMemoryDatabase || isSqliteUri ? dbPath : path.resolve(dbPath);
+
+  if (!isMemoryDatabase && !isSqliteUri) {
+    const dir = path.dirname(resolvedDbPath);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const descriptor = fs.openSync(dbPath, "a", 0o600);
+    const descriptor = fs.openSync(resolvedDbPath, "a", 0o600);
     fs.closeSync(descriptor);
   }
 
-  const db = new Database(dbPath);
+  const db = new Database(resolvedDbPath);
   try {
     // Finish native SQLite setup synchronously before background work starts.
     db.pragma("journal_mode = WAL");
@@ -112,8 +117,17 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
       ).run(SCHEMA_VERSION);
     }
   } catch (error) {
-    // Never leave a native connection open after a failed startup/migration.
-    if (db.open) db.close();
+    // Preserve the initialization error even if native cleanup also fails.
+    // better-sqlite3 owns Statement finalization; it exposes no public
+    // Statement.finalize() method, so do not call undocumented native APIs.
+    try {
+      if (db.open) db.close();
+    } catch (closeError) {
+      logger.error(
+        "SQLite cleanup failed after database initialization error",
+        closeError instanceof Error ? closeError : undefined,
+      );
+    }
     throw error;
   }
 
@@ -517,9 +531,16 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
 
   let closed = false;
   const close = (): void => {
-    if (closed || !db.open) return;
-    closed = true;
+    if (closed || !db.open) {
+      closed = true;
+      return;
+    }
+
+    // Mark closed only after SQLite confirms the native connection is closed.
+    // If close throws (for example, an outstanding transaction), callers may
+    // correct the condition and retry instead of leaving a false closed state.
     db.close();
+    closed = true;
   };
 
   return {

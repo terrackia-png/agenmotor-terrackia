@@ -26,6 +26,30 @@ function Test-HttpEndpoint([string]$Url) {
     }
 }
 
+function Write-PortDiagnostics([string]$Url, [string]$ServiceName) {
+    try {
+        $uri = [Uri]$Url
+        $port = $uri.Port
+        $matches = @(netstat.exe -ano -p tcp 2>$null | Select-String (":{0}\s" -f $port))
+        $message = "[DIAGNOSTICO] {0} / TCP {1}:{2}" -f $ServiceName, $uri.Host, $port
+        Write-Warning $message
+        if ($matches.Count -gt 0) {
+            $matches | ForEach-Object {
+                $line = $_.Line.Trim()
+                Write-Warning ("[PUERTO] " + $line)
+                $pidText = ($line -split "\s+")[-1]
+                $owner = Get-Process -Id ([int]$pidText) -ErrorAction SilentlyContinue
+                if ($owner) { Write-Warning ("[PROCESO] PID {0}: {1}" -f $owner.Id, $owner.ProcessName) }
+            }
+        } else {
+            Write-Warning "[PUERTO] netstat no informa un listener TCP para ese puerto."
+        }
+        Add-Content -Path (Join-Path $LogDir "startup-diagnostics.log") -Value ("{0} {1} {2}" -f (Get-Date -Format o), $message, ($matches.Line -join " | ")) -Encoding UTF8
+    } catch {
+        Write-Warning ("No se pudo obtener diagnóstico del puerto para {0}: {1}" -f $Url, $_.Exception.Message)
+    }
+}
+
 function Wait-HttpEndpoint([string]$Url, [int]$TimeoutSeconds = 90, [string]$ServiceName = "servicio") {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $delaySeconds = 1
@@ -45,6 +69,7 @@ function Wait-HttpEndpoint([string]$Url, [int]$TimeoutSeconds = 90, [string]$Ser
         $delaySeconds = [Math]::Min(10, $delaySeconds * 2)
     }
     Write-Warning ("Timeout esperando {0}: {1}" -f $ServiceName, $Url)
+    Write-PortDiagnostics $Url $ServiceName
     return $false
 }
 
@@ -117,6 +142,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de Agenmotor; revisá la salida anterior." }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8080/health")) {
+        Write-PortDiagnostics "http://127.0.0.1:8080/health" "Qwen llama-server antes del arranque"
         if (-not (Test-Path $LlamaServerPath)) { throw "No existe llama-server.exe: $LlamaServerPath" }
         if (-not (Test-Path $QwenModelPath)) { throw "No existe el modelo Qwen: $QwenModelPath" }
         Start-ManagedProcess "Qwen-llama-server" $LlamaServerPath @("-m", $QwenModelPath, "--host", "127.0.0.1", "--port", "8080", "-c", "8192", "-ngl", "0", "--jinja") $RepoRoot
@@ -156,6 +182,7 @@ try {
     $env:TERRY_HTTP_PORT = "8788"
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8788/health")) {
+        Write-PortDiagnostics "http://127.0.0.1:8788/health" "Agenmotor/Terry API antes del arranque"
         Start-ManagedProcess "Agenmotor-runtime" $Node @("dist/index.js", "--run") $RepoRoot
         if (-not (Wait-HttpEndpoint "http://127.0.0.1:8788/health" 240 "Agenmotor/Terry API")) {
             $runtimeOut = Join-Path $LogDir "Agenmotor-runtime.out.log"
@@ -178,6 +205,7 @@ try {
     }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:5173/")) {
+        Write-PortDiagnostics "http://127.0.0.1:5173/" "Consola de aprobaciones antes del arranque"
         Start-ManagedProcess "Terrackia-approval-ui" $Npm @("--prefix", "apps/terrackia-base44", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort") $RepoRoot
         if (-not (Wait-HttpEndpoint "http://127.0.0.1:5173/" 180 "Consola de aprobaciones")) {
             throw "La consola de aprobaciones no respondió en el puerto 5173."
