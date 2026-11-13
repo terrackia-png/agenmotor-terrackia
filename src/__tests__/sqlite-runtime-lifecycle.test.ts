@@ -14,6 +14,15 @@ afterEach(() => {
 });
 
 describe("SQLite native runtime lifecycle", () => {
+  it("reuses one live native connection for the same resolved database path", () => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "agenmotor-sqlite-singleton-"));
+    const dbPath = path.join(tempDir, "state.db");
+    const first = createDatabase(dbPath);
+    const second = createDatabase(path.join(tempDir, ".", "state.db"));
+    expect(second).toBe(first);
+    expect(second.raw).toBe(first.raw);
+    first.close();
+  });
   it("creates the current schema, persists a value, and closes cleanly", () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "agenmotor-sqlite-lifecycle-"));
     const dbPath = path.join(tempDir, "state.db");
