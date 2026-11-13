@@ -103,3 +103,13 @@ Accesos de doble clic disponibles en `scripts/`:
 - `Detener Terrackia.vbs`
 
 La sincronización con GitHub se realiza mediante GitHub Desktop y requiere revisar y confirmar los cambios antes de publicarlos. No hay sincronización instantánea por cada edición.
+
+### Inicio y verificación de Qwen local
+
+Con Qwen instalado en las rutas predeterminadas del equipo, abrí PowerShell desde la raíz del repositorio y ejecutá:
+
+```powershell
+.\scripts\Start-Terrackia-Qwen.ps1
+```
+
+El script reutiliza el iniciador local, comprueba el modelo servido por llama.cpp, realiza una inferencia directa y envía una tarea inocua de análisis local para verificar el ciclo del orquestador/worker. Solo informa éxito si la tarea termina con el marcador esperado. La tarea no modifica archivos ni realiza acciones externas. El detalle de procesos queda en `%LOCALAPPDATA%\Terrackia\logs`.
