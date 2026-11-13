@@ -247,6 +247,15 @@ try {
         }
     }
 
+    $QwenReady = Test-HttpEndpoint "http://127.0.0.1:8080/health"
+    $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
+    $ApprovalUiReady = Test-HttpEndpoint "http://127.0.0.1:5173/"
+    Write-Host ""
+    Write-Host "=== VERIFICACIÓN DE PUERTOS ==="
+    if ($QwenReady) { Write-Host "[OK] 8080 Qwen llama-server" } else { Write-Warning "[NO OK] 8080 Qwen llama-server" }
+    if ($AgenmotorReady) { Write-Host "[OK] 8788 Agenmotor/Terry API" } else { Write-Warning "[PENDIENTE] 8788 Agenmotor/Terry API; supervisor/logs activos para diagnóstico" }
+    if ($ApprovalUiReady) { Write-Host "[OK] 5173 Consola de aprobaciones" } else { Write-Warning "[NO OK] 5173 Consola de aprobaciones" }
+
     Save-ManagedProcesses
     Write-Host ""
     Write-Host "TERRACKIA LOCAL ESTÁ ACTIVA"
