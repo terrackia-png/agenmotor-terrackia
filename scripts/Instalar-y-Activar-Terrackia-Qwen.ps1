@@ -42,12 +42,7 @@ try {
     if (-not (Test-Path $QwenModelPath)) { throw "No existe el modelo Qwen: $QwenModelPath" }
 
     Write-Step "Iniciando Qwen local, Agenmotor, TERRY y consola"
-    if ($NoBrowser) {
-        & $Starter -LlamaServerPath $LlamaServerPath -QwenModelPath $QwenModelPath -SkipBrowser
-    } else {
-        & $Starter -LlamaServerPath $LlamaServerPath -QwenModelPath $QwenModelPath -SkipBrowser
-    }
-    if ($LASTEXITCODE -ne 0) { throw "Falló el iniciador de TERRACKIA." }
+    & $Starter -LlamaServerPath $LlamaServerPath -QwenModelPath $QwenModelPath -SkipBrowser
 
     Write-Step "Verificando que el modelo Qwen correcto responde"
     $models = Invoke-RestMethod -Uri "$QwenBaseUrl/models" -TimeoutSec 15
