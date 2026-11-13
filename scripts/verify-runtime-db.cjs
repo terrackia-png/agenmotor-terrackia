@@ -9,7 +9,8 @@ function resolveDatabasePath(homeDir, configuredPath) {
   const value = String(configuredPath || "~/.agenmotor/state.db");
   if (value === "~/.agenmotor") return homeDir;
   if (value.startsWith("~/.agenmotor/") || value.startsWith("~/.agenmotor\\")) {
-    const suffix = value.slice("~/.agenmotor".length).replace(/^[/\\\\]/, "");
+    let suffix = value.slice("~/.agenmotor".length);
+    while (suffix.startsWith("/") || suffix.startsWith("\\")) suffix = suffix.slice(1);
     return suffix ? path.join(homeDir, suffix) : homeDir;
   }
   if (value.startsWith("~/")) return path.join(os.homedir(), value.slice(2));
