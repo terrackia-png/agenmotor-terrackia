@@ -81,6 +81,7 @@ function Start-ManagedProcess([string]$Name, [string]$FilePath, [string[]]$Argum
     $script:ManagedProcesses += [pscustomobject]@{ name = $Name; pid = $process.Id }
     Save-ManagedProcesses
     Write-Host ("Iniciado: {0} (PID {1})" -f $Name, $process.Id)
+    return $process.Id
 }
 
 $Node = (Get-Command node.exe -ErrorAction Stop).Source
@@ -192,21 +193,36 @@ try {
     $env:QWEN_MODEL = $QwenModelPath
     $env:TERRY_HTTP_PORT = "8788"
 
-    if (-not (Test-HttpEndpoint "http://127.0.0.1:8788/health")) {
+    $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
+    $AgenmotorPid = $null
+    if (-not $AgenmotorReady) {
         Write-PortDiagnostics "http://127.0.0.1:8788/health" "Agenmotor/Terry API antes del arranque"
-        Start-ManagedProcess "Agenmotor-runtime" $Node @("dist/index.js", "--run") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8788/health" 240 "Agenmotor/Terry API")) {
+        $AgenmotorPid = Start-ManagedProcess "Agenmotor-runtime" $Node @("dist/index.js", "--run") $RepoRoot
+        # Node/SQLite initialization can take longer on Windows; keep the process detached.
+        $AgenmotorReady = Wait-HttpEndpoint "http://127.0.0.1:8788/health" 900 "Agenmotor/Terry API"
+        if (-not $AgenmotorReady) {
+            $runtimeProcess = Get-Process -Id $AgenmotorPid -ErrorAction SilentlyContinue
             $runtimeOut = Join-Path $LogDir "Agenmotor-runtime.out.log"
             $runtimeErr = Join-Path $LogDir "Agenmotor-runtime.err.log"
             $outTail = if (Test-Path $runtimeOut) { (Get-Content $runtimeOut -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stdout)" }
             $errTail = if (Test-Path $runtimeErr) { (Get-Content $runtimeErr -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stderr)" }
-            throw ("Agenmotor no levantó su API local en el puerto 8788." + [Environment]::NewLine + "STDOUT:" + [Environment]::NewLine + $outTail + [Environment]::NewLine + "STDERR:" + [Environment]::NewLine + $errTail)
+            if ($runtimeProcess) {
+                Write-Warning "Agenmotor sigue ejecutándose en segundo plano (PID $AgenmotorPid), pero 8788 aún no responde tras 900s."
+                Write-Warning "Se conserva el proceso; se difiere la verificación SQLite para evitar una segunda conexión durante la inicialización."
+                Write-Warning ("STDOUT:" + [Environment]::NewLine + $outTail + [Environment]::NewLine + "STDERR:" + [Environment]::NewLine + $errTail)
+            } else {
+                throw ("Agenmotor terminó antes de abrir 8788 (PID $AgenmotorPid)." + [Environment]::NewLine + "STDOUT:" + [Environment]::NewLine + $outTail + [Environment]::NewLine + "STDERR:" + [Environment]::NewLine + $errTail)
+            }
         }
     }
 
-    Write-Host "Verificando integridad y migraciones de SQLite..."
-    & $Node (Join-Path $RepoRoot "scripts\verify-runtime-db.cjs")
-    if ($LASTEXITCODE -ne 0) { throw "La base SQLite no superó la verificación de persistencia." }
+    if ($AgenmotorReady) {
+        Write-Host "Verificando integridad y migraciones de SQLite..."
+        & $Node (Join-Path $RepoRoot "scripts\verify-runtime-db.cjs")
+        if ($LASTEXITCODE -ne 0) { throw "La base SQLite no superó la verificación de persistencia." }
+    } else {
+        Write-Warning "Verificación SQLite diferida hasta que Agenmotor exponga /health."
+    }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8787/api/health")) {
         Start-ManagedProcess "Terrackia-approval-bridge" $Node @("apps/terrackia-base44/bridge/server.mjs") $RepoRoot
@@ -244,7 +260,7 @@ try {
         Write-Host "Interfaz Base44: no iniciada (requiere Base44 CLI, Deno y enlace previo)."
     }
     Write-Host "Qwen llama.cpp:                   http://127.0.0.1:8080"
-    Write-Host "Terry API:             http://127.0.0.1:8788/health"
+    if ($AgenmotorReady) { Write-Host "Agenmotor/Terry API:    http://127.0.0.1:8788/health [OK]" } else { Write-Warning "Agenmotor/Terry API: inicializando en segundo plano; revisar logs/PID." }
     Write-Host ("Logs: {0}" -f $LogDir)
     if (-not $SkipBrowser) {
         Start-Process "http://127.0.0.1:5173"
