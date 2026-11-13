@@ -60,7 +60,7 @@ function launch() {
     }
     restartCount += 1;
     process.stderr.write(`[supervisor] Reinicio controlado ${restartCount}/${maxRestarts} en ${restartDelayMs}ms. No se inicia otro hijo hasta confirmar la salida del anterior.\n`);
-    setTimeout(launch, restartDelayMs).unref?.();
+    setTimeout(launch, restartDelayMs);
   });
 }
 
