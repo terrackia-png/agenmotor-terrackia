@@ -28,8 +28,10 @@ export function openGatewayDatabase(): Database.Database {
 }
 
 /** One shared SQLite connection backs orders, ledger and agent wallet schedules. */
+type GatewayDatabase = ReturnType<typeof openGatewayDatabase>;
+
 export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
-  const db=options.database??openGatewayDatabase();
+  const db: GatewayDatabase = options.database ?? openGatewayDatabase();
   const ownsDatabase=!options.database;
   db.exec("CREATE TABLE IF NOT EXISTS gateway_agent_policies (agent_id TEXT PRIMARY KEY, policy_json TEXT NOT NULL, updated_at TEXT NOT NULL);");
   const policies=options.policies??new Map<string,AgentSpendPolicy>();
