@@ -66,7 +66,7 @@ export function createInferenceClient(
         const modelIds = (payload.data ?? [])
           .map((entry) => String(entry.id ?? ""))
           .filter(Boolean);
-        const expected = options.expectedLocalModel!.replace(/\\\\/g, "/").split("/").pop()!.toLowerCase();
+        const expected = options.expectedLocalModel!.replaceAll("\\", "/").split("/").pop()!.toLowerCase();
         const match = modelIds.find((id) =>
           id.toLowerCase().includes(expected) ||
           expected.includes(id.toLowerCase()),
