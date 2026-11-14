@@ -8,7 +8,7 @@ export class WalletLedger {
   private readonly db: Database.Database;
   private readonly ownsDatabase: boolean;
 
-  constructor(database?: Database) {
+  constructor(database?: Database.Database) {
     this.ownsDatabase = !database;
     if (database) this.db = database;
     else {
