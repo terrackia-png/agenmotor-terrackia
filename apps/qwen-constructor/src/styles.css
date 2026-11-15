@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap");
+/* System fonts only: the constructor UI makes no external font requests. */
 :root{font-family:"DM Sans",sans-serif;color:#e8ece8;background:#101412;font-synthesis:none;text-rendering:optimizeLegibility}
 *{box-sizing:border-box}body{margin:0;min-width:320px}button,textarea{font:inherit}button{cursor:pointer}
 .app-shell{display:flex;min-height:100vh;background:#101412}.sidebar{width:252px;flex:0 0 252px;background:#151a17;border-right:1px solid #29312c;padding:25px 16px 16px;display:flex;flex-direction:column}
