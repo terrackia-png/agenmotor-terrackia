@@ -10,13 +10,21 @@ describe("Qwen builder approval lifecycle", () => {
   function setup() {
     db = new Database(":memory:");
     db.exec(`
-      CREATE TABLE goals (id TEXT PRIMARY KEY, status TEXT NOT NULL);
+      CREATE TABLE goals (
+        id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL, strategy TEXT, expected_revenue_cents INTEGER DEFAULT 0,
+        actual_revenue_cents INTEGER DEFAULT 0, created_at TEXT NOT NULL DEFAULT '2026-01-01',
+        deadline TEXT, completed_at TEXT
+      );
       CREATE TABLE task_graph (
         id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, title TEXT NOT NULL,
         description TEXT NOT NULL, status TEXT NOT NULL,
-        retry_count INTEGER DEFAULT 0, execution_scope TEXT NOT NULL,
-        dependencies TEXT DEFAULT '[]', priority INTEGER DEFAULT 50,
-        created_at TEXT NOT NULL, started_at TEXT, result TEXT, completed_at TEXT
+        assigned_to TEXT, agent_role TEXT, priority INTEGER DEFAULT 50,
+        dependencies TEXT DEFAULT '[]', result TEXT,
+        estimated_cost_cents INTEGER DEFAULT 0, actual_cost_cents INTEGER DEFAULT 0,
+        max_retries INTEGER DEFAULT 3, retry_count INTEGER DEFAULT 0,
+        timeout_ms INTEGER DEFAULT 300000, execution_scope TEXT NOT NULL,
+        created_at TEXT NOT NULL, started_at TEXT, completed_at TEXT
       );
       INSERT INTO goals (id, status) VALUES ('goal-1', 'active');
       INSERT INTO task_graph
