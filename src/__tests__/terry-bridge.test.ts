@@ -175,4 +175,22 @@ describe("TerryBridge - Suite de Pruebas Unitarias e Integración", () => {
     const taskInDb = db.prepare("SELECT status FROM task_graph WHERE id = ?").get(res.taskId);
     expect(taskInDb.status).toBe("pending");
   });
+
+  it("rechaza una tarea protegida con token de un solo uso y la deja bloqueada", async () => {
+    const res = await bridge.submitTask({
+      token: MOCK_TOKEN,
+      goalId: "goal_001",
+      title: "Acción protegida para rechazar",
+      metadata: { executionScope: "local_write" }
+    });
+
+    expect(res.status).toBe("awaiting_approval");
+    const rejected = bridge.rejectTask(res.taskId, res.approvalToken!);
+    expect(rejected.status).toBe("accepted");
+
+    const taskInDb = db.prepare("SELECT status, result FROM task_graph WHERE id = ?").get(res.taskId);
+    expect(taskInDb.status).toBe("blocked");
+    expect(taskInDb.result).toBeNull();
+    expect(() => bridge.rejectTask(res.taskId, res.approvalToken!)).toThrow("TERRY_TASK_NOT_AWAITING_APPROVAL");
+  });
 });
