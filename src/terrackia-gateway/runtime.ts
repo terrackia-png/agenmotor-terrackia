@@ -54,7 +54,7 @@ export interface TerrackiaGatewayRuntime {
 }
 
 function createTerrackiaGatewayInternal(options: TerrackiaGatewayOptions): TerrackiaGatewayRuntime {
-  const db: GatewayDatabase = options.database ?? openGatewayDatabase();
+  const db: Database.Database = options.database ?? openGatewayDatabase();
   const ownsDatabase=!options.database;
   db.exec("CREATE TABLE IF NOT EXISTS gateway_agent_policies (agent_id TEXT PRIMARY KEY, policy_json TEXT NOT NULL, updated_at TEXT NOT NULL);");
   const policies=options.policies??new Map<string,AgentSpendPolicy>();
@@ -153,7 +153,6 @@ function createTerrackiaGatewayInternal(options: TerrackiaGatewayOptions): Terra
     close(){if(ownsDatabase&&db.open)db.close();},
   };
 }
-
 
 /** Public factory with an explicit, declaration-safe contract. */
 export const createTerrackiaGateway: (options: TerrackiaGatewayOptions) => TerrackiaGatewayRuntime = createTerrackiaGatewayInternal;
