@@ -19,6 +19,20 @@ export interface WorkspaceAuditStore {
 }
 
 export function createWorkspaceAuditStore(db: Database): WorkspaceAuditStore {
+  // Keep isolated/local builder databases usable while matching the canonical schema.
+  // On the main application database this is a no-op because CREATE_TABLES already created it.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS modifications (
+      id TEXT PRIMARY KEY,
+      timestamp TEXT NOT NULL,
+      type TEXT NOT NULL,
+      description TEXT NOT NULL,
+      file_path TEXT,
+      diff TEXT,
+      reversible INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
   return {
     getRecentModifications(limit) {
       const rows = db.prepare("SELECT timestamp FROM modifications ORDER BY timestamp DESC LIMIT ?")
