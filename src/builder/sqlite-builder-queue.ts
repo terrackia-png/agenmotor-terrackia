@@ -1,4 +1,5 @@
 import type BetterSqlite3 from "better-sqlite3";
+import { completeTask as completeGraphTask, failTask as failGraphTask } from "../orchestration/task-graph.js";
 import type {
   BuilderCheckpoint,
   BuilderQueue,
@@ -180,17 +181,22 @@ export class SqliteBuilderQueue implements BuilderQueue {
   async completeTask(taskId: string, resultJson: string): Promise<void> {
     const now = new Date().toISOString();
     const complete = this.db.transaction(() => {
-      const result = this.db.prepare(`
-        UPDATE task_graph
-        SET status = 'completed',
-            result = ?,
-            completed_at = ?
-        WHERE id = ? AND status = 'running'
-      `).run(resultJson, now, taskId);
-
-      if (result.changes !== 1) {
+      const task = this.db.prepare(
+        "SELECT status FROM task_graph WHERE id = ?",
+      ).get(taskId) as { status: string } | undefined;
+      if (!task || task.status !== "running") {
         throw new Error(`Builder cannot complete task ${taskId}: task is not running`);
       }
+
+      // Reuse the canonical task-graph transition so dependents are unblocked
+      // and the parent goal status is refreshed exactly like worker completion.
+      completeGraphTask(this.db, taskId, {
+        success: true,
+        output: resultJson,
+        artifacts: [],
+        costCents: 0,
+        duration: 0,
+      });
 
       this.db.prepare(`
         UPDATE qwen_builder_checkpoints
@@ -205,17 +211,15 @@ export class SqliteBuilderQueue implements BuilderQueue {
   async failTask(taskId: string, error: string): Promise<void> {
     const now = new Date().toISOString();
     const fail = this.db.transaction(() => {
-      const result = this.db.prepare(`
-        UPDATE task_graph
-        SET status = 'failed',
-            result = ?,
-            completed_at = ?
-        WHERE id = ? AND status = 'running'
-      `).run(JSON.stringify({ error }), now, taskId);
-
-      if (result.changes !== 1) {
+      const task = this.db.prepare(
+        "SELECT status FROM task_graph WHERE id = ?",
+      ).get(taskId) as { status: string } | undefined;
+      if (!task || task.status !== "running") {
         throw new Error(`Builder cannot fail task ${taskId}: task is not running`);
       }
+
+      // Keep failure propagation and goal lifecycle consistent with workers.
+      failGraphTask(this.db, taskId, error, false);
 
       this.db.prepare(`
         UPDATE qwen_builder_checkpoints

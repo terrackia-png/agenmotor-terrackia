@@ -1,9 +1,9 @@
-/**
+﻿/**
  * Local Agent Worker
  *
  * Runs inference-driven task execution in-process as an async background task.
  * Each worker gets a role-specific system prompt, a subset of tools, and
- * runs a ReAct loop (think → tool_call → observe → repeat → done).
+ * runs a ReAct loop (think â†’ tool_call â†’ observe â†’ repeat â†’ done).
  *
  * This enables multi-agent orchestration on local machines without Conway
  * sandbox infrastructure. Workers share the same Node.js process but run
@@ -15,6 +15,7 @@ import { createLogger } from "../observability/logger.js";
 import { createWorkspaceAuditStore, getLocalWorkerCapabilities, runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile, type LocalWorkerExecutionScope, type WorkspaceAuditStore } from "./local-workspace.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
+import { assertTaskCanRunInLocalWorker } from "./task-ownership.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type Database from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
@@ -30,7 +31,7 @@ const logger = createLogger("orchestration.local-worker");
 const MAX_TURNS = 25;
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
 
-// Minimal inference interface — works with both UnifiedInferenceClient and
+// Minimal inference interface â€” works with both UnifiedInferenceClient and
 // an adapter around the main agent's InferenceClient.
 interface WorkerInferenceClient {
   chat(params: {
@@ -75,10 +76,14 @@ export class LocalWorkerPool {
   }
 
   /**
-   * Spawn a local worker for a task. Returns immediately — the worker
+   * Spawn a local worker for a task. Returns immediately â€” the worker
    * runs in the background and reports results via the task graph.
    */
   spawn(task: TaskNode): { address: string; name: string; sandboxId: string } {
+    assertTaskCanRunInLocalWorker(
+      task,
+      process.env.TERRACKIA_QWEN_BUILDER_ENABLED === "true",
+    );
     const workerId = `local-worker-${ulid()}`;
     const workerName = `worker-${task.agentRole ?? "generalist"}-${workerId.slice(-6)}`;
     const address = `local://${workerId}`;
@@ -162,7 +167,7 @@ export class LocalWorkerPool {
         return;
       }
 
-      logger.info(`[WORKER ${workerId}] Turn ${turn + 1}/${maxTurns} — calling inference (tier: fast)`);
+      logger.info(`[WORKER ${workerId}] Turn ${turn + 1}/${maxTurns} â€” calling inference (tier: fast)`);
 
       let response;
       try {
@@ -182,7 +187,7 @@ export class LocalWorkerPool {
       // Check if the model wants to call tools
       if (response.toolCalls && Array.isArray(response.toolCalls) && response.toolCalls.length > 0) {
         const toolNames = (response.toolCalls as any[]).map((tc: any) => tc.function?.name ?? "?").join(", ");
-        logger.info(`[WORKER ${workerId}] Turn ${turn + 1} — tool calls: ${toolNames}`);
+        logger.info(`[WORKER ${workerId}] Turn ${turn + 1} â€” tool calls: ${toolNames}`);
 
         // Add assistant message with tool calls
         messages.push({
@@ -205,7 +210,7 @@ export class LocalWorkerPool {
             try {
               const args = typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments;
               toolOutput = await tool.execute(args as Record<string, unknown>);
-              logger.info(`[WORKER ${workerId}] ${fn.name} → ${toolOutput.slice(0, 120)}`);
+              logger.info(`[WORKER ${workerId}] ${fn.name} â†’ ${toolOutput.slice(0, 120)}`);
 
               // Track file artifacts
               if (fn.name === "write_file" && typeof (args as any).path === "string") {
@@ -226,9 +231,9 @@ export class LocalWorkerPool {
         continue;
       }
 
-      // No tool calls — the model is done (final response)
+      // No tool calls â€” the model is done (final response)
       finalOutput = response.content || "Task completed.";
-      logger.info(`[WORKER ${workerId}] Done on turn ${turn + 1} — ${finalOutput.slice(0, 200)}`);
+      logger.info(`[WORKER ${workerId}] Done on turn ${turn + 1} â€” ${finalOutput.slice(0, 200)}`);
       break;
     }
 
@@ -385,3 +390,4 @@ RULES:
     });
   }
 }
+

@@ -35,6 +35,7 @@ import {
   type TaskGraphRow,
 } from "../state/database.js";
 import { FunnelAnalyst } from "./funnel-analyst.js";
+import { filterTasksOwnedByQwen } from "./task-ownership.js";
 import type {
   AgentAssignment,
   AgentTracker,
@@ -537,7 +538,8 @@ export class Orchestrator {
       }
     }
 
-    const ready = getReadyTasks(this.params.db)
+    const qwenBuilderEnabled = process.env.TERRACKIA_QWEN_BUILDER_ENABLED === "true";
+    const ready = filterTasksOwnedByQwen(getReadyTasks(this.params.db), qwenBuilderEnabled)
       .filter((task) => task.goalId === goal.id);
 
     for (const task of ready) {

@@ -79,3 +79,4 @@ export function loadWalletAccount(): PrivateKeyAccount | null {
 export function walletExists(): boolean {
   return fs.existsSync(WALLET_FILE);
 }
+

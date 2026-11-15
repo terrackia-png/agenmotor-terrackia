@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Database from "better-sqlite3";
 import { AssistantGateway } from "../assistant/gateway.js";
 import type { AutomatonDatabase } from "../types.js";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 
 describe("AssistantGateway HTTP integration", () => {
   let gateway: AssistantGateway;
+  let sqlite: Database;
   let baseUrl: string;
   let inferenceChat: ReturnType<typeof vi.fn>;
   const token = "integration-test-secret";
@@ -15,8 +17,9 @@ describe("AssistantGateway HTTP integration", () => {
       usage: { inputTokens: 8, outputTokens: 6, totalTokens: 14 },
       metadata: { modelId: "qwen-test", providerId: "local" },
     }));
+    sqlite = new Database(":memory:");
     const db = {
-      raw: {},
+      raw: sqlite,
       getAgentState: () => "idle",
     } as unknown as AutomatonDatabase;
 
@@ -32,7 +35,8 @@ describe("AssistantGateway HTTP integration", () => {
   });
 
   afterEach(async () => {
-    await gateway.stop();
+    if (gateway) await gateway.stop();
+    sqlite?.close();
     vi.unstubAllEnvs();
   });
 
@@ -105,7 +109,6 @@ describe("AssistantGateway HTTP integration", () => {
     expect(response.status).toBe(403);
     expect(inferenceChat).not.toHaveBeenCalled();
   });
-});
 
 
   it("forwards an image to the configured local vision model and returns its answer", async () => {
@@ -127,7 +130,7 @@ describe("AssistantGateway HTTP integration", () => {
     gateway = new AssistantGateway({
       inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
       db: {
-        raw: {},
+        raw: sqlite,
         getAgentState: () => "idle",
       } as unknown as AutomatonDatabase,
       host: "127.0.0.1",
@@ -147,7 +150,7 @@ describe("AssistantGateway HTTP integration", () => {
       body: JSON.stringify({
         imageBase64: "aGVsbG8=",
         mimeType: "image/png",
-        prompt: "¿Qué aparece?",
+        prompt: "Â¿QuÃ© aparece?",
       }),
     });
     const body = await response.json() as { text: string; model: string; provider: string };
@@ -160,3 +163,5 @@ describe("AssistantGateway HTTP integration", () => {
     expect(visionFetch).toHaveBeenCalledOnce();
     expect(inferenceChat).not.toHaveBeenCalled();
   });
+});
+
