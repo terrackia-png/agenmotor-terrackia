@@ -111,7 +111,7 @@ const server = createServer(async (req, res) => {
       const task = { id: randomUUID(), title, description: String(input.description || "").slice(0, 2000), priority: ["low","medium","high"].includes(input.priority) ? input.priority : "medium", executionScope: ["local_analysis","local_read","local_write","external","financial"].includes(input.executionScope) ? input.executionScope : "external", status: "pending", createdAt: new Date().toISOString() };
       state.tasks.unshift(task); await persist(); return send(res, 201, { task });
     }
-    if (req.method === "GET" && url.pathname === "/api/approvals") return send(res, 200, { approvals: state.approvals });
+    if (req.method === "GET" && url.pathname === "/api/approvals") return send(res, 200, { approvals: state.approvals.map(({ approvalToken, ...approval }) => approval) });
     if (req.method === "POST" && url.pathname === "/api/agent-runs") {
       const input = await body(req); const task = state.tasks.find(t => t.id === input.taskId);
       if (!task) return send(res, 404, { error: "Tarea no encontrada" });
@@ -121,7 +121,7 @@ const server = createServer(async (req, res) => {
       try { token = await readTerryToken(); if (!token) throw new Error("empty"); }
       catch { return send(res, 503, { error: "Iniciá Agenmotor para generar el token local de Terry." }); }
 
-      const safeLocalScope = task.executionScope === "local_analysis" || task.executionScope === "local_read" || task.executionScope === "local_write";
+      const safeLocalScope = task.executionScope === "local_analysis" || task.executionScope === "local_read";
       if (safeLocalScope) {
         const approval = { id: randomUUID(), taskId: task.id, status: "approved", description: `Ejecución local automática: ${task.title}`, createdAt: new Date().toISOString() };
         try {
@@ -168,39 +168,93 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && decision) {
       const approval = state.approvals.find(a => a.id === decision[1]);
       if (!approval || approval.status !== "pending") return send(res, 404, { error: "Aprobación no encontrada o ya resuelta" });
-      if (decision[2] === "reject") { approval.status = "rejected"; await persist(); return send(res, 200, { approval }); }
       const task = state.tasks.find(t => t.id === approval.taskId);
-      if (!task || !RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "No hay una conexión local válida con Agenmotor" });
+      if (!task) return send(res, 404, { error: "Tarea no encontrada" });
+      if (!RUN_URL || !isLoopbackUrl(RUN_URL)) return send(res, 503, { error: "No hay una conexión local válida con Agenmotor" });
+
       try {
         const token = await readTerryToken();
-        const response = await fetch(RUN_URL, {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: "Bearer " + token },
-          body: JSON.stringify({ task }),
-          signal: AbortSignal.timeout(15000),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.taskId) {
-          approval.status = "failed";
-          approval.error = payload.error || "Agenmotor no aceptó la tarea";
-          task.status = "failed";
+        if (decision[2] === "reject") {
+          if (approval.agenmotorTaskId && approval.approvalToken) {
+            const rejectResponse = await fetch(RUN_URL.replace(/\/+$/, "") + "/" + encodeURIComponent(approval.agenmotorTaskId) + "/reject", {
+              method: "POST",
+              headers: { "content-type": "application/json", authorization: "Bearer " + token },
+              body: JSON.stringify({ approvalToken: approval.approvalToken }),
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!rejectResponse.ok) throw new Error("Agenmotor no pudo registrar el rechazo humano.");
+          }
+          delete approval.approvalToken;
+          approval.status = "rejected";
+          approval.resolvedAt = new Date().toISOString();
+          task.status = "rejected";
           await persist();
-          return send(res, 502, { error: "Agenmotor rechazó la tarea", detail: approval.error, approval });
+          return send(res, 200, { approval });
         }
-        task.agenmotorTaskId = payload.taskId;
+
+        // Create the protected backend task only after the human presses Approve.
+        // Persist its one-use token privately before consuming it, so a transient
+        // network error can be retried without creating a duplicate task.
+        if (!approval.agenmotorTaskId) {
+          const response = await fetch(RUN_URL, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: "Bearer " + token },
+            body: JSON.stringify({ task }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !payload.taskId || payload.status !== "awaiting_approval" || typeof payload.approvalToken !== "string") {
+            throw new Error(payload.error || "Agenmotor no creó una tarea protegida con token de aprobación.");
+          }
+          approval.agenmotorTaskId = payload.taskId;
+          approval.approvalToken = payload.approvalToken;
+          await persist();
+        }
+
+        const backendTaskUrl = RUN_URL.replace(/\/+$/, "") + "/" + encodeURIComponent(approval.agenmotorTaskId);
+        let approved = false;
+        if (approval.approvalToken) {
+          const approveResponse = await fetch(backendTaskUrl + "/approve", {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: "Bearer " + token },
+            body: JSON.stringify({ approvalToken: approval.approvalToken }),
+            signal: AbortSignal.timeout(15000),
+          });
+          if (approveResponse.ok) {
+            approved = true;
+          } else {
+            // If the response was lost after the token was consumed, verify the
+            // canonical task state instead of replaying approval or creating a duplicate.
+            const statusResponse = await fetch(backendTaskUrl, {
+              headers: { authorization: "Bearer " + token },
+              signal: AbortSignal.timeout(10000),
+            });
+            const statusPayload = await statusResponse.json().catch(() => ({}));
+            approved = statusResponse.ok && ["pending", "running", "completed"].includes(statusPayload.status);
+            if (!approved) throw new Error("Agenmotor no confirmó el consumo del token de aprobación.");
+          }
+        } else {
+          const statusResponse = await fetch(backendTaskUrl, {
+            headers: { authorization: "Bearer " + token },
+            signal: AbortSignal.timeout(10000),
+          });
+          const statusPayload = await statusResponse.json().catch(() => ({}));
+          approved = statusResponse.ok && ["pending", "running", "completed"].includes(statusPayload.status);
+          if (!approved) throw new Error("No hay token disponible y Agenmotor no confirma una aprobación previa.");
+        }
+
+        delete approval.approvalToken;
+        task.agenmotorTaskId = approval.agenmotorTaskId;
         task.status = "in_progress";
         approval.status = "approved";
         approval.approvedAt = new Date().toISOString();
-        approval.result = JSON.stringify(payload).slice(0, 2000);
         await persist();
         void monitorAgenmotorTask(task, approval);
         return send(res, 200, { approval });
       } catch (error) {
-        approval.status = "failed";
         approval.error = error.message || "Error de conexión";
-        task.status = "failed";
         await persist();
-        return send(res, 502, { error: "No se pudo conectar con Agenmotor", detail: approval.error, approval });
+        return send(res, 502, { error: "No se pudo completar la decisión en Agenmotor", detail: approval.error });
       }
     }
     return send(res, 404, { error: "Ruta no encontrada" });
