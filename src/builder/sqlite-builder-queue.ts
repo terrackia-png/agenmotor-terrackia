@@ -14,6 +14,7 @@ interface TaskRow {
   description: string;
   status: string;
   retry_count: number;
+  execution_scope: "local_analysis" | "local_read" | "local_write" | "external" | "financial";
 }
 
 interface CheckpointRow {
@@ -78,7 +79,7 @@ export class SqliteBuilderQueue implements BuilderQueue {
   async nextTask(): Promise<BuilderTask | null> {
     const claim = this.db.transaction((): BuilderTask | null => {
       const row = this.db.prepare(`
-        SELECT t.id, t.goal_id, t.title, t.description, t.status, t.retry_count
+        SELECT t.id, t.goal_id, t.title, t.description, t.status, t.retry_count, t.execution_scope
         FROM task_graph t
         INNER JOIN goals g ON g.id = t.goal_id
         WHERE t.status = 'pending'
@@ -113,6 +114,7 @@ export class SqliteBuilderQueue implements BuilderQueue {
         status: "running",
         attempts: row.retry_count ?? 0,
         payload: row.description,
+        executionScope: row.execution_scope,
       };
     });
 
