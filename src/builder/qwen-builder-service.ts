@@ -36,6 +36,7 @@ export interface BuilderQueue {
   recoverInterrupted(): Promise<void>;
   nextTask(): Promise<BuilderTask | null>;
   saveCheckpoint(checkpoint: BuilderCheckpoint): Promise<void>;
+  awaitApproval(checkpoint: BuilderCheckpoint): Promise<void>;
   completeTask(taskId: string, result: string): Promise<void>;
   failTask(taskId: string, error: string): Promise<void>;
   interruptTask(taskId: string): Promise<void>;
@@ -144,7 +145,7 @@ export class QwenBuilderService {
               passed: false,
               details: result.verificationDetails,
             };
-            await this.queue.saveCheckpoint(checkpoint);
+            await this.queue.awaitApproval(checkpoint);
             this.awaitingApproval = true;
             return true;
           }
