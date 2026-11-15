@@ -69,7 +69,9 @@ export interface Goal {
   deadline: string | null;
 }
 
-type DecomposeTaskInput = Omit<TaskNode, "id" | "metadata">;
+type DecomposeTaskInput = Omit<TaskNode, "id" | "metadata"> & {
+  executionScope?: TaskNode["metadata"]["executionScope"];
+};
 
 type CycleTask = {
   id?: string;
@@ -118,7 +120,7 @@ export function createGoal(
 export function decomposeGoal(
   db: Database,
   goalId: string,
-  tasks: Omit<TaskNode, "id" | "metadata">[],
+  tasks: DecomposeTaskInput[],
 ): void {
   if (!getGoalById(db, goalId)) {
     throw new Error(`Goal not found: ${goalId}`);
@@ -193,6 +195,7 @@ export function decomposeGoal(
         priority: planned.task.priority,
         dependencies: dependencyRefs,
         result: planned.task.result,
+        executionScope: planned.task.executionScope,
       });
 
       localToPersisted.set(planned.localId, taskId);
