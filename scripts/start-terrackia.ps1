@@ -191,6 +191,10 @@ try {
     $env:TERRACKIA_LOCAL_ONLY = "true"
     $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
     $env:QWEN_MODEL = $QwenModelPath
+    # Enable the Qwen constructor against the same Terrackia SQLite database.
+    $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
+    $env:TERRACKIA_QWEN_BUILDER_WORKSPACE = $RepoRoot
+    $env:TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE = "INSTRUCCION_QWEN_BUILDER.md"
     $env:TERRY_HTTP_PORT = "8788"
 
     $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
