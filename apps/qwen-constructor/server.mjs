@@ -13,6 +13,10 @@ const APP_DIR = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(APP_DIR, "dist");
 const pendingTokens = new Map();
 const mime = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
+const allowedOrigins = new Set([
+  "http://127.0.0.1:4179", "http://localhost:4179",
+  "http://127.0.0.1:4178", "http://localhost:4178",
+]);
 
 function send(res, status, data) {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -66,6 +70,11 @@ async function serveStatic(req, res, pathname) {
 
 const server = createServer(async (req, res) => {
   try {
+    const origin = req.headers.origin;
+    if (origin && !allowedOrigins.has(origin)) return send(res, 403, { error: "Origen no permitido." });
+    if (req.method === "POST" && !String(req.headers["content-type"] || "").toLowerCase().includes("application/json")) {
+      return send(res, 415, { error: "Se requiere content-type application/json." });
+    }
     const url = new URL(req.url || "/", "http://" + HOST + ":" + PORT);
     if (req.method === "GET" && url.pathname === "/api/health") return send(res, 200, await health());
     if (req.method === "POST" && url.pathname === "/api/missions") {
