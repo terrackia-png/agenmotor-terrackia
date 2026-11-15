@@ -76,6 +76,9 @@ function createTerrackiaGatewayInternal(options: TerrackiaGatewayOptions): Terra
   const airtm=new AirtmProvider(options.airtmInboundVerifier);
 
   async function startCheckout(orderId:string) {
+    if (process.env.TERRACKIA_LOCAL_ONLY === "true") {
+      throw new GatewayError("ZERO_SPEND_LOCAL_ONLY", "External checkout is disabled in Terrackia local-only mode", 403);
+    }
     let order=orders.get(orderId);
     if(order.status!=="approved")
       throw new GatewayError("ORDER_APPROVAL_REQUIRED","Order must be approved before contacting a payment provider",409);
@@ -108,10 +111,10 @@ function createTerrackiaGatewayInternal(options: TerrackiaGatewayOptions): Terra
   return {
     db,ledger,orders,wallet,policies,providers:{mercadopago,airtm},
     capabilities:{
-      mercadoPagoCheckoutConfigured:!!process.env.MP_ACCESS_TOKEN,
-      mercadoPagoSettlementConfigured:!!process.env.MP_ACCESS_TOKEN&&!!process.env.MP_WEBHOOK_SECRET&&!!process.env.MP_WEBHOOK_URL,
-      airtmInboundEnabled:process.env.AIRTM_ENABLED==="true"&&!!options.airtmInboundVerifier,
-      sandboxMode:process.env.TERRACKIA_GATEWAY_MODE==="mock",
+      mercadoPagoCheckoutConfigured:process.env.TERRACKIA_LOCAL_ONLY !== "true" && !!process.env.MP_ACCESS_TOKEN,
+      mercadoPagoSettlementConfigured:process.env.TERRACKIA_LOCAL_ONLY !== "true" && !!process.env.MP_ACCESS_TOKEN&&!!process.env.MP_WEBHOOK_SECRET&&!!process.env.MP_WEBHOOK_URL,
+      airtmInboundEnabled:process.env.TERRACKIA_LOCAL_ONLY !== "true" && process.env.AIRTM_ENABLED==="true"&&!!options.airtmInboundVerifier,
+      sandboxMode:process.env.TERRACKIA_LOCAL_ONLY !== "true" && process.env.TERRACKIA_GATEWAY_MODE==="mock",
     },
     setPolicy(policy:AgentSpendPolicy){
       if(!policy.agentId?.trim()||!Array.isArray(policy.allowedCurrencies)||!Array.isArray(policy.allowedRails)||
