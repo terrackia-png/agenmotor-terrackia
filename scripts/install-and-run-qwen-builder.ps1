@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $Repo = Join-Path $HOME "Documents\GitHub\agenmotor-terrackia"
-$Branch = "feat/qwen-builder-runtime-boot-20261115"
+$Branch = "fix/qwen-builder-local-only-fail-closed-20261115"
 $Worktree = Join-Path $HOME "Documents\GitHub\agenmotor-qwen-builder-runtime"
 $LogDir = Join-Path $env:LOCALAPPDATA "Terrackia\logs"
 $OutLog = Join-Path $LogDir "qwen-builder-runtime.out.log"
@@ -36,6 +36,7 @@ try {
   $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
   $env:QWEN_MODEL = "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
   $env:TERRACKIA_QWEN_BUILDER_WORKSPACE = $Worktree
+  $env:TERRACKIA_WORKSPACE_ROOT = $Worktree
   $env:TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE = "INSTRUCCION_QWEN_BUILDER.md"
 
   pnpm install --frozen-lockfile
@@ -46,7 +47,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "El build completo falló." }
   pnpm test
   if ($LASTEXITCODE -ne 0) { throw "La suite completa de pruebas falló." }
-  pnpm exec vitest run src/__tests__/builder/qwen-builder-approval-state.test.ts
+  pnpm exec vitest run src/__tests__/builder/qwen-builder-approval-state.test.ts src/__tests__/builder/qwen-builder-executor-safety.test.ts
   if ($LASTEXITCODE -ne 0) { throw "La prueba de ciclo de aprobación falló." }
 
   pnpm exec tsx scripts/run-qwen-builder-e2e.ts
