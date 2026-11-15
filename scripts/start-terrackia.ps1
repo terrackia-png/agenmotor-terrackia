@@ -189,6 +189,10 @@ try {
     # Keep SQLite lifecycle intact; never advertise a bypass that does not exist.
     Write-Host "[SQLITE] Modo local: ciclo de vida nativo estándar; sin bypass de hooks V8."
     $env:TERRACKIA_LOCAL_ONLY = "true"
+    $env:TERRY_TOKEN_FILE = Join-Path $env:AGENMOTOR_HOME "terry-secure-token"
+    $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
+    $env:TERRACKIA_QWEN_BUILDER_WORKSPACE = $RepoRoot
+    $env:TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE = "INSTRUCCION_QWEN_BUILDER.md"
     $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
     $env:QWEN_MODEL = $QwenModelPath
     # Enable the Qwen constructor against the same Terrackia SQLite database.

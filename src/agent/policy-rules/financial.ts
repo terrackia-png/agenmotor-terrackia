@@ -295,12 +295,35 @@ function createRequireConfirmationRule(policy: TreasuryPolicy): PolicyRule {
 }
 
 /**
+ * In local-only mode, deny every tool that can transfer value or initiate a payment.
+ * This is a hard zero-spend boundary, not a configurable spend ceiling.
+ */
+function createZeroSpendLocalOnlyRule(): PolicyRule {
+  return {
+    id: "financial.zero_spend_local_only",
+    description: "Deny all financial execution while Terrackia is running in local-only mode",
+    priority: 1000,
+    appliesTo: {
+      by: "name",
+      names: ["transfer_credits", "fund_child", "x402_fetch", "topup", "create_payment", "start_checkout"],
+    },
+    evaluate(): PolicyRuleResult {
+      return deny(
+        "financial.zero_spend_local_only",
+        "ZERO_SPEND_LOCAL_ONLY",
+        "Financial execution is disabled in TERRACKIA_LOCAL_ONLY mode.",
+      );
+    },
+  };
+}
+
+/**
  * Create all financial policy rules.
  */
 export function createFinancialRules(
   treasuryPolicy: TreasuryPolicy,
 ): PolicyRule[] {
-  return [
+  const rules = [
     createX402MaxSingleRule(treasuryPolicy),
     createX402DomainAllowlistRule(treasuryPolicy),
     createTransferMaxSingleRule(treasuryPolicy),
@@ -311,4 +334,8 @@ export function createFinancialRules(
     createInferenceDailyCapRule(treasuryPolicy),
     createRequireConfirmationRule(treasuryPolicy),
   ];
+  if (process.env.TERRACKIA_LOCAL_ONLY === "true") {
+    rules.push(createZeroSpendLocalOnlyRule());
+  }
+  return rules;
 }
