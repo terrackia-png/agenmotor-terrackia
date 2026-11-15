@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Agenmotor wallet and local identity storage.
  * Existing local identity files are migrated without overwriting newer data.
  */
@@ -38,10 +38,6 @@ function migrateLegacyIdentityFiles(): void {
 
 migrateLegacyIdentityFiles();
 const WALLET_FILE = path.join(AGENMOTOR_DIR, "wallet.json");
-
-export function getAutomatonDir(): string {
-  return getAgenmotorDir();
-}
 
 export function getAgenmotorDir(): string {
   return AGENMOTOR_DIR;
