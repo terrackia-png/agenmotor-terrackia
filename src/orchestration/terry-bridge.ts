@@ -183,4 +183,50 @@ export class TerryBridge {
       message: "Tarea aprobada con token de un solo uso y movida a la cola de ejecución."
     };
   }
+
+  public rejectTask(taskId: string, approvalToken: string): TerryTaskResponse {
+    const transaction = this.db.transaction(() => {
+      const task = this.db
+        .prepare("SELECT status, result FROM task_graph WHERE id = ?")
+        .get(taskId) as { status: string; result: string | null } | undefined;
+
+      if (!task) {
+        throw new Error(`TERRY_TASK_NOT_FOUND: Tarea ${taskId} no encontrada.`);
+      }
+      if (task.status !== "awaiting_approval") {
+        throw new Error(`TERRY_TASK_NOT_AWAITING_APPROVAL: La tarea ${taskId} tiene estado ${task.status} y no puede ser rechazada.`);
+      }
+
+      let approval: { approvalTokenHash?: string; approvalExpiresAt?: number } = {};
+      try {
+        approval = JSON.parse(task.result || "{}");
+      } catch {
+        throw new Error("TERRY_APPROVAL_TOKEN_INVALID: Token de aprobación inválido.");
+      }
+
+      const expectedHash = Buffer.from(approval.approvalTokenHash || "", "hex");
+      const suppliedHash = Buffer.from(createHash("sha256").update(approvalToken || "").digest("hex"), "hex");
+      if (
+        !approval.approvalTokenHash ||
+        !approval.approvalExpiresAt ||
+        Date.now() >= approval.approvalExpiresAt ||
+        expectedHash.length !== suppliedHash.length ||
+        !timingSafeEqual(expectedHash, suppliedHash)
+      ) {
+        throw new Error("TERRY_APPROVAL_TOKEN_INVALID: Token inválido, vencido o ya utilizado.");
+      }
+
+      this.db.prepare(
+        "UPDATE task_graph SET status = 'blocked', result = NULL, completed_at = datetime('now') WHERE id = ? AND status = 'awaiting_approval'",
+      ).run(taskId);
+    });
+
+    transaction();
+
+    return {
+      taskId,
+      status: "accepted",
+      message: "Tarea rechazada por una persona; permanece bloqueada y no se ejecutará.",
+    };
+  }
 }
