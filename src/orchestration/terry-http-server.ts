@@ -315,6 +315,9 @@ export function startTerryHttpServer(config: {
       }
 
       if (url.pathname.startsWith("/v1/gateway/")) {
+        if (process.env.TERRACKIA_LOCAL_ONLY === "true" && req.method !== "GET") {
+          return send(res, 403, { error: "ZERO_SPEND_LOCAL_ONLY: financial and payment actions are disabled in local-only mode" });
+        }
         if (url.pathname === "/v1/gateway/webhooks/mercadopago" && req.method === "POST") {
           if (!config.gateway) return send(res,503,{error:"Gateway runtime unavailable"});
           const body=await readBody(req);
