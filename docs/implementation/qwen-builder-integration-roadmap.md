@@ -65,3 +65,13 @@ Estado: plan técnico preparado sobre la rama de integración Qwen. No represent
 ## Próxima intervención local requerida
 
 No se necesita ejecutar comandos ahora. Solo solicitar una validación en Windows cuando haya un commit remoto con CI verde y una prueba concreta nueva que no pueda ejecutarse desde GitHub Actions. La solicitud incluirá un único comando breve y el resultado esperado.
+
+
+## Implementación remota añadida en esta rama
+
+- CI: retirado Node 20 (EOL en 2026), matriz requerida Node 22/24 con `fail-fast: false`, pnpm configurado antes de setup-node y caché pnpm habilitada. El job Windows valida Node 24, typecheck, SQLite lifecycle y el contrato de propiedad Qwen.
+- Exclusión de doble ejecución: cuando `TERRACKIA_QWEN_BUILDER_ENABLED=true`, el orquestador excluye `local_write` de las tareas que asigna. El `LocalWorkerPool.spawn` también rechaza explícitamente una tarea `local_write` que pertenece al constructor Qwen.
+- Separación de roles: Qwen conserva la cola y herramientas de construcción; los workers no pueden ejecutar esas tareas. TERRY no se convierte en constructor ni se altera su rol de asesor/puente.
+- Ciclo del grafo: el queue de Qwen reutiliza las transiciones canónicas del task graph para completar/fallar tareas, desbloquear dependientes y actualizar el estado de la meta.
+- Pruebas añadidas: propiedad exclusiva de `local_write`, rechazo de dispatch directo al worker, desbloqueo de dependencias, y actualización de goal al completar/fallar.
+- Estado de validación: los cambios están subidos a la rama, pero el conector todavía no devuelve un resultado de CI para el último commit. Typecheck/build/tests de estos commits nuevos siguen pendientes de ejecución real; no se afirma PASS hasta disponer de ese resultado.
