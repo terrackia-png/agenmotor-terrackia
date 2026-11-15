@@ -140,6 +140,42 @@ export class SqliteBuilderQueue implements BuilderQueue {
     );
   }
 
+  async awaitApproval(checkpoint: BuilderCheckpoint): Promise<void> {
+    const update = this.db.transaction(() => {
+      const task = this.db.prepare(`
+        UPDATE task_graph
+        SET status = 'blocked',
+            result = ?
+        WHERE id = ? AND status = 'running'
+      `).run(JSON.stringify({
+        status: "awaiting_approval",
+        reason: checkpoint.lastObservation ?? "Human approval required",
+      }), checkpoint.taskId);
+
+      if (task.changes !== 1) {
+        throw new Error(`Builder cannot pause task ${checkpoint.taskId}: task is not running`);
+      }
+
+      this.db.prepare(`
+        INSERT INTO qwen_builder_checkpoints
+          (task_id, mission_id, status, iteration, checkpoint_json, updated_at)
+        VALUES (?, ?, 'awaiting_approval', ?, ?, ?)
+        ON CONFLICT(task_id) DO UPDATE SET
+          status = 'awaiting_approval',
+          iteration = excluded.iteration,
+          checkpoint_json = excluded.checkpoint_json,
+          updated_at = excluded.updated_at
+      `).run(
+        checkpoint.taskId,
+        checkpoint.missionId,
+        checkpoint.iteration,
+        JSON.stringify(checkpoint),
+        checkpoint.updatedAt,
+      );
+    });
+    update();
+  }
+
   async completeTask(taskId: string, resultJson: string): Promise<void> {
     const now = new Date().toISOString();
     const complete = this.db.transaction(() => {
