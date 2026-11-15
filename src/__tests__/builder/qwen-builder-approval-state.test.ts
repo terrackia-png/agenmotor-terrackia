@@ -25,6 +25,66 @@ describe("Qwen builder approval lifecycle", () => {
     `);
   }
 
+  it("resumes only after explicit approval and preserves the checkpoint", async () => {
+    setup();
+    const queue = new SqliteBuilderQueue(db!);
+    let calls = 0;
+    let sawApproval = false;
+    const service = new QwenBuilderService(queue, {
+      async execute(input) {
+        calls++;
+        if (calls === 1) {
+          return {
+            observation: "Paused for human approval",
+            verificationPassed: false,
+            verificationDetails: "Human approval required",
+            awaitingApproval: true,
+          };
+        }
+        sawApproval = input.checkpoint?.lastObservation?.includes("Human approval granted") ?? false;
+        return {
+          observation: "Approved task completed and verified",
+          verificationPassed: true,
+          verificationDetails: "Test executor verification passed",
+        };
+      },
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 3 });
+
+    await service.initialize();
+    await service.runOnce();
+    expect(db!.prepare("SELECT status FROM task_graph WHERE id='task-1'").get()).toEqual({ status: "blocked" });
+
+    queue.approveTask("task-1", "Approved by operator");
+    expect(db!.prepare("SELECT status FROM task_graph WHERE id='task-1'").get()).toEqual({ status: "pending" });
+    await service.runOnce();
+
+    expect(calls).toBe(2);
+    expect(sawApproval).toBe(true);
+    expect(db!.prepare("SELECT status FROM task_graph WHERE id='task-1'").get()).toEqual({ status: "completed" });
+    expect(queue.getCheckpoint("task-1")?.status).toBe("completed");
+  });
+
+  it("rejects an approval and marks the task failed", async () => {
+    setup();
+    const queue = new SqliteBuilderQueue(db!);
+    const service = new QwenBuilderService(queue, {
+      async execute() {
+        return {
+          observation: "Paused for human approval",
+          verificationPassed: false,
+          verificationDetails: "Human approval required",
+          awaitingApproval: true,
+        };
+      },
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 2 });
+
+    await service.initialize();
+    await service.runOnce();
+    queue.rejectTask("task-1", "Operator rejected");
+    expect(db!.prepare("SELECT status FROM task_graph WHERE id='task-1'").get()).toEqual({ status: "failed" });
+    expect(queue.getCheckpoint("task-1")?.status).toBe("failed");
+  });
+
   it("atomically blocks the task and persists an awaiting-approval checkpoint", async () => {
     setup();
     const queue = new SqliteBuilderQueue(db!);
