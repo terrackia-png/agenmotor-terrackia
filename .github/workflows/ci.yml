@@ -110,8 +110,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: apps/qwen-constructor/package.json
       - name: Install independent Qwen Constructor dependencies
         run: npm --prefix apps/qwen-constructor install --no-audit --no-fund
       - name: Build independent Qwen Constructor UI
