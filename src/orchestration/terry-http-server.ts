@@ -246,6 +246,18 @@ export function startTerryHttpServer(config: {
         });
       }
 
+      const taskApprovalMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/approve$/);
+      if (req.method === "POST" && taskApprovalMatch) {
+        if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Unauthorized" });
+        const input = await readBody(req);
+        const approvalToken = typeof input.approvalToken === "string" ? input.approvalToken : "";
+        if (!approvalToken) return send(res, 400, { error: "One-use approval token is required" });
+        const taskId = decodeURIComponent(taskApprovalMatch[1]);
+        const approved = bridge.approveTask(taskId, approvalToken);
+        insertWakeEvent(config.db, "terry_task", "Human-approved task: " + taskId, { taskId });
+        return send(res, 200, approved);
+      }
+
       if (url.pathname.startsWith("/v1/research/")) {
         if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Unauthorized" });
         if (req.method === "GET" && url.pathname === "/v1/research/market-snapshot") {
