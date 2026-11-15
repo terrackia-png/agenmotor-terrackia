@@ -42,6 +42,10 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "pnpm install falló." }
   pnpm run typecheck
   if ($LASTEXITCODE -ne 0) { throw "TypeScript typecheck falló." }
+  pnpm run build
+  if ($LASTEXITCODE -ne 0) { throw "El build completo falló." }
+  pnpm test
+  if ($LASTEXITCODE -ne 0) { throw "La suite completa de pruebas falló." }
   pnpm exec vitest run src/__tests__/builder/qwen-builder-approval-state.test.ts
   if ($LASTEXITCODE -ne 0) { throw "La prueba de ciclo de aprobación falló." }
 
