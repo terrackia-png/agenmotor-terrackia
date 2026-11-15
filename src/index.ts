@@ -33,6 +33,7 @@ import type { AutomatonIdentity, AgentState, Skill, SocialClientInterface } from
 import { DEFAULT_TREASURY_POLICY } from "./types.js";
 import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
 import { randomUUID } from "crypto";
+import { createQwenBuilderRuntime } from "./builder/qwen-builder-runtime.js";
 import { keccak256, toHex } from "viem";
 
 const logger = createLogger("main");
@@ -315,6 +316,11 @@ async function run(): Promise<void> {
     expectedLocalModel: localOnly ? (process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf") : undefined,
   });
 
+  // Qwen Builder shares the exact same SQLite connection and local-only inference client.
+  const qwenBuilderRuntime = localOnly
+    ? createQwenBuilderRuntime(db.raw, inference, process.env.TERRACKIA_WORKSPACE_ROOT || process.cwd())
+    : undefined;
+
   if (!localOnly && ollamaBaseUrl) {
     logger.info(`[${new Date().toISOString()}] Ollama backend: ${ollamaBaseUrl}`);
   }
@@ -396,10 +402,29 @@ async function run(): Promise<void> {
     shutdownRequested = true;
     logger.info(`[${new Date().toISOString()}] Shutdown requested; draining runtime...`);
     resolveShutdownSignal();
+    if (qwenBuilderRuntime) void qwenBuilderRuntime.stop();
   };
 
   process.once("SIGTERM", requestShutdown);
   process.once("SIGINT", requestShutdown);
+
+  // Poll approved local_write missions independently; do not block Terry or the main agent loop.
+  let qwenBuilderLoop: Promise<void> | undefined;
+  if (qwenBuilderRuntime) {
+    await qwenBuilderRuntime.initialize();
+    logger.info("[QWEN_BUILDER] Connected to the runtime SQLite database; waiting for approved local_write missions.");
+    qwenBuilderLoop = (async () => {
+      while (!shutdownRequested) {
+        try {
+          const processed = await qwenBuilderRuntime.runOnce();
+          if (!processed) await sleepOrShutdown(5000, shutdownSignal);
+        } catch (error) {
+          logger.error("[QWEN_BUILDER] Mission execution failed: " + (error instanceof Error ? error.message : String(error)));
+          await sleepOrShutdown(15000, shutdownSignal);
+        }
+      }
+    })();
+  }
 
   // ─── Main Run Loop ──────────────────────────────────────────
   // Agenmotor alternates between running and sleeping.
@@ -491,6 +516,8 @@ async function run(): Promise<void> {
   }
 
   try {
+    if (qwenBuilderRuntime) await qwenBuilderRuntime.stop();
+    if (qwenBuilderLoop) await qwenBuilderLoop;
     await heartbeat.stop();
     await terryHttpServer.close();
   } finally {
