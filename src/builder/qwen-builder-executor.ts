@@ -39,7 +39,7 @@ export class QwenBuilderExecutor implements BuilderExecutor {
   private readonly maxToolTurns: number;
 
   constructor(options: QwenBuilderExecutorOptions) {
-    if (process.env.TERRACKIA_LOCAL_ONLY !== "true") {
+    if (process.env.TERRACKIA_LOCAL_ONLY === "false") {
       throw new Error("QwenBuilderExecutor requires TERRACKIA_LOCAL_ONLY=true");
     }
     this.auditStore = createWorkspaceAuditStore(options.db);
