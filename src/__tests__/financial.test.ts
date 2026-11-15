@@ -505,6 +505,29 @@ describe("Financial Policy Rules", () => {
     });
   });
 
+  it("denies every value-transfer tool in local-only zero-spend mode", () => {
+    const previous = process.env.TERRACKIA_LOCAL_ONLY;
+    process.env.TERRACKIA_LOCAL_ONLY = "true";
+    try {
+      const localRules = createFinancialRules(DEFAULT_TREASURY_POLICY);
+      const localEngine = new PolicyEngine(db, localRules);
+      const requests = [
+        createRequest(mockTransferTool(), { amount_cents: 1 }, createMockSpendTracker()),
+        createRequest(mockX402Tool(), { url: "https://pay.conway.tech" }, createMockSpendTracker()),
+        createRequest(mockFundChildTool(), {}, createMockSpendTracker()),
+      ];
+
+      for (const request of requests) {
+        const decision = localEngine.evaluate(request);
+        expect(decision.action).toBe("deny");
+        expect(decision.reasonCode).toBe("ZERO_SPEND_LOCAL_ONLY");
+      }
+    } finally {
+      if (previous === undefined) delete process.env.TERRACKIA_LOCAL_ONLY;
+      else process.env.TERRACKIA_LOCAL_ONLY = previous;
+    }
+  });
+
   describe("Rules are registered", () => {
     it("creates 9 financial rules (7 Phase 0 + 2 Phase 1)", () => {
       expect(rules.length).toBe(9);
