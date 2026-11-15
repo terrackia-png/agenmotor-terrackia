@@ -71,6 +71,11 @@ try {
   Write-Host "QWEN BUILDER + AGENMOTOR INICIADOS. PID=$($proc.Id)"
   Write-Host "Salida: $OutLog"
   Write-Host "Errores: $ErrLog"
+
+  $uiLauncher = Join-Path $Worktree "scripts\start-qwen-constructor.ps1"
+  if (-not (Test-Path $uiLauncher)) { throw "No encuentro el launcher independiente de Qwen Constructor: $uiLauncher" }
+  & $uiLauncher
+  if ($LASTEXITCODE -ne 0) { throw "No se pudo iniciar la interfaz independiente de Qwen Constructor." }
 } finally {
   Pop-Location
 }
