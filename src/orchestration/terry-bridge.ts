@@ -22,7 +22,7 @@ export interface TerryTaskRequest {
   };
 }
 
-export type TerryTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval";
+export type TerryTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval" | "rejected";
 
 export interface TerryTaskResponse {
   taskId: string;
@@ -217,7 +217,7 @@ export class TerryBridge {
       }
 
       this.db.prepare(
-        "UPDATE task_graph SET status = 'blocked', result = NULL, completed_at = datetime('now') WHERE id = ? AND status = 'awaiting_approval'",
+        "UPDATE task_graph SET status = 'blocked', result = NULL, completed_at = NULL WHERE id = ? AND status = 'awaiting_approval'",
       ).run(taskId);
     });
 
@@ -225,7 +225,7 @@ export class TerryBridge {
 
     return {
       taskId,
-      status: "accepted",
+      status: "rejected",
       message: "Tarea rechazada por una persona; permanece bloqueada y no se ejecutará.",
     };
   }
