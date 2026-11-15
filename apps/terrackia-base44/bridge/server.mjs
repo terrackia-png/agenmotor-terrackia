@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 
@@ -16,6 +16,7 @@ const state = { tasks: [], approvals: [] };
 async function persist() {
   await mkdir(dirname(DATA_FILE), { recursive: true });
   await writeFile(DATA_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
+  await chmod(DATA_FILE, 0o600);
 }
 async function load() {
   try { Object.assign(state, JSON.parse(await readFile(DATA_FILE, "utf8"))); }
