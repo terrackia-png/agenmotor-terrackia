@@ -110,7 +110,7 @@ export function runSafeLocalCommand(command: string, timeoutMs = 30_000): Promis
   const boundedTimeout = Math.min(Math.max(Number(timeoutMs) || 30_000, 1_000), MAX_LOCAL_COMMAND_TIMEOUT_MS);
   return new Promise((resolve, reject) => {
     execCb(safeCommand, { cwd: WORKSPACE_ROOT, timeout: boundedTimeout, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error && !stdout && !stderr) {
+      if (error) {
         reject(error);
         return;
       }
