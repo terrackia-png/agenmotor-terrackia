@@ -40,6 +40,7 @@ export interface BuilderQueue {
   completeTask(taskId: string, result: string): Promise<void>;
   failTask(taskId: string, error: string): Promise<void>;
   interruptTask(taskId: string): Promise<void>;
+  getCheckpoint?(taskId: string): BuilderCheckpoint | null;
 }
 
 export interface BuilderExecutor {
@@ -103,17 +104,19 @@ export class QwenBuilderService {
       const task = await this.queue.nextTask();
       if (!task) return false;
 
-      const checkpoint: BuilderCheckpoint = {
+      const checkpoint: BuilderCheckpoint = this.queue.getCheckpoint?.(task.id) ?? {
         missionId: task.missionId,
         taskId: task.id,
         status: "running",
         iteration: 0,
         updatedAt: new Date().toISOString(),
       };
+      checkpoint.status = "running";
+      checkpoint.updatedAt = new Date().toISOString();
       await this.queue.saveCheckpoint(checkpoint);
 
       try {
-        for (let iteration = 1; iteration <= this.config.maxIterationsPerTask; iteration++) {
+        for (let iteration = checkpoint.iteration + 1; iteration <= this.config.maxIterationsPerTask; iteration++) {
           if (this.stopRequested) {
             checkpoint.status = "interrupted";
             checkpoint.lastObservation = "Builder detenido de forma controlada; tarea pausada para recuperación.";
