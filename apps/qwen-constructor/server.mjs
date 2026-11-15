@@ -8,7 +8,8 @@ const HOST = "127.0.0.1";
 const PORT = Number(process.env.QWEN_CONSTRUCTOR_PORT || 4179);
 const RUNTIME = (process.env.AGENMOTOR_RUN_URL || "http://127.0.0.1:8788/v1/tasks").replace(/\/+$/, "");
 const QWEN_HEALTH = process.env.QWEN_HEALTH_URL || "http://127.0.0.1:8080/health";
-const TOKEN_FILE = resolve(process.env.TERRY_TOKEN_FILE || join(homedir(), ".automaton", "terry-secure-token"));
+const AGENMOTOR_HOME = process.env.AGENMOTOR_HOME || join(homedir(), ".agenmotor");
+const TOKEN_FILE = resolve(process.env.TERRY_TOKEN_FILE || join(AGENMOTOR_HOME, "terry-secure-token"));
 const APP_DIR = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(APP_DIR, "dist");
 const pendingTokens = new Map();
@@ -63,7 +64,7 @@ async function serveStatic(req, res, pathname) {
   } catch {
     if (!extname(requested)) {
       try { res.writeHead(200, { "content-type": mime[".html"] }); res.end(await readFile(join(DIST, "index.html"))); }
-      catch { send(res, 503, { error: "Interfaz no compilada. Ejecutá pnpm --dir apps/qwen-constructor build." }); }
+      catch { send(res, 503, { error: "Interfaz no compilada. Ejecutá npm --prefix apps/qwen-constructor run build." }); }
     } else send(res, 404, { error: "Archivo no encontrado" });
   }
 }
