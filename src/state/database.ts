@@ -1030,6 +1030,7 @@ export function getReadyTasks(db: DatabaseType): TaskGraphRow[] {
     `SELECT t.*
      FROM task_graph t
      WHERE t.status = 'pending'
+       AND COALESCE(t.execution_scope, 'external') != 'local_write'
        AND NOT EXISTS (
          SELECT 1
          FROM json_each(COALESCE(NULLIF(t.dependencies, ''), '[]')) dep
