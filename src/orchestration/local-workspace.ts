@@ -119,8 +119,21 @@ async function verifyExistingPath(resolved: string): Promise<string> {
   return real;
 }
 
-export function runSafeLocalCommand(command: string, timeoutMs = 30_000): Promise<{ stdout: string; stderr: string }> {
+export async function runSafeLocalCommand(command: string, timeoutMs = 30_000): Promise<{ stdout: string; stderr: string }> {
   const safeCommand = validateLocalWorkerCommand(command);
+
+  // "ls <path>" is part of the builder's verification contract. Implement this
+  // narrow form with Node's filesystem APIs so it behaves identically on
+  // Windows and POSIX instead of depending on the host shell's command names.
+  const fileInspection = safeCommand.match(/^ls ([A-Za-z0-9_./-]+)$/);
+  if (fileInspection) {
+    const resolved = resolveWorkspacePath(fileInspection[1]);
+    const real = await verifyExistingPath(resolved);
+    const stat = await fs.stat(real);
+    const kind = stat.isFile() ? "file" : stat.isDirectory() ? "directory" : "filesystem entry";
+    return { stdout: `Verified ${kind} exists: ${fileInspection[1]}`, stderr: "" };
+  }
+
   const boundedTimeout = Math.min(Math.max(Number(timeoutMs) || 30_000, 1_000), MAX_LOCAL_COMMAND_TIMEOUT_MS);
   return new Promise((resolve, reject) => {
     execCb(safeCommand, { cwd: WORKSPACE_ROOT, timeout: boundedTimeout, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
