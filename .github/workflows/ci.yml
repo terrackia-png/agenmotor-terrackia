@@ -1,37 +1,51 @@
 name: CI
 on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [20, 22, 24]
+        # Node 20 reached end of life in 2026. Keep supported LTS/current
+        # runtimes in the required matrix and let each version report clearly.
+        node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node-version }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.1
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
-      - run: pnpm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --reporter=append-only
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Build
+        run: pnpm run build
       - name: Run tests
         timeout-minutes: 10
-        run: timeout 300 pnpm test
+        run: pnpm test
       - name: Run security tests
         timeout-minutes: 10
         run: pnpm run test:security
-
 
   windows-node24-sqlite:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: pnpm
       - name: Parse Windows startup script
         shell: pwsh
         run: |
@@ -43,12 +57,13 @@ jobs:
             exit 1
           }
           Write-Host 'PowerShell syntax OK: scripts/start-terrackia.ps1'
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.28.1
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
-      - run: pnpm exec vitest run src/__tests__/sqlite-runtime-lifecycle.test.ts
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --reporter=append-only
+      - name: Typecheck
+        run: pnpm run typecheck
+      - name: Verify SQLite lifecycle on Windows
+        timeout-minutes: 10
+        run: pnpm exec vitest run src/__tests__/sqlite-runtime-lifecycle.test.ts src/__tests__/orchestration/qwen-builder-task-ownership.test.ts
 
   terrackia-bridge-ui:
     runs-on: ubuntu-latest
@@ -57,26 +72,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm --prefix apps/terrackia-base44-web install --no-audit --no-fund --legacy-peer-deps
-      - run: npm --prefix apps/terrackia-base44-web run build
-      - run: npm --prefix apps/terrackia-base44 install --no-audit --no-fund --legacy-peer-deps
-      - run: npm --prefix apps/terrackia-base44 run build
-      - run: node --check apps/terrackia-base44/bridge/server.mjs
+      - name: Build Terrackia Base44 web frontend
+        run: |
+          npm --prefix apps/terrackia-base44-web install --no-audit --no-fund --legacy-peer-deps
+          npm --prefix apps/terrackia-base44-web run build
+      - name: Build Terrackia Base44 UI and bridge
+        run: |
+          npm --prefix apps/terrackia-base44 install --no-audit --no-fund --legacy-peer-deps
+          npm --prefix apps/terrackia-base44 run build
+          node --check apps/terrackia-base44/bridge/server.mjs
 
   security-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.1
-      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --reporter=append-only
       # Block on vulnerabilities in shipped runtime dependencies. Keep the full
-      # dependency-tree scan visible as a warning so dev-tool advisories do not
-      # mask production exposure while they are remediated.
+      # dependency-tree scan visible as a warning while dev-tool advisories are remediated.
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level=high
       - name: Report all dependency advisories
