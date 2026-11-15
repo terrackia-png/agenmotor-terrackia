@@ -186,7 +186,7 @@ describe("TerryBridge - Suite de Pruebas Unitarias e Integración", () => {
 
     expect(res.status).toBe("awaiting_approval");
     const rejected = bridge.rejectTask(res.taskId, res.approvalToken!);
-    expect(rejected.status).toBe("accepted");
+    expect(rejected.status).toBe("rejected");
 
     const taskInDb = db.prepare("SELECT status, result FROM task_graph WHERE id = ?").get(res.taskId);
     expect(taskInDb.status).toBe("blocked");
