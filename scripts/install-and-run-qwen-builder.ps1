@@ -25,7 +25,7 @@ if (Test-Path (Join-Path $Worktree ".git")) {
   git -C $Worktree pull --ff-only origin $Branch
   if ($LASTEXITCODE -ne 0) { throw "No se pudo actualizar el worktree sin conflictos." }
 } else {
-  git -C $Repo worktree add $Worktree "origin/$Branch"
+  git -C $Repo worktree add -B $Branch $Worktree "origin/$Branch"
   if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el worktree aislado." }
 }
 
@@ -51,7 +51,9 @@ try {
   New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
   $existing = Get-NetTCPConnection -LocalPort 8788 -State Listen -ErrorAction SilentlyContinue
   if ($existing) { throw "El puerto 8788 ya está ocupado; no iniciaré una segunda instancia de Agenmotor." }
-  $proc = Start-Process -FilePath "pnpm.cmd" -ArgumentList @("exec", "tsx", "src/index.ts", "--run") -WorkingDirectory $Worktree -RedirectStandardOutput $OutLog -RedirectStandardError $ErrLog -PassThru -WindowStyle Hidden
+  $pnpmCmd = (Get-Command "pnpm.cmd" -ErrorAction SilentlyContinue).Source
+  if (-not $pnpmCmd) { throw "No encuentro pnpm.cmd en PATH." }
+  $proc = Start-Process -FilePath $pnpmCmd -ArgumentList @("exec", "tsx", "src/index.ts", "--run") -WorkingDirectory $Worktree -RedirectStandardOutput $OutLog -RedirectStandardError $ErrLog -PassThru -WindowStyle Hidden
   Start-Sleep -Seconds 12
   if ($proc.HasExited) { Get-Content $ErrLog -Tail 60 -ErrorAction SilentlyContinue; throw "Agenmotor terminó durante el arranque. Revisar $ErrLog" }
   try {
