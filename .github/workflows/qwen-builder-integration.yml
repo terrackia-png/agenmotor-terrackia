@@ -1,0 +1,29 @@
+name: Qwen Builder Integration
+on:
+  pull_request:
+    paths:
+      - "src/builder/**"
+      - "src/state/database.ts"
+      - "src/index.ts"
+      - "src/__tests__/builder/**"
+      - "INSTRUCCION_QWEN_BUILDER.md"
+      - "pnpm-lock.yaml"
+  push:
+    branches:
+      - feat/qwen-builder-runtime-integration
+  workflow_dispatch:
+
+jobs:
+  qwen-builder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm exec vitest run src/__tests__/builder/qwen-builder-runtime.test.ts

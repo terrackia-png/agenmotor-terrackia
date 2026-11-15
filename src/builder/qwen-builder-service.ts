@@ -16,6 +16,7 @@ export interface BuilderTask {
   status: BuilderTaskStatus;
   attempts: number;
   payload?: string;
+  executionScope?: "local_analysis" | "local_read" | "local_write" | "external" | "financial";
 }
 
 export interface BuilderCheckpoint {
@@ -139,12 +140,15 @@ export class QwenBuilderService {
           checkpoint.updatedAt = new Date().toISOString();
 
           if (result.awaitingApproval) {
-            checkpoint.status = "awaiting_approval";
+            checkpoint.status = "interrupted";
+            checkpoint.lastObservation = result.observation + " A separate human-authorized Terry mission is required; no external action was performed.";
             checkpoint.verification = {
               passed: false,
               details: result.verificationDetails,
             };
+            checkpoint.updatedAt = new Date().toISOString();
             await this.queue.saveCheckpoint(checkpoint);
+            await this.queue.interruptTask(task.id);
             this.awaitingApproval = true;
             return true;
           }

@@ -64,6 +64,14 @@ export class QwenBuilderExecutor implements BuilderExecutor {
     verificationDetails: string;
     awaitingApproval?: boolean;
   }> {
+    if (input.task.executionScope !== "local_write") {
+      return {
+        observation: "Rejected: Qwen Builder only accepts explicitly approved local_write tasks.",
+        verificationPassed: false,
+        verificationDetails: "Execution scope is not local_write.",
+      };
+    }
+
     const tools = [
       {
         type: "function" as const,
@@ -218,11 +226,14 @@ export class QwenBuilderExecutor implements BuilderExecutor {
               verifiedWrites.delete(filePath);
               output = `Wrote file: ${filePath}. Read it back with read_file to verify.`;
             } else if (fn.name === "exec") {
+              const command = String(args.command ?? "").trim();
               const res = await runSafeLocalCommand(
-                String(args.command ?? ""),
+                command,
                 Number(args.timeout_ms) || 60_000,
               );
-              ranVerificationCommand = true;
+              if (command === "pnpm run typecheck" || command === "pnpm run build") {
+                ranVerificationCommand = true;
+              }
               output = [res.stdout, res.stderr].filter(Boolean).join("\n") || "(command succeeded; no output)";
             } else {
               throw new Error(`Unknown tool ${String(fn.name)}`);
