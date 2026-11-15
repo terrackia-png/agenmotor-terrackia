@@ -15,6 +15,7 @@ import { createLogger } from "../observability/logger.js";
 import { createWorkspaceAuditStore, getLocalWorkerCapabilities, runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile, type LocalWorkerExecutionScope, type WorkspaceAuditStore } from "./local-workspace.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
+import { assertTaskCanRunInLocalWorker } from "./task-ownership.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type Database from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
@@ -79,6 +80,10 @@ export class LocalWorkerPool {
    * runs in the background and reports results via the task graph.
    */
   spawn(task: TaskNode): { address: string; name: string; sandboxId: string } {
+    assertTaskCanRunInLocalWorker(
+      task,
+      process.env.TERRACKIA_QWEN_BUILDER_ENABLED === "true",
+    );
     const workerId = `local-worker-${ulid()}`;
     const workerName = `worker-${task.agentRole ?? "generalist"}-${workerId.slice(-6)}`;
     const address = `local://${workerId}`;
