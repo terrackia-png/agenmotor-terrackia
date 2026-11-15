@@ -127,6 +127,14 @@ export class QwenBuilderService {
             task,
             checkpoint,
           });
+          if (this.stopRequested) {
+            checkpoint.status = "interrupted";
+            checkpoint.lastObservation = "Builder detenido de forma controlada después de finalizar la operación activa.";
+            checkpoint.updatedAt = new Date().toISOString();
+            await this.queue.saveCheckpoint(checkpoint);
+            await this.queue.interruptTask(task.id);
+            return true;
+          }
           checkpoint.lastObservation = result.observation;
           checkpoint.updatedAt = new Date().toISOString();
 
