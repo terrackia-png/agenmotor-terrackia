@@ -9,20 +9,18 @@ describe("Qwen builder runtime queue integration", () => {
 
   function setup() {
     db = new Database(":memory:");
-    db.exec(\`
-      CREATE TABLE goals (id TEXT PRIMARY KEY, status TEXT NOT NULL);
-      CREATE TABLE task_graph (
-        id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
-        status TEXT NOT NULL, retry_count INTEGER DEFAULT 0, execution_scope TEXT NOT NULL DEFAULT 'external',
-        dependencies TEXT DEFAULT '[]', priority INTEGER DEFAULT 50, created_at TEXT NOT NULL,
-        started_at TEXT, result TEXT, completed_at TEXT
-      );
-      INSERT INTO goals (id, status) VALUES ('goal-1', 'active');
-      INSERT INTO task_graph (id, goal_id, title, description, status, execution_scope, dependencies, priority, created_at)
-      VALUES
-        ('analysis-1', 'goal-1', 'Analysis', 'Read-only task', 'pending', 'local_analysis', '[]', 90, '2026-01-01'),
-        ('write-1', 'goal-1', 'Approved build', 'Approved local code change', 'pending', 'local_write', '[]', 80, '2026-01-02');
-    \`);
+    db.exec(
+      "CREATE TABLE goals (id TEXT PRIMARY KEY, status TEXT NOT NULL);" +
+      "CREATE TABLE task_graph (" +
+      "id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, " +
+      "status TEXT NOT NULL, retry_count INTEGER DEFAULT 0, execution_scope TEXT NOT NULL DEFAULT 'external', " +
+      "dependencies TEXT DEFAULT '[]', priority INTEGER DEFAULT 50, created_at TEXT NOT NULL, " +
+      "started_at TEXT, result TEXT, completed_at TEXT);" +
+      "INSERT INTO goals (id, status) VALUES ('goal-1', 'active');" +
+      "INSERT INTO task_graph (id, goal_id, title, description, status, execution_scope, dependencies, priority, created_at) VALUES " +
+      "('analysis-1', 'goal-1', 'Analysis', 'Read-only task', 'pending', 'local_analysis', '[]', 90, '2026-01-01')," +
+      "('write-1', 'goal-1', 'Approved build', 'Approved local code change', 'pending', 'local_write', '[]', 80, '2026-01-02');"
+    );
   }
 
   it("reserves local_write tasks for Qwen and keeps analysis tasks in the ordinary queue", async () => {
