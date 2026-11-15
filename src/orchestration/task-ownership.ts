@@ -16,3 +16,15 @@ export function filterTasksOwnedByQwen<T extends TaskExecutionScopeMetadata>(
   if (!qwenBuilderEnabled) return tasks;
   return tasks.filter((task) => task.metadata?.executionScope !== "local_write");
 }
+
+/** Reject direct worker dispatch of a task reserved for the Qwen constructor. */
+export function assertTaskCanRunInLocalWorker<T extends { id?: string } & TaskExecutionScopeMetadata>(
+  task: T,
+  qwenBuilderEnabled: boolean,
+): void {
+  if (qwenBuilderEnabled && task.metadata?.executionScope === "local_write") {
+    throw new Error(
+      `Task ${task.id ?? "(unknown)"} is owned by the Qwen constructor and cannot be dispatched to a local worker.`,
+    );
+  }
+}
