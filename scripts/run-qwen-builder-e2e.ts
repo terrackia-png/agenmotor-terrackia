@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { ulid } from "ulid";
-import { loadConfig, resolvePath } from "../src/config.js";
 import { createDatabase } from "../src/state/database.js";
 import { QwenBuilderExecutor } from "../src/builder/qwen-builder-executor.js";
 import { QwenBuilderService } from "../src/builder/qwen-builder-service.js";
@@ -18,9 +18,10 @@ async function main() {
   const health = await fetch(healthUrl);
   if (!health.ok) throw new Error(`Local Qwen health check failed: HTTP ${health.status}`);
 
-  const config = loadConfig();
-  if (!config) throw new Error("Agenmotor config not found in ~/.agenmotor/agenmotor.json");
-  const dbPath = resolvePath(config.dbPath);
+  // Use a disposable, isolated SQLite database: the E2E must not require or
+  // modify the user's existing Agenmotor profile or production database.
+  const tempDbDir = fs.mkdtempSync(path.join(os.tmpdir(), "terrackia-qwen-e2e-"));
+  const dbPath = path.join(tempDbDir, "e2e.sqlite");
   const db = createDatabase(dbPath);
   const missionId = `qwen-e2e-goal-${ulid()}`;
   const taskId = `qwen-e2e-task-${ulid()}`;
@@ -108,6 +109,7 @@ async function main() {
     }, null, 2));
   } finally {
     db.close();
+    fs.rmSync(tempDbDir, { recursive: true, force: true });
   }
 }
 
