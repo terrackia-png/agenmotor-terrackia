@@ -64,6 +64,7 @@ export interface QwenBuilderConfig {
 export class QwenBuilderService {
   private running = false;
   private awaitingApproval = false;
+  private stopRequested = false;
   private instruction = "";
 
   constructor(
@@ -80,7 +81,7 @@ export class QwenBuilderService {
   }
 
   async initialize(): Promise<void> {
-    if (!this.config.localOnly || process.env.TERRACKIA_LOCAL_ONLY === "false") {
+    if (!this.config.localOnly) {
       throw new Error("Qwen Builder requires TERRACKIA_LOCAL_ONLY=true");
     }
     this.instruction = await fs.readFile(this.instructionPath, "utf8");
@@ -96,6 +97,7 @@ export class QwenBuilderService {
     }
     this.running = true;
     this.awaitingApproval = false;
+    this.stopRequested = false;
     try {
       const task = await this.queue.nextTask();
       if (!task) return false;
@@ -111,6 +113,14 @@ export class QwenBuilderService {
 
       try {
         for (let iteration = 1; iteration <= this.config.maxIterationsPerTask; iteration++) {
+          if (this.stopRequested) {
+            checkpoint.status = "interrupted";
+            checkpoint.lastObservation = "Builder detenido de forma controlada; tarea pausada para recuperación.";
+            checkpoint.updatedAt = new Date().toISOString();
+            await this.queue.saveCheckpoint(checkpoint);
+            await this.queue.interruptTask(task.id);
+            return true;
+          }
           checkpoint.iteration = iteration;
           const result = await this.executor.execute({
             instruction: this.instruction,
@@ -177,9 +187,8 @@ export class QwenBuilderService {
   }
 
   async stop(): Promise<void> {
-    if (!this.running) return;
-    // The active tool call is not forcibly cancelled. The current task
-    // will finish its iteration and persist its checkpoint safely.
-    await Promise.resolve();
+    // The active model/tool request is allowed to finish; the task is then
+    // checkpointed and moved to blocked instead of being marked completed.
+    this.stopRequested = true;
   }
 }
