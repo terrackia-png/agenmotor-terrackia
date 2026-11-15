@@ -190,7 +190,7 @@ export class QwenBuilderService {
   async runUntilIdle(): Promise<void> {
     for (;;) {
       const processed = await this.runOnce();
-      if (!processed || this.awaitingApproval) break;
+      if (!processed || this.awaitingApproval || this.stopRequested) break;
     }
   }
 
