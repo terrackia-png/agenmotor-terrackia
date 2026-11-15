@@ -246,13 +246,16 @@ export function startTerryHttpServer(config: {
         });
       }
 
-      const taskApprovalMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/approve$/);
-      if (req.method === "POST" && taskApprovalMatch) {
+      const taskDecisionMatch = url.pathname.match(/^\/v1\/tasks\/([^/]+)\/(approve|reject)$/);
+      if (req.method === "POST" && taskDecisionMatch) {
         if (!isAuthorized(bearerToken(req))) return send(res, 401, { error: "Unauthorized" });
         const input = await readBody(req);
         const approvalToken = typeof input.approvalToken === "string" ? input.approvalToken : "";
         if (!approvalToken) return send(res, 400, { error: "One-use approval token is required" });
-        const taskId = decodeURIComponent(taskApprovalMatch[1]);
+        const taskId = decodeURIComponent(taskDecisionMatch[1]);
+        if (taskDecisionMatch[2] === "reject") {
+          return send(res, 200, bridge.rejectTask(taskId, approvalToken));
+        }
         const approved = bridge.approveTask(taskId, approvalToken);
         insertWakeEvent(config.db, "terry_task", "Human-approved task: " + taskId, { taskId });
         return send(res, 200, approved);
