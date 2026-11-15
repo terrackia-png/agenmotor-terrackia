@@ -7,8 +7,8 @@ Aplicación web local e independiente de Base44. Es la interfaz externa del cons
 Desde la raíz del repositorio:
 
 ```powershell
-pnpm --dir apps/qwen-constructor install
-pnpm --dir apps/qwen-constructor dev
+npm --prefix apps/qwen-constructor install
+npm --prefix apps/qwen-constructor run dev
 ```
 
 Abrir http://127.0.0.1:4178. En desarrollo, Vite envía /api al puente local del puerto 4179, por lo que también debe estar iniciado.
@@ -18,8 +18,8 @@ Abrir http://127.0.0.1:4178. En desarrollo, Vite envía /api al puente local del
 Compilar y ejecutar:
 
 ```powershell
-pnpm --dir apps/qwen-constructor build
-pnpm --dir apps/qwen-constructor start
+npm --prefix apps/qwen-constructor run build
+npm --prefix apps/qwen-constructor start
 ```
 
 Abrir http://127.0.0.1:4179.
