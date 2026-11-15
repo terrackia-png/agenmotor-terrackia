@@ -72,8 +72,27 @@ async function main() {
     if (!fs.existsSync(artifactAbsolute)) throw new Error("E2E FAILED: Qwen artifact does not exist on disk.");
     const artifact = fs.readFileSync(artifactAbsolute, "utf8");
     if (!artifact.includes(taskId)) throw new Error("E2E FAILED: artifact does not contain the exact task ID.");
-    const parsed = JSON.parse(task.result || "{}");
-    if (parsed.verification?.passed !== true) throw new Error("E2E FAILED: independent verification was not recorded as passed.");
+    // The canonical task graph stores TaskResult at the outer level.
+    // Qwen's structured result (including independent verification) is in TaskResult.output.
+    const taskResult = JSON.parse(task.result || "{}") as {
+      success?: boolean;
+      output?: string;
+    };
+    if (taskResult.success !== true || typeof taskResult.output !== "string") {
+      throw new Error("E2E FAILED: canonical task result is missing or unsuccessful.");
+    }
+    const parsed = JSON.parse(taskResult.output) as {
+      verification?: { passed?: boolean; details?: string };
+    };
+    const savedCheckpoint = JSON.parse(checkpoint.checkpoint_json) as {
+      verification?: { passed?: boolean; details?: string };
+    };
+    if (parsed.verification?.passed !== true) {
+      throw new Error("E2E FAILED: independent verification was not recorded in the task result.");
+    }
+    if (savedCheckpoint.verification?.passed !== true) {
+      throw new Error("E2E FAILED: independent verification was not recorded in the checkpoint.");
+    }
 
     console.log(JSON.stringify({
       result: "PASS",
