@@ -8,7 +8,8 @@ const PORT = Number(process.env.QWEN_CONSTRUCTOR_PORT || 4179);
 const RUNTIME = (process.env.AGENMOTOR_RUN_URL || "http://127.0.0.1:8788/v1/tasks").replace(/\/+$/, "");
 const QWEN_HEALTH = process.env.QWEN_HEALTH_URL || "http://127.0.0.1:8080/health";
 const TOKEN_FILE = resolve(process.env.TERRY_TOKEN_FILE || join(homedir(), ".automaton", "terry-secure-token"));
-const DIST = resolve(process.cwd(), "apps/qwen-constructor/dist");
+const APP_DIR = dirname(fileURLToPath(import.meta.url));
+const DIST = resolve(APP_DIR, "dist");
 const pendingTokens = new Map();
 const mime = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
 
