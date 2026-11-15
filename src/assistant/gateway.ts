@@ -1,4 +1,4 @@
-﻿import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import type { AgentTurn, AutomatonDatabase, ChatMessage } from "../types.js";
 import { DEFAULT_MEMORY_BUDGET } from "../types.js";

@@ -191,6 +191,10 @@ try {
     $env:TERRACKIA_LOCAL_ONLY = "true"
     $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
     $env:QWEN_MODEL = $QwenModelPath
+    # Enable the Qwen constructor against the same Terrackia SQLite database.
+    $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
+    $env:TERRACKIA_QWEN_BUILDER_WORKSPACE = $RepoRoot
+    $env:TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE = "INSTRUCCION_QWEN_BUILDER.md"
     $env:TERRY_HTTP_PORT = "8788"
 
     $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
@@ -269,8 +273,8 @@ try {
     if ($AgenmotorReady) { Write-Host "Agenmotor/Terry API:    http://127.0.0.1:8788/health [OK]" } else { Write-Warning "Agenmotor/Terry API: inicializando en segundo plano; revisar logs/PID." }
     Write-Host ("Logs: {0}" -f $LogDir)
     if (-not $SkipBrowser) {
-        Start-Process "http://127.0.0.1:5173"
-        Start-Process "http://127.0.0.1:5174"
+        Start-Process -FilePath 'http://127.0.0.1:5173'
+        Start-Process -FilePath 'http://127.0.0.1:5174'
     }
 }
 finally {

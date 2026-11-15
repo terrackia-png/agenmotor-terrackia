@@ -6,10 +6,10 @@ describe("local assistant gateway foundations", () => {
     expect(buildAssistantSystemPrompt()).toContain("same language as the user's latest message");
   });
 
-  it("uses Terry as the canonical assistant identity", () => {
+  it("uses JARVIS as the interface identity and keeps TERRY as a separate advisor", () => {
     const prompt = buildAssistantSystemPrompt();
-    expect(prompt).toContain("You are Terry");
-    expect(prompt).not.toContain("JARVIS");
+    expect(prompt).toContain("You are JARVIS");
+    expect(prompt).toContain("TERRY is a separate strategic advisor");
   });
 
   it("accepts only local HTTP service URLs", () => {

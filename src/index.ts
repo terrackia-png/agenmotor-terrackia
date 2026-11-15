@@ -28,6 +28,9 @@ import { initStateRepo } from "./git/state-versioning.js";
 import { createSocialClient } from "./social/client.js";
 import { PolicyEngine } from "./agent/policy-engine.js";
 import { SpendTracker } from "./agent/spend-tracker.js";
+import { QwenBuilderService } from "./builder/qwen-builder-service.js";
+import { SqliteBuilderQueue } from "./builder/sqlite-builder-queue.js";
+import { QwenBuilderExecutor } from "./builder/qwen-builder-executor.js";
 import { createDefaultRules } from "./agent/policy-rules/index.js";
 import type { AutomatonIdentity, AgentState, Skill, SocialClientInterface } from "./types.js";
 import { DEFAULT_TREASURY_POLICY } from "./types.js";
@@ -365,6 +368,37 @@ async function run(): Promise<void> {
     logger.info("Skipping remote state repository initialization; local state only.");
   }
 
+  // Qwen is the Terrackia constructor. It shares the exact runtime SQLite
+  // connection; it never opens a second database or enables cloud inference.
+  const qwenBuilderEnabled = process.env.TERRACKIA_QWEN_BUILDER_ENABLED === "true";
+  let qwenBuilder: QwenBuilderService | undefined;
+  if (qwenBuilderEnabled) {
+    if (!localOnly) {
+      throw new Error("TERRACKIA_QWEN_BUILDER_ENABLED requires TERRACKIA_LOCAL_ONLY=true");
+    }
+    const builderWorkspace = resolvePath(
+      process.env.TERRACKIA_QWEN_BUILDER_WORKSPACE || process.cwd(),
+    );
+    const builderInstruction = process.env.TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE
+      || "INSTRUCCION_QWEN_BUILDER.md";
+    qwenBuilder = new QwenBuilderService(
+      new SqliteBuilderQueue(db.raw),
+      new QwenBuilderExecutor({ db: db.raw }),
+      {
+        workspace: builderWorkspace,
+        instructionFile: builderInstruction,
+        localOnly: true,
+        maxIterationsPerTask: 3,
+      },
+    );
+    await qwenBuilder.initialize();
+    logger.info(
+      `[${new Date().toISOString()}] Qwen Terrackia constructor initialized; workspace=${builderWorkspace}; sharedDatabase=${dbPath}`,
+    );
+  } else {
+    logger.info("Qwen Terrackia constructor disabled; set TERRACKIA_QWEN_BUILDER_ENABLED=true to start it.");
+  }
+
   // Start heartbeat daemon (Phase 1.1: DurableScheduler)
   const heartbeat = createHeartbeatDaemon({
     identity,
@@ -400,6 +434,26 @@ async function run(): Promise<void> {
 
   process.once("SIGTERM", requestShutdown);
   process.once("SIGINT", requestShutdown);
+
+  // Run the constructor independently of the conversational agent loop.
+  // Polling is local-only, uses existing local_write tasks, and never spends funds.
+  let stopQwenBuilder = false;
+  const qwenBuilderLoop = qwenBuilder
+    ? (async () => {
+        while (!stopQwenBuilder && !shutdownRequested) {
+          try {
+            await qwenBuilder!.runUntilIdle();
+          } catch (error) {
+            logger.error(
+              `[${new Date().toISOString()}] Qwen builder cycle failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+          if (!stopQwenBuilder && !shutdownRequested) {
+            await sleepOrShutdown(5_000, shutdownSignal);
+          }
+        }
+      })()
+    : Promise.resolve();
 
   // ─── Main Run Loop ──────────────────────────────────────────
   // Agenmotor alternates between running and sleeping.
@@ -491,6 +545,9 @@ async function run(): Promise<void> {
   }
 
   try {
+    stopQwenBuilder = true;
+    await qwenBuilder?.stop();
+    await qwenBuilderLoop;
     await heartbeat.stop();
     await terryHttpServer.close();
   } finally {
