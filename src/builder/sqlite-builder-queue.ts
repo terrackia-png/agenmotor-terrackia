@@ -21,7 +21,7 @@ interface CheckpointRow {
 }
 
 export class SqliteBuilderQueue implements BuilderQueue {
-  constructor(private readonly db: DatabaseType) {
+  constructor(private readonly db: DatabaseType, private readonly onlyTaskId?: string) {
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS qwen_builder_checkpoints (
         task_id TEXT PRIMARY KEY,
@@ -84,6 +84,7 @@ export class SqliteBuilderQueue implements BuilderQueue {
         WHERE t.status = 'pending'
           AND g.status = 'active'
           AND t.execution_scope = 'local_write'
+          AND (? IS NULL OR t.id = ?)
           AND NOT EXISTS (
             SELECT 1
             FROM json_each(COALESCE(NULLIF(t.dependencies, ''), '[]')) dep
@@ -92,7 +93,7 @@ export class SqliteBuilderQueue implements BuilderQueue {
           )
         ORDER BY t.priority DESC, t.created_at ASC
         LIMIT 1
-      `).get() as TaskRow | undefined;
+      `).get(this.onlyTaskId ?? null, this.onlyTaskId ?? null) as TaskRow | undefined;
 
       if (!row) return null;
 
