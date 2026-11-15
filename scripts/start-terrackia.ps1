@@ -273,8 +273,8 @@ try {
     if ($AgenmotorReady) { Write-Host "Agenmotor/Terry API:    http://127.0.0.1:8788/health [OK]" } else { Write-Warning "Agenmotor/Terry API: inicializando en segundo plano; revisar logs/PID." }
     Write-Host ("Logs: {0}" -f $LogDir)
     if (-not $SkipBrowser) {
-        Start-Process "http://127.0.0.1:5173"
-        Start-Process "http://127.0.0.1:5174"
+        Start-Process -FilePath 'http://127.0.0.1:5173'
+        Start-Process -FilePath 'http://127.0.0.1:5174'
     }
 }
 finally {
