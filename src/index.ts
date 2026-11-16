@@ -9,7 +9,8 @@
 
 import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
-import { loadConfig, resolvePath } from "./config.js";
+import { createLocalOnlyConfig, getConfigPath, loadConfig, resolvePath, saveConfig } from "./config.js";
+import { existsSync } from "node:fs";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
 import { createInferenceClient } from "./conway/inference.js";
@@ -57,7 +58,7 @@ Agenmotor v${VERSION}
 Sovereign AI Agent Runtime
 
 Usage:
-  agenmotor --run          Start Agenmotor (first run triggers setup wizard)
+  agenmotor --run          Start Agenmotor (interactive first-run setup if needed)\n  agenmotor --run-local    Start local-only Qwen runtime without Conway setup
   agenmotor --setup        Re-run the interactive setup wizard
   agenmotor --configure    Edit configuration (providers, model, treasury, general)
   agenmotor --pick-model   Interactively pick the active inference model
@@ -121,6 +122,12 @@ Environment:
     process.exit(0);
   }
 
+  if (args.includes("--run-local")) {
+    process.env.TERRACKIA_LOCAL_ONLY = "true";
+    await run();
+    return;
+  }
+
   if (args.includes("--run")) {
     await run();
     return;
@@ -177,11 +184,27 @@ Version:    ${config.version}
 async function run(): Promise<void> {
   logger.info(`[${new Date().toISOString()}] Agenmotor v${VERSION} starting...`);
 
-  // Load config — first run triggers interactive setup wizard
+  // Local-only startup must never enter the interactive Conway/SIWE wizard.
+  // Create a minimal zero-spend config only when no config file exists; if a
+  // file exists but is malformed, fail closed rather than overwriting it.
+  const localOnly = process.env.TERRACKIA_LOCAL_ONLY === "true";
   let config = loadConfig();
   if (!config) {
-    const { runSetupWizard } = await import("./setup/wizard.js");
-    config = await runSetupWizard();
+    if (localOnly) {
+      const configPath = getConfigPath();
+      if (existsSync(configPath)) {
+        throw new Error(
+          `Local config exists but could not be parsed: ${configPath}. It was not overwritten.`,
+        );
+      }
+      const { account } = await getWallet();
+      config = createLocalOnlyConfig(account.address);
+      saveConfig(config);
+      logger.info("Created zero-spend local-only configuration; Conway setup was skipped.");
+    } else {
+      const { runSetupWizard } = await import("./setup/wizard.js");
+      config = await runSetupWizard();
+    }
   }
 
   // Load wallet
@@ -268,7 +291,6 @@ async function run(): Promise<void> {
 
   // Resolve inference routing. In local-only mode, the main agent is pinned to
   // the loopback Qwen endpoint; there is no Conway/OpenAI/Anthropic fallback.
-  const localOnly = process.env.TERRACKIA_LOCAL_ONLY === "true";
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
 
