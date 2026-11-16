@@ -41,7 +41,7 @@ export interface AssistantGatewayStatus {
 export function buildAssistantSystemPrompt(): string {
   return [
     "You are Terry, the conversational AI assistant and orchestration interface of Terrackia.",
-    "Your name is Terry. Never introduce yourself as JARVIS or use JARVIS as your user-facing identity.",
+    "Your name and user-facing identity are Terry.",
     "Respond in the same language as the user's latest message unless the user asks for another language.",
     "Be clear, useful, calm, and honest. Never claim to have executed an action unless a connected tool confirms it.",
     "This chat endpoint is conversational only. It cannot execute operating-system commands, move money, publish content, or approve tasks.",
@@ -173,15 +173,22 @@ export class AssistantGateway {
     });
   }
 
-  status(port = this.port): AssistantGatewayStatus {
+  status(port?: number): AssistantGatewayStatus {
+    const address = this.server?.address();
+    const activePort =
+      port ??
+      (address && typeof address === "object"
+        ? address.port
+        : this.port);
+
     return {
       host: this.host,
-      port,
-      localOnly: isLoopbackHost(this.host),
-      speechRecognitionConfigured: Boolean(process.env.WHISPER_BASE_URL),
-      speechSynthesisConfigured: Boolean(process.env.TTS_BASE_URL),
-      visionConfigured: Boolean(process.env.VISION_BASE_URL && process.env.VISION_MODEL),
-      webResearchConfigured: Boolean(process.env.SEARXNG_BASE_URL),
+      port: activePort,
+      localOnly: true,
+      speechRecognitionConfigured: false,
+      speechSynthesisConfigured: false,
+      visionConfigured: false,
+      webResearchConfigured: false
     };
   }
 
@@ -553,3 +560,10 @@ export class AssistantGateway {
     writeJson(response, 200, { text, model, provider: "local-vision" });
   }
 }
+
+
+
+
+
+
+

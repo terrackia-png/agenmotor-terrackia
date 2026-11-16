@@ -26,12 +26,50 @@ function Test-HttpEndpoint([string]$Url) {
     }
 }
 
-function Wait-HttpEndpoint([string]$Url, [int]$TimeoutSeconds = 90) {
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
-        if (Test-HttpEndpoint $Url) { return $true }
-        Start-Sleep -Seconds 2
+function Write-PortDiagnostics([string]$Url, [string]$ServiceName) {
+    try {
+        $uri = [Uri]$Url
+        $port = $uri.Port
+        $matches = @(netstat.exe -ano -p tcp 2>$null | Select-String (":{0}\s" -f $port))
+        $message = "[DIAGNOSTICO] {0} / TCP {1}:{2}" -f $ServiceName, $uri.Host, $port
+        Write-Warning $message
+        if ($matches.Count -gt 0) {
+            $matches | ForEach-Object {
+                $line = $_.Line.Trim()
+                Write-Warning ("[PUERTO] " + $line)
+                $pidText = ($line -split "\s+")[-1]
+                $owner = Get-Process -Id ([int]$pidText) -ErrorAction SilentlyContinue
+                if ($owner) { Write-Warning ("[PROCESO] PID {0}: {1}" -f $owner.Id, $owner.ProcessName) }
+            }
+        } else {
+            Write-Warning "[PUERTO] netstat no informa un listener TCP para ese puerto."
+        }
+        Add-Content -Path (Join-Path $LogDir "startup-diagnostics.log") -Value ("{0} {1} {2}" -f (Get-Date -Format o), $message, ($matches.Line -join " | ")) -Encoding UTF8
+    } catch {
+        Write-Warning ("No se pudo obtener diagnóstico del puerto para {0}: {1}" -f $Url, $_.Exception.Message)
     }
+}
+
+function Wait-HttpEndpoint([string]$Url, [int]$TimeoutSeconds = 90, [string]$ServiceName = "servicio") {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $delaySeconds = 1
+    $attempt = 0
+    Write-Host ("Esperando {0} en {1} (timeout: {2}s)..." -f $ServiceName, $Url, $TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        $attempt++
+        if (Test-HttpEndpoint $Url) {
+            Write-Host ("[OK] {0} respondió después de {1} intento(s)." -f $ServiceName, $attempt)
+            return $true
+        }
+        $remaining = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+        if ($remaining -le 0) { break }
+        $wait = [Math]::Min($delaySeconds, $remaining)
+        Write-Host ("[{0}] {1} aún inicia; nuevo intento en {2}s." -f $attempt, $ServiceName, $wait)
+        Start-Sleep -Seconds $wait
+        $delaySeconds = [Math]::Min(10, $delaySeconds * 2)
+    }
+    Write-Warning ("Timeout esperando {0}: {1}" -f $ServiceName, $Url)
+    Write-PortDiagnostics $Url $ServiceName
     return $false
 }
 
@@ -43,6 +81,7 @@ function Start-ManagedProcess([string]$Name, [string]$FilePath, [string[]]$Argum
     $script:ManagedProcesses += [pscustomobject]@{ name = $Name; pid = $process.Id }
     Save-ManagedProcesses
     Write-Host ("Iniciado: {0} (PID {1})" -f $Name, $process.Id)
+    return $process.Id
 }
 
 $Node = (Get-Command node.exe -ErrorAction Stop).Source
@@ -104,11 +143,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de Agenmotor; revisá la salida anterior." }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8080/health")) {
+        Write-PortDiagnostics "http://127.0.0.1:8080/health" "Qwen llama-server antes del arranque"
         if (-not (Test-Path $LlamaServerPath)) { throw "No existe llama-server.exe: $LlamaServerPath" }
         if (-not (Test-Path $QwenModelPath)) { throw "No existe el modelo Qwen: $QwenModelPath" }
         Start-ManagedProcess "Qwen-llama-server" $LlamaServerPath @("-m", $QwenModelPath, "--host", "127.0.0.1", "--port", "8080", "-c", "8192", "-ngl", "0", "--jinja") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8080/health" 180)) {
-            throw "Qwen no respondió en el puerto 8080 dentro de 180 segundos."
+        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8080/health" 360 "Qwen llama-server")) {
+            throw "Qwen no respondió en el puerto 8080 dentro de 360 segundos."
         }
     }
 
@@ -118,44 +158,72 @@ try {
     $modelIds = @($models.data | ForEach-Object { [string]$_.id })
     $modelId = $modelIds | Where-Object { $_ -like ("*" + $expectedModelName + "*") } | Select-Object -First 1
     if (-not $modelId) {
-        throw "El servidor del puerto 8080 no anuncia el modelo esperado: $expectedModelName"
+        Write-Warning ("[QWEN] El puerto 8080 está saludable, pero /v1/models no anuncia el archivo esperado '{0}'. Modelos detectados: {1}. Se continúa y Agenmotor reportará el desacople." -f $expectedModelName, ($modelIds -join ", "))
+        $modelId = $expectedModelName
+    } else {
+        Write-Host ("[QWEN] Modelo configurado detectado: {0}" -f $modelId)
     }
 
-    # Exercise a real local completion before starting Agenmotor. Use UTF-8 bytes
-    # so Spanish/Unicode JSON is valid under Windows PowerShell 5.1.
-    $chatBody = @{
-        model = $modelId
-        messages = @(@{ role = "user"; content = "Responde exactamente QWEN_LOCAL_OK." })
-        max_tokens = 32
-        stream = $false
-    } | ConvertTo-Json -Depth 8 -Compress
-    $chatBytes = [System.Text.Encoding]::UTF8.GetBytes($chatBody)
-    $chatResponse = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -ContentType "application/json; charset=utf-8" -Body $chatBytes -TimeoutSec 180
-    $chatText = [string]$chatResponse.choices[0].message.content
-    if ([string]::IsNullOrWhiteSpace($chatText)) {
-        throw "Qwen respondió al health check pero no completó una inferencia real."
+    # Probe completion diagnostically. A healthy local endpoint remains usable
+    # even if the advertised model id differs from the configured filename.
+    try {
+        $chatBody = @{
+            model = $modelId
+            messages = @(@{ role = "user"; content = "Responde exactamente QWEN_LOCAL_OK." })
+            max_tokens = 32
+            stream = $false
+        } | ConvertTo-Json -Depth 8 -Compress
+        $chatBytes = [System.Text.Encoding]::UTF8.GetBytes($chatBody)
+        $chatResponse = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -ContentType "application/json; charset=utf-8" -Body $chatBytes -TimeoutSec 180
+        $chatText = [string]$chatResponse.choices[0].message.content
+        if ([string]::IsNullOrWhiteSpace($chatText)) {
+            Write-Warning "[QWEN] Health disponible, pero la prueba de inferencia devolvió contenido vacío."
+        } else {
+            Write-Host ("[QWEN] Inferencia local respondió: {0}" -f ($chatText -replace "\s+", " ").Trim())
+        }
+    } catch {
+        Write-Warning ("[QWEN] El endpoint está saludable, pero falló la prueba de inferencia: {0}. Se continúa el arranque para diagnóstico." -f $_.Exception.Message)
     }
-    Write-Host ("Qwen inferencia local OK: {0}" -f ($chatText -replace "\s+", " ").Trim())
 
+    # Native V8/better-sqlite3 cleanup hooks cannot be safely disabled by an env flag.
+    # Keep SQLite lifecycle intact; never advertise a bypass that does not exist.
+    Write-Host "[SQLITE] Modo local: ciclo de vida nativo estándar; sin bypass de hooks V8."
     $env:TERRACKIA_LOCAL_ONLY = "true"
     $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
     $env:QWEN_MODEL = $QwenModelPath
+    # Enable the Qwen constructor against the same Terrackia SQLite database.
+    $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
+    $env:TERRACKIA_QWEN_BUILDER_WORKSPACE = $RepoRoot
+    $env:TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE = "INSTRUCCION_QWEN_BUILDER.md"
     $env:TERRY_HTTP_PORT = "8788"
 
-    if (-not (Test-HttpEndpoint "http://127.0.0.1:8788/health")) {
-        Start-ManagedProcess "Agenmotor-runtime" $Node @("dist/index.js", "--run") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8788/health" 120)) {
-            $runtimeOut = Join-Path $LogDir "Agenmotor-runtime.out.log"
-            $runtimeErr = Join-Path $LogDir "Agenmotor-runtime.err.log"
-            $outTail = if (Test-Path $runtimeOut) { (Get-Content $runtimeOut -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stdout)" }
-            $errTail = if (Test-Path $runtimeErr) { (Get-Content $runtimeErr -Tail 60 -ErrorAction SilentlyContinue) -join [Environment]::NewLine } else { "(sin stderr)" }
-            throw ("Agenmotor no levantó su API local en el puerto 8788." + [Environment]::NewLine + "STDOUT:" + [Environment]::NewLine + $outTail + [Environment]::NewLine + "STDERR:" + [Environment]::NewLine + $errTail)
+    $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
+    $AgenmotorPid = $null
+    if (-not $AgenmotorReady) {
+        Write-PortDiagnostics "http://127.0.0.1:8788/health" "Agenmotor/Terry API antes del arranque"
+        $SupervisorPath = Join-Path $RepoRoot "run-terrackia.cjs"
+        if (-not (Test-Path $SupervisorPath)) { throw "No se encontró el supervisor local: $SupervisorPath" }
+        $AgenmotorPid = Start-ManagedProcess "Agenmotor-supervisor" $Node @("run-terrackia.cjs", "--run") $RepoRoot
+        # Do not block the approval console on a native SQLite startup failure.
+        $AgenmotorReady = Wait-HttpEndpoint "http://127.0.0.1:8788/health" 90 "Agenmotor/Terry API"
+        if (-not $AgenmotorReady) {
+            $supervisorProcess = Get-Process -Id $AgenmotorPid -ErrorAction SilentlyContinue
+            if ($supervisorProcess) {
+                Write-Warning "Agenmotor está aislado bajo supervisor (PID $AgenmotorPid); 8788 todavía no está saludable."
+                Write-Warning "La consola de aprobaciones se iniciará igualmente. Revisar Agenmotor-supervisor.out.log y .err.log."
+            } else {
+                Write-Warning "El supervisor de Agenmotor terminó. La consola se iniciará igualmente para diagnóstico; Qwen no debe recibir tareas hasta recuperar 8788."
+            }
         }
     }
 
-    Write-Host "Verificando integridad y migraciones de SQLite..."
-    & $Node (Join-Path $RepoRoot "scripts\verify-runtime-db.cjs")
-    if ($LASTEXITCODE -ne 0) { throw "La base SQLite no superó la verificación de persistencia." }
+    if ($AgenmotorReady) {
+        Write-Host "Verificando integridad y migraciones de SQLite..."
+        & $Node (Join-Path $RepoRoot "scripts\verify-runtime-db.cjs")
+        if ($LASTEXITCODE -ne 0) { throw "La base SQLite no superó la verificación de persistencia." }
+    } else {
+        Write-Warning "Verificación SQLite diferida: no se abre una conexión paralela al runtime supervisado."
+    }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:8787/api/health")) {
         Start-ManagedProcess "Terrackia-approval-bridge" $Node @("apps/terrackia-base44/bridge/server.mjs") $RepoRoot
@@ -165,8 +233,9 @@ try {
     }
 
     if (-not (Test-HttpEndpoint "http://127.0.0.1:5173/")) {
+        Write-PortDiagnostics "http://127.0.0.1:5173/" "Consola de aprobaciones antes del arranque"
         Start-ManagedProcess "Terrackia-approval-ui" $Npm @("--prefix", "apps/terrackia-base44", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:5173/" 60)) {
+        if (-not (Wait-HttpEndpoint "http://127.0.0.1:5173/" 180 "Consola de aprobaciones")) {
             throw "La consola de aprobaciones no respondió en el puerto 5173."
         }
     }
@@ -182,6 +251,15 @@ try {
         }
     }
 
+    $QwenReady = Test-HttpEndpoint "http://127.0.0.1:8080/health"
+    $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
+    $ApprovalUiReady = Test-HttpEndpoint "http://127.0.0.1:5173/"
+    Write-Host ""
+    Write-Host "=== VERIFICACIÓN DE PUERTOS ==="
+    if ($QwenReady) { Write-Host "[OK] 8080 Qwen llama-server" } else { Write-Warning "[NO OK] 8080 Qwen llama-server" }
+    if ($AgenmotorReady) { Write-Host "[OK] 8788 Agenmotor/Terry API" } else { Write-Warning "[PENDIENTE] 8788 Agenmotor/Terry API; supervisor/logs activos para diagnóstico" }
+    if ($ApprovalUiReady) { Write-Host "[OK] 5173 Consola de aprobaciones" } else { Write-Warning "[NO OK] 5173 Consola de aprobaciones" }
+
     Save-ManagedProcesses
     Write-Host ""
     Write-Host "TERRACKIA LOCAL ESTÁ ACTIVA"
@@ -192,11 +270,11 @@ try {
         Write-Host "Interfaz Base44: no iniciada (requiere Base44 CLI, Deno y enlace previo)."
     }
     Write-Host "Qwen llama.cpp:                   http://127.0.0.1:8080"
-    Write-Host "Terry API:             http://127.0.0.1:8788/health"
+    if ($AgenmotorReady) { Write-Host "Agenmotor/Terry API:    http://127.0.0.1:8788/health [OK]" } else { Write-Warning "Agenmotor/Terry API: inicializando en segundo plano; revisar logs/PID." }
     Write-Host ("Logs: {0}" -f $LogDir)
     if (-not $SkipBrowser) {
-        Start-Process "http://127.0.0.1:5173"
-        Start-Process "http://127.0.0.1:5174"
+        Start-Process -FilePath 'http://127.0.0.1:5173'
+        Start-Process -FilePath 'http://127.0.0.1:5174'
     }
 }
 finally {

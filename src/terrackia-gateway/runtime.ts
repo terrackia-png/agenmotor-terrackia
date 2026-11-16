@@ -2,12 +2,12 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { AgentSpendPolicy, Currency, GatewayError } from "./types.js";
+import { AgentSpendPolicy, Currency, GatewayError, Order } from "./types.js";
 import { WalletLedger } from "./ledger.js";
 import { OrderService } from "./orders.js";
 import { AgentWallet } from "./agent-wallet.js";
 import { MercadoPagoProvider } from "./providers/mercadopago.js";
-import { AirtmProvider } from "./providers/airtm.js";
+import { AirtmProvider, AirtmInboundReceipt } from "./providers/airtm.js";
 import { createMercadoPagoWebhook } from "./webhooks/mercadopago.js";
 
 export interface TerrackiaGatewayOptions {
@@ -28,10 +28,33 @@ export function openGatewayDatabase(): Database.Database {
 }
 
 /** One shared SQLite connection backs orders, ledger and agent wallet schedules. */
-type GatewayDatabase = ReturnType<typeof openGatewayDatabase>;
+export interface TerrackiaGatewayRuntime {
+  db: Database.Database;
+  ledger: WalletLedger;
+  orders: OrderService;
+  wallet: AgentWallet;
+  policies: Map<string, AgentSpendPolicy>;
+  providers: { mercadopago: MercadoPagoProvider; airtm: AirtmProvider };
+  capabilities: {
+    mercadoPagoCheckoutConfigured: boolean;
+    mercadoPagoSettlementConfigured: boolean;
+    airtmInboundEnabled: boolean;
+    sandboxMode: boolean;
+  };
+  setPolicy(policy: AgentSpendPolicy): AgentSpendPolicy;
+  startCheckout(orderId: string): Promise<Order & { redirectUrl: string }>;
+  mercadoPagoWebhook: ReturnType<typeof createMercadoPagoWebhook>;
+  sandboxSettleOrder(orderId: string, paymentId: string): {
+    accepted: true; duplicate: boolean; order: Order;
+  };
+  sandboxCreditAirtm(input: { reference: string; amountMinor: number }): {
+    accepted: true; simulated: true; receipt: AirtmInboundReceipt;
+  };
+  close(): void;
+}
 
-export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
-  const db: GatewayDatabase = options.database ?? openGatewayDatabase();
+function createTerrackiaGatewayInternal(options: TerrackiaGatewayOptions): TerrackiaGatewayRuntime {
+  const db: Database.Database = options.database ?? openGatewayDatabase();
   const ownsDatabase=!options.database;
   db.exec("CREATE TABLE IF NOT EXISTS gateway_agent_policies (agent_id TEXT PRIMARY KEY, policy_json TEXT NOT NULL, updated_at TEXT NOT NULL);");
   const policies=options.policies??new Map<string,AgentSpendPolicy>();
@@ -130,3 +153,6 @@ export function createTerrackiaGateway(options:TerrackiaGatewayOptions) {
     close(){if(ownsDatabase&&db.open)db.close();},
   };
 }
+
+/** Public factory with an explicit, declaration-safe contract. */
+export const createTerrackiaGateway: (options: TerrackiaGatewayOptions) => TerrackiaGatewayRuntime = createTerrackiaGatewayInternal;

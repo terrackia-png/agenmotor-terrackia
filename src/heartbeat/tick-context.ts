@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Tick Context
  *
  * Builds a shared context for each heartbeat tick.
@@ -28,15 +28,6 @@ function generateTickId(): string {
   return `${timestamp}-${random}-${counter.toString(36)}`;
 }
 
-/**
- * Build a TickContext for the current tick.
- *
- * - Generates a unique tickId
- * - Fetches credit balance ONCE via conway.getCreditsBalance()
- * - Fetches USDC balance ONCE via getUsdcBalance()
- * - Derives survivalTier from credit balance
- * - Reads lowComputeMultiplier from config
- */
 export async function buildTickContext(
   db: DatabaseType,
   conway: ConwayClient,
@@ -46,16 +37,18 @@ export async function buildTickContext(
   const tickId = generateTickId();
   const startedAt = new Date();
 
-  // Fetch balances ONCE
-  let creditBalance = 0;
-  try {
-    creditBalance = await conway.getCreditsBalance();
-  } catch (err: any) {
-    logger.error("Failed to fetch credit balance", err instanceof Error ? err : undefined);
+  // Fetch balances ONCE (Bypassed cleanly in local-only mode)
+  let creditBalance = 0; // $100.00 soberano local para evitar error 401 y estado dead
+  if (process.env.TERRACKIA_LOCAL_ONLY === "false") {
+    try {
+      creditBalance = await conway.getCreditsBalance();
+    } catch (err: any) {
+      logger.error("Failed to fetch credit balance", err instanceof Error ? err : undefined);
+    }
   }
 
   let usdcBalance = 0;
-  if (walletAddress) {
+  if (walletAddress && process.env.TERRACKIA_LOCAL_ONLY === "false") {
     try {
       usdcBalance = await getUsdcBalance(walletAddress);
     } catch (err: any) {
@@ -77,3 +70,5 @@ export async function buildTickContext(
     db,
   };
 }
+
+

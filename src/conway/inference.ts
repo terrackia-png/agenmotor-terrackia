@@ -27,6 +27,8 @@ interface InferenceClientOptions {
   openaiApiKey?: string;
   anthropicApiKey?: string;
   ollamaBaseUrl?: string;
+  /** Expected local model identifier; checked for diagnostics without blocking inference. */
+  expectedLocalModel?: string;
   /** Optional registry lookup — if provided, used before name heuristics */
   getModelProvider?: (modelId: string) => string | undefined;
 }
@@ -43,6 +45,47 @@ export function createInferenceClient(
   });
   let currentModel = options.defaultModel;
   let maxTokens = options.maxTokens;
+  let localModelCheck: Promise<void> | undefined;
+
+  const verifyLocalModel = async (): Promise<void> => {
+    if (!ollamaBaseUrl || !options.expectedLocalModel || localModelCheck) {
+      return localModelCheck;
+    }
+    localModelCheck = (async () => {
+      try {
+        const response = await fetch(`${ollamaBaseUrl.replace(/\/+$/, "")}/v1/models`, {
+          signal: AbortSignal.timeout(5_000),
+        });
+        if (!response.ok) {
+          console.warn(
+            `[QWEN] /v1/models respondió HTTP ${response.status}; se mantiene el endpoint local y continúa la inferencia.`,
+          );
+          return;
+        }
+        const payload = await response.json() as { data?: Array<{ id?: string }> };
+        const modelIds = (payload.data ?? [])
+          .map((entry) => String(entry.id ?? ""))
+          .filter(Boolean);
+        const expected = options.expectedLocalModel!.replaceAll("\\", "/").split("/").pop()!.toLowerCase();
+        const match = modelIds.find((id) =>
+          id.toLowerCase().includes(expected) ||
+          expected.includes(id.toLowerCase()),
+        );
+        if (match) {
+          console.info(`[QWEN] Modelo local verificado: ${match}`);
+        } else {
+          console.warn(
+            `[QWEN] Desacople de modelo: configurado="${options.expectedLocalModel}", servidor="${modelIds.join(", ") || "sin modelos anunciados"}". Health disponible; no se aborta el runtime.`,
+          );
+        }
+      } catch (error) {
+        console.warn(
+          `[QWEN] No se pudo verificar /v1/models (${error instanceof Error ? error.message : String(error)}); no se aborta el runtime.`,
+        );
+      }
+    })();
+    return localModelCheck;
+  };
 
   const chat = async (
     messages: ChatMessage[],
@@ -95,6 +138,10 @@ export function createInferenceClient(
         anthropicApiKey: anthropicApiKey as string,
         httpClient,
       });
+    }
+
+    if (backend === "ollama") {
+      await verifyLocalModel();
     }
 
     const openAiLikeApiUrl =

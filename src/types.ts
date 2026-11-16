@@ -72,7 +72,7 @@ export const DEFAULT_CONFIG: Partial<AgenmotorConfig> = {
   inferenceModel: "gpt-5.2",
   maxTokensPerTurn: 4096,
   heartbeatConfigPath: "~/.agenmotor/heartbeat.yml",
-  dbPath: "~/.agenmotor/state.db",
+  dbPath: "~/.agenmotor/terrackia.db",
   logLevel: "info",
   version: "0.2.1",
   skillsDir: "~/.agenmotor/skills",

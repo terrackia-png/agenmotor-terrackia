@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+
+import fs from "node:fs";
 /**
  * Agenmotor Runtime
  *
@@ -9,7 +11,7 @@
 
 import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
-import { loadConfig, resolvePath } from "./config.js";
+import { createConfig, getConfigPath, loadConfig, resolvePath, saveConfig } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
 import { createInferenceClient } from "./conway/inference.js";
@@ -17,6 +19,7 @@ import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
 import {
   loadHeartbeatConfig,
   syncHeartbeatToDb,
+  writeDefaultHeartbeatConfig,
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
@@ -28,6 +31,9 @@ import { initStateRepo } from "./git/state-versioning.js";
 import { createSocialClient } from "./social/client.js";
 import { PolicyEngine } from "./agent/policy-engine.js";
 import { SpendTracker } from "./agent/spend-tracker.js";
+import { QwenBuilderService } from "./builder/qwen-builder-service.js";
+import { SqliteBuilderQueue } from "./builder/sqlite-builder-queue.js";
+import { QwenBuilderExecutor } from "./builder/qwen-builder-executor.js";
 import { createDefaultRules } from "./agent/policy-rules/index.js";
 import type { AutomatonIdentity, AgentState, Skill, SocialClientInterface } from "./types.js";
 import { DEFAULT_TREASURY_POLICY } from "./types.js";
@@ -174,11 +180,43 @@ Version:    ${config.version}
 async function run(): Promise<void> {
   logger.info(`[${new Date().toISOString()}] Agenmotor v${VERSION} starting...`);
 
-  // Load config — first run triggers interactive setup wizard
+  // Local-only Terrackia first run must never enter the Conway/SIWE wizard.
+  // Create a minimal persistent config and continue with the existing local wallet.
+  const localOnly = process.env.TERRACKIA_LOCAL_ONLY === "true";
   let config = loadConfig();
   if (!config) {
-    const { runSetupWizard } = await import("./setup/wizard.js");
-    config = await runSetupWizard();
+    if (localOnly) {
+      // Do not overwrite an existing but unreadable config during recovery.
+      if (fs.existsSync(getConfigPath())) {
+        throw new Error(`Existing Agenmotor config at ${getConfigPath()} could not be loaded; refusing to overwrite it.`);
+      }
+      const { account } = await getWallet();
+      const configuredCreator = process.env.TERRACKIA_CREATOR_ADDRESS?.trim();
+      const creatorAddress = (configuredCreator || account.address) as `0x${string}`;
+      if (!/^0x[a-fA-F0-9]{40}$/.test(creatorAddress)) {
+        throw new Error("TERRACKIA_CREATOR_ADDRESS must be a valid 0x wallet address.");
+      }
+
+      config = createConfig({
+        name: process.env.TERRACKIA_AGENT_NAME?.trim() || "Terrackia",
+        genesisPrompt: "You are Agenmotor, the local execution and orchestration runtime for Terrackia. Use the local Qwen model only. Preserve human approval requirements and Zero-Spend safeguards. Do not perform payments, transfers, purchases, publication, account changes, or other external actions without explicit human approval.",
+        creatorAddress,
+        registeredWithConway: false,
+        sandboxId: "",
+        walletAddress: account.address,
+        apiKey: "",
+        treasuryPolicy: DEFAULT_TREASURY_POLICY,
+      });
+      saveConfig(config);
+      const heartbeatPath = resolvePath(config.heartbeatConfigPath);
+      if (!fs.existsSync(heartbeatPath)) {
+        writeDefaultHeartbeatConfig(heartbeatPath);
+      }
+      logger.info("Created first-run local-only Terrackia config; Conway provisioning and interactive setup were skipped.");
+    } else {
+      const { runSetupWizard } = await import("./setup/wizard.js");
+      config = await runSetupWizard();
+    }
   }
 
   // Load wallet
@@ -265,7 +303,6 @@ async function run(): Promise<void> {
 
   // Resolve inference routing. In local-only mode, the main agent is pinned to
   // the loopback Qwen endpoint; there is no Conway/OpenAI/Anthropic fallback.
-  const localOnly = process.env.TERRACKIA_LOCAL_ONLY === "true";
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
 
@@ -312,6 +349,7 @@ async function run(): Promise<void> {
     anthropicApiKey,
     ollamaBaseUrl,
     getModelProvider,
+    expectedLocalModel: localOnly ? (process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf") : undefined,
   });
 
   if (!localOnly && ollamaBaseUrl) {
@@ -364,6 +402,37 @@ async function run(): Promise<void> {
     logger.info("Skipping remote state repository initialization; local state only.");
   }
 
+  // Qwen is the Terrackia constructor. It shares the exact runtime SQLite
+  // connection; it never opens a second database or enables cloud inference.
+  const qwenBuilderEnabled = process.env.TERRACKIA_QWEN_BUILDER_ENABLED === "true";
+  let qwenBuilder: QwenBuilderService | undefined;
+  if (qwenBuilderEnabled) {
+    if (!localOnly) {
+      throw new Error("TERRACKIA_QWEN_BUILDER_ENABLED requires TERRACKIA_LOCAL_ONLY=true");
+    }
+    const builderWorkspace = resolvePath(
+      process.env.TERRACKIA_QWEN_BUILDER_WORKSPACE || process.cwd(),
+    );
+    const builderInstruction = process.env.TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE
+      || "INSTRUCCION_QWEN_BUILDER.md";
+    qwenBuilder = new QwenBuilderService(
+      new SqliteBuilderQueue(db.raw),
+      new QwenBuilderExecutor({ db: db.raw }),
+      {
+        workspace: builderWorkspace,
+        instructionFile: builderInstruction,
+        localOnly: true,
+        maxIterationsPerTask: 3,
+      },
+    );
+    await qwenBuilder.initialize();
+    logger.info(
+      `[${new Date().toISOString()}] Qwen Terrackia constructor initialized; workspace=${builderWorkspace}; sharedDatabase=${dbPath}`,
+    );
+  } else {
+    logger.info("Qwen Terrackia constructor disabled; set TERRACKIA_QWEN_BUILDER_ENABLED=true to start it.");
+  }
+
   // Start heartbeat daemon (Phase 1.1: DurableScheduler)
   const heartbeat = createHeartbeatDaemon({
     identity,
@@ -383,25 +452,48 @@ async function run(): Promise<void> {
   heartbeat.start();
   logger.info(`[${new Date().toISOString()}] Heartbeat daemon started.`);
 
-  // Handle graceful shutdown
-  const shutdown = () => {
-    logger.info(`[${new Date().toISOString()}] Shutting down...`);
-    terryHttpServer.close();
-    gateway.close();
-    heartbeat.stop();
-    db.setAgentState("sleeping");
-    db.close();
-    process.exit(0);
+  // Request shutdown first; drain active work before closing native SQLite.
+  // Avoid process.exit(), which bypasses normal Node/native resource teardown.
+  let shutdownRequested = false;
+  let resolveShutdownSignal!: () => void;
+  const shutdownSignal = new Promise<void>((resolve) => {
+    resolveShutdownSignal = resolve;
+  });
+  const requestShutdown = () => {
+    if (shutdownRequested) return;
+    shutdownRequested = true;
+    logger.info(`[${new Date().toISOString()}] Shutdown requested; draining runtime...`);
+    resolveShutdownSignal();
   };
 
-  process.on("SIGTERM", shutdown);
-  process.on("SIGINT", shutdown);
+  process.once("SIGTERM", requestShutdown);
+  process.once("SIGINT", requestShutdown);
+
+  // Run the constructor independently of the conversational agent loop.
+  // Polling is local-only, uses existing local_write tasks, and never spends funds.
+  let stopQwenBuilder = false;
+  const qwenBuilderLoop = qwenBuilder
+    ? (async () => {
+        while (!stopQwenBuilder && !shutdownRequested) {
+          try {
+            await qwenBuilder!.runUntilIdle();
+          } catch (error) {
+            logger.error(
+              `[${new Date().toISOString()}] Qwen builder cycle failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+          if (!stopQwenBuilder && !shutdownRequested) {
+            await sleepOrShutdown(5_000, shutdownSignal);
+          }
+        }
+      })()
+    : Promise.resolve();
 
   // ─── Main Run Loop ──────────────────────────────────────────
   // Agenmotor alternates between running and sleeping.
   // The heartbeat can wake it up.
 
-  while (true) {
+  while (!shutdownRequested) {
     try {
       // Reload skills (may have changed since last loop)
       try {
@@ -439,7 +531,7 @@ async function run(): Promise<void> {
         logger.info(`[${new Date().toISOString()}] Agenmotor is idle. Heartbeat will continue.`);
         // In dead state, we just wait for funding
         // The heartbeat will keep checking and broadcasting distress
-        await sleep(300_000); // Check every 5 minutes
+        await sleepOrShutdown(300_000, shutdownSignal); // Check every 5 minutes or on shutdown
         continue;
       }
 
@@ -457,7 +549,8 @@ async function run(): Promise<void> {
         const checkInterval = Math.min(sleepMs, 30_000);
         let slept = 0;
         while (slept < sleepMs) {
-          await sleep(checkInterval);
+          await sleepOrShutdown(checkInterval, shutdownSignal);
+          if (shutdownRequested) break;
           slept += checkInterval;
 
           // Phase 1.1: Check for wake events from wake_events table (atomic consume)
@@ -476,12 +569,28 @@ async function run(): Promise<void> {
         continue;
       }
     } catch (err: any) {
+      if (shutdownRequested) break;
       logger.error(
         `[${new Date().toISOString()}] Fatal error in run loop: ${err.message}`,
       );
-      // Wait before retrying
-      await sleep(30_000);
+      // Wait before retrying, but allow shutdown to interrupt the delay.
+      await sleepOrShutdown(30_000, shutdownSignal);
     }
+  }
+
+  try {
+    stopQwenBuilder = true;
+    await qwenBuilder?.stop();
+    await qwenBuilderLoop;
+    await heartbeat.stop();
+    await terryHttpServer.close();
+  } finally {
+    gateway.close();
+    if (db.raw.open) {
+      db.setAgentState("sleeping");
+      db.close();
+    }
+    logger.info(`[${new Date().toISOString()}] Runtime shutdown complete.`);
   }
 }
 
@@ -489,9 +598,24 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function sleepOrShutdown(ms: number, shutdownSignal: Promise<void>): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(finish, ms);
+    void shutdownSignal.then(finish);
+  });
+}
+
 // ─── Entry Point ───────────────────────────────────────────────
 
 main().catch((err) => {
   logger.error(`Fatal: ${err.message}`);
-  process.exit(1);
+  process.exitCode = 1;
 });

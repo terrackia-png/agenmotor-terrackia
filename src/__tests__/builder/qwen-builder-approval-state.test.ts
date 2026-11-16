@@ -1,0 +1,51 @@
+import Database from "better-sqlite3";
+import { afterEach, describe, expect, it } from "vitest";
+import { QwenBuilderService } from "../../builder/qwen-builder-service.js";
+import { SqliteBuilderQueue } from "../../builder/sqlite-builder-queue.js";
+
+describe("Qwen builder approval lifecycle", () => {
+  let db: Database.Database | undefined;
+  afterEach(() => { db?.close(); db = undefined; });
+
+  function setup() {
+    db = new Database(":memory:");
+    db.exec(`
+      CREATE TABLE goals (id TEXT PRIMARY KEY, status TEXT NOT NULL);
+      CREATE TABLE task_graph (
+        id TEXT PRIMARY KEY, goal_id TEXT NOT NULL, title TEXT NOT NULL,
+        description TEXT NOT NULL, status TEXT NOT NULL,
+        retry_count INTEGER DEFAULT 0, execution_scope TEXT NOT NULL,
+        dependencies TEXT DEFAULT '[]', priority INTEGER DEFAULT 50,
+        created_at TEXT NOT NULL, started_at TEXT, result TEXT, completed_at TEXT
+      );
+      INSERT INTO goals (id, status) VALUES ('goal-1', 'active');
+      INSERT INTO task_graph
+        (id, goal_id, title, description, status, execution_scope, dependencies, priority, created_at)
+      VALUES ('task-1', 'goal-1', 'Approval task', 'Requires approval', 'pending', 'local_write', '[]', 100, '2026-01-01');
+    `);
+  }
+
+  it("atomically blocks the task and persists an awaiting-approval checkpoint", async () => {
+    setup();
+    const queue = new SqliteBuilderQueue(db!);
+    const service = new QwenBuilderService(queue, {
+      async execute() {
+        return {
+          observation: "Awaiting human approval: external action",
+          verificationPassed: false,
+          verificationDetails: "Human approval required",
+          awaitingApproval: true,
+        };
+      },
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 2 });
+
+    await service.initialize();
+    await service.runOnce();
+
+    expect(db!.prepare("SELECT status FROM task_graph WHERE id='task-1'").get()).toEqual({ status: "blocked" });
+    const checkpoint = db!.prepare("SELECT status, checkpoint_json FROM qwen_builder_checkpoints WHERE task_id='task-1'").get() as {status:string;checkpoint_json:string};
+    expect(checkpoint.status).toBe("awaiting_approval");
+    expect(JSON.parse(checkpoint.checkpoint_json).status).toBe("awaiting_approval");
+    expect(await queue.nextTask()).toBeNull();
+  });
+});

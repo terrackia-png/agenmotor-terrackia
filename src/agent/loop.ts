@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The Agent Loop
  *
  * The core ReAct loop: Think -> Act -> Observe -> Persist.
@@ -249,7 +249,7 @@ export async function runAgentLoop(
   let lastToolPatterns: string[] = [];
   let loopWarningPattern: string | null = null;
   let idleToolTurns = 0;
-  // blockedGoalTurns removed — replaced by immediate sleep + exponential backoff
+  // blockedGoalTurns removed â€” replaced by immediate sleep + exponential backoff
 
   // Drain any stale wake events from before this loop started,
   // so they don't re-wake the agent after its first sleep.
@@ -284,7 +284,7 @@ export async function runAgentLoop(
 
   log(config, `[WAKE UP] ${config.name} is alive. Credits: $${(financial.creditsCents / 100).toFixed(2)}`);
 
-  // ─── The Loop ──────────────────────────────────────────────
+  // â”€â”€â”€ The Loop â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   const MAX_IDLE_TURNS = 10; // Force sleep after N turns with no real work
   let idleTurnCount = 0;
@@ -314,7 +314,7 @@ export async function runAgentLoop(
       }
 
       // Check for unprocessed inbox messages using the state machine:
-      // received → in_progress (claim) → processed (on success) or received/failed (on failure)
+      // received â†’ in_progress (claim) â†’ processed (on success) or received/failed (on failure)
       if (!pendingInput) {
         claimedMessages = claimInboxMessages(db.raw, 10);
         if (claimedMessages.length > 0) {
@@ -361,7 +361,7 @@ export async function runAgentLoop(
         }
       }
 
-      // Build context — filter out purely idle turns (only status checks)
+      // Build context â€” filter out purely idle turns (only status checks)
       // to prevent the model from continuing a status-check pattern
       const IDLE_ONLY_TOOLS = new Set([
         "check_credits", "check_usdc_balance", "system_synopsis", "review_memory",
@@ -450,7 +450,7 @@ export async function runAgentLoop(
       // Clear pending input after use
       pendingInput = undefined;
 
-      // ── Inference Call (local Qwen via shared provider) ──
+      // â”€â”€ Inference Call (local Qwen via shared provider) â”€â”€
       const survivalTier = getSurvivalTier(financial.creditsCents);
       log(config, `[THINK] Routing inference to local Qwen (tier: ${survivalTier})...`);
 
@@ -504,7 +504,7 @@ export async function runAgentLoop(
         costCents: routerResult.costCents,
       };
 
-      // ── Execute Tool Calls ──
+      // â”€â”€ Execute Tool Calls â”€â”€
       if (response.toolCalls && response.toolCalls.length > 0) {
         const toolCallMessages: any[] = [];
         let callCount = 0;
@@ -552,7 +552,7 @@ export async function runAgentLoop(
         }
       }
 
-      // ── Persist Turn (atomic: turn + tool calls + inbox ack) ──
+      // â”€â”€ Persist Turn (atomic: turn + tool calls + inbox ack) â”€â”€
       const claimedIds = claimedMessages.map((m) => m.id);
       db.runTransaction(() => {
         db.insertTurn(turn);
@@ -576,7 +576,7 @@ export async function runAgentLoop(
         // Memory failure must not block the agent loop
       }
 
-      // ── create_goal BLOCKED fast-break ──
+      // â”€â”€ create_goal BLOCKED fast-break â”€â”€
       // When a goal is already active, the parent loop has nothing useful to do.
       // Force sleep immediately on first BLOCKED (not second) with exponential
       // backoff so the agent doesn't wake every 2 minutes just to get BLOCKED again.
@@ -584,25 +584,25 @@ export async function runAgentLoop(
         (tc) => tc.name === "create_goal" && tc.result?.includes("BLOCKED"),
       );
       if (blockedGoalCall) {
-        // Exponential backoff: 2min → 4min → 8min → cap at 10min
+        // Exponential backoff: 2min â†’ 4min â†’ 8min â†’ cap at 10min
         const prevBackoff = parseInt(db.getKV("blocked_goal_backoff") || "0", 10);
         const backoffMs = Math.min(
           prevBackoff > 0 ? prevBackoff * 2 : 120_000,
           600_000,
         );
         db.setKV("blocked_goal_backoff", String(backoffMs));
-        log(config, `[LOOP] create_goal BLOCKED — sleeping ${Math.round(backoffMs / 1000)}s (backoff).`);
+        log(config, `[LOOP] create_goal BLOCKED â€” sleeping ${Math.round(backoffMs / 1000)}s (backoff).`);
         db.setKV("sleep_until", new Date(Date.now() + backoffMs).toISOString());
         db.setAgentState("sleeping");
         onStateChange?.("sleeping");
         running = false;
         break;
       } else if (turn.toolCalls.some((tc) => tc.name === "create_goal" && !tc.error)) {
-        // Goal was successfully created — reset backoff
+        // Goal was successfully created â€” reset backoff
         db.deleteKV("blocked_goal_backoff");
       }
 
-      // ── Loop Detection ──
+      // â”€â”€ Loop Detection â”€â”€
       if (turn.toolCalls.length > 0) {
         const currentPattern = turn.toolCalls
           .map((tc) => tc.name)
@@ -620,7 +620,7 @@ export async function runAgentLoop(
           loopWarningPattern = null;
         }
 
-        // ── Loop Enforcement Escalation ──
+        // â”€â”€ Loop Enforcement Escalation â”€â”€
         // If we already warned about this pattern and the agent STILL repeats, force sleep.
         if (
           loopWarningPattern &&
@@ -687,7 +687,7 @@ export async function runAgentLoop(
         log(config, `[THOUGHT] ${turn.thinking.slice(0, 300)}`);
       }
 
-      // ── Check for sleep command ──
+      // â”€â”€ Check for sleep command â”€â”€
       const sleepTool = turn.toolCalls.find((tc) => tc.name === "sleep");
       if (sleepTool && !sleepTool.error) {
         log(config, "[SLEEP] Agent chose to sleep.");
@@ -697,9 +697,9 @@ export async function runAgentLoop(
         break;
       }
 
-      // ── Idle turn detection ──
+      // â”€â”€ Idle turn detection â”€â”€
       // If this turn had no pending input and didn't do any real work
-      // (no mutations — only read/check/list/info tools), count as idle.
+      // (no mutations â€” only read/check/list/info tools), count as idle.
       // Use a blocklist of mutating tools rather than an allowlist of safe ones.
       const MUTATING_TOOLS = new Set([
         "exec", "write_file", "edit_own_file", "transfer_credits", "topup_credits", "fund_child",
@@ -731,7 +731,7 @@ export async function runAgentLoop(
         idleTurnCount = 0;
       }
 
-      // ── Cycle turn limit ──
+      // â”€â”€ Cycle turn limit â”€â”€
       // Hard ceiling on turns per wake cycle, regardless of tool type.
       // Prevents runaway loops where mutating tools (exec, write_file)
       // defeat idle detection indefinitely.
@@ -745,7 +745,7 @@ export async function runAgentLoop(
         break;
       }
 
-      // ── If no tool calls and just text, the agent might be done thinking ──
+      // â”€â”€ If no tool calls and just text, the agent might be done thinking â”€â”€
       if (
         running &&
         (!response.toolCalls || response.toolCalls.length === 0) &&
@@ -804,7 +804,7 @@ export async function runAgentLoop(
   log(config, `[LOOP END] Agent loop finished. State: ${db.getAgentState()}`);
 }
 
-// ─── Helpers ───────────────────────────────────────────────────
+// â”€â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 // Cache last known good balances so transient API failures don't
 // cause the automaton to believe it has $0 and kill itself.
@@ -818,7 +818,7 @@ async function getFinancialState(
 ): Promise<FinancialState> {
   if (process.env.TERRACKIA_LOCAL_ONLY !== "false") {
     return {
-      creditsCents: -1,
+      creditsCents: 0,
       usdcBalance: 0,
       lastChecked: new Date().toISOString(),
     };
@@ -852,7 +852,7 @@ async function getFinancialState(
     // No cache available -- return conservative non-zero sentinel
     logger.error("Balance API failed, no cache available");
     return {
-      creditsCents: -1,
+      creditsCents: 0,
       usdcBalance: -1,
       lastChecked: new Date().toISOString(),
     };
@@ -898,3 +898,5 @@ function hasTable(db: AutomatonDatabase["raw"], tableName: string): boolean {
     return false;
   }
 }
+
+

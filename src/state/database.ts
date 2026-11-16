@@ -75,44 +75,66 @@ import { createLogger } from "../observability/logger.js";
 
 const logger = createLogger("database");
 
+// One native SQLite connection per resolved path and Node.js process.
+const databaseInstances = new Map<string, AutomatonDatabase>();
+
 export function createDatabase(dbPath: string): AutomatonDatabase {
-  // Ensure directory exists
-  const dir = path.dirname(dbPath);
-  if (!fs.existsSync(dir)) {
+  const isMemoryDatabase = dbPath === ":memory:";
+  const isSqliteUri = dbPath.startsWith("file:");
+  const resolvedDbPath = isMemoryDatabase || isSqliteUri ? dbPath : path.resolve(dbPath);
+  const cacheKey = isMemoryDatabase ? undefined : resolvedDbPath;
+  const existing = cacheKey ? databaseInstances.get(cacheKey) : undefined;
+  if (existing?.raw.open) return existing;
+  if (existing && cacheKey) databaseInstances.delete(cacheKey);
+  // Resolve once so directory creation and SQLite open target the same file,
+  // including when the process was launched from a different working directory.
+  if (!isMemoryDatabase && !isSqliteUri) {
+    const dir = path.dirname(resolvedDbPath);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const descriptor = fs.openSync(resolvedDbPath, "a", 0o600);
+    fs.closeSync(descriptor);
   }
 
-  const db = new Database(dbPath);
+  const db = new Database(resolvedDbPath);
+  try {
+    // Finish native SQLite setup synchronously before background work starts.
+    db.pragma("journal_mode = WAL");
+    db.pragma("wal_autocheckpoint = 1000");
+    db.pragma("foreign_keys = ON");
 
-  // Enable WAL mode for better concurrent read performance
-  db.pragma("journal_mode = WAL");
-  db.pragma("wal_autocheckpoint = 1000");
-  db.pragma("foreign_keys = ON");
+    const integrity = db.pragma("integrity_check") as { integrity_check: string }[];
+    if (integrity[0]?.integrity_check !== "ok") {
+      throw new Error(`Database integrity check failed: ${JSON.stringify(integrity)}`);
+    }
 
-  // Integrity check on startup
-  const integrity = db.pragma("integrity_check") as { integrity_check: string }[];
-  if (integrity[0]?.integrity_check !== "ok") {
-    throw new Error(`Database integrity check failed: ${JSON.stringify(integrity)}`);
-  }
+    const createSchema = db.transaction(() => {
+      db.exec(CREATE_TABLES);
+    });
+    createSchema();
+    applyMigrations(db);
 
-  // Initialize schema in a transaction
-  const createSchema = db.transaction(() => {
-    db.exec(CREATE_TABLES);
-  });
-  createSchema();
-
-  // Apply migrations
-  applyMigrations(db);
-
-  // Ensure version is recorded
-  const versionRow = db
-    .prepare("SELECT MAX(version) as v FROM schema_version")
-    .get() as { v: number | null } | undefined;
-  const currentVersion = versionRow?.v ?? 0;
-  if (currentVersion < SCHEMA_VERSION) {
-    db.prepare(
-      "INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (?, datetime('now'))",
-    ).run(SCHEMA_VERSION);
+    const versionRow = db
+      .prepare("SELECT MAX(version) as v FROM schema_version")
+      .get() as { v: number | null } | undefined;
+    const currentVersion = versionRow?.v ?? 0;
+    if (currentVersion < SCHEMA_VERSION) {
+      db.prepare(
+        "INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (?, datetime('now'))",
+      ).run(SCHEMA_VERSION);
+    }
+  } catch (error) {
+    // Preserve the initialization error even if native cleanup also fails.
+    // better-sqlite3 owns Statement finalization; it exposes no public
+    // Statement.finalize() method, so do not call undocumented native APIs.
+    try {
+      if (db.open) db.close();
+    } catch (closeError) {
+      logger.error(
+        "SQLite cleanup failed after database initialization error",
+        closeError instanceof Error ? closeError : undefined,
+      );
+    }
+    throw error;
   }
 
   // ─── Identity ────────────────────────────────────────────────
@@ -513,11 +535,23 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
 
   // ─── Close ───────────────────────────────────────────────────
 
+  let closed = false;
   const close = (): void => {
+    if (closed || !db.open) {
+      closed = true;
+      if (cacheKey && databaseInstances.get(cacheKey) === api) databaseInstances.delete(cacheKey);
+      return;
+    }
+
+    // Mark closed only after SQLite confirms the native connection is closed.
+    // If close throws (for example, an outstanding transaction), callers may
+    // correct the condition and retry instead of leaving a false closed state.
     db.close();
+    closed = true;
+    if (databaseInstances.get(resolvedDbPath) === api) databaseInstances.delete(resolvedDbPath);
   };
 
-  return {
+  const api: AutomatonDatabase = {
     getIdentity,
     setIdentity,
     insertTurn,
@@ -561,6 +595,8 @@ export function createDatabase(dbPath: string): AutomatonDatabase {
     close,
     raw: db,
   };
+  if (cacheKey) databaseInstances.set(cacheKey, api);
+  return api;
 }
 
 // ─── Migration Runner ───────────────────────────────────────────

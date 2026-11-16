@@ -1,6 +1,13 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // Agenmotor is a Node runtime. Do not load the repository's unrelated
+  // frontend PostCSS config (Tailwind/Autoprefixer) when running unit tests.
+  css: {
+    postcss: {
+      plugins: [],
+    },
+  },
   test: {
     testTimeout: 30_000,
     teardownTimeout: 5_000,
