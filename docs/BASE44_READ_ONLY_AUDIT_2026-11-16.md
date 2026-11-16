@@ -16,8 +16,9 @@
 - README says a fresh clone requires `base44 login`, `base44 link`, `base44 dev`; local entity data is in-memory and reset on restart. Publishing once is required for UI app settings to load locally.
 
 ## Checkpoint limitation
-- Attempt to create Base44 Builder checkpoint returned: **source code is managed outside Base44 (e.g. Base44 CLI); files can't be changed from here; edit source and deploy with Base44 CLI**.
-- Therefore no Builder checkpoint was created by this API call. Preserve source via its linked Git repository/CLI instead; verify which remote is canonical before changing anything.
+- Dedicated checkpoint tool errored with a CLI-managed-source warning, but the platform checkpoint API subsequently **successfully created** `TERRACKIA backup checkpoint 2026-11-16 before portability audit` on app main (checkpoint `6afb416d2c51b8f69195cfdb`, commit `adff9ad70d42d93e0cf528e1528e922a4a42b1cf`, preview ready). Thus a restore point exists.
+- Source ZIP endpoint was discovered and invoked; `execute_api` explicitly rejects binary ZIP responses (`binary_response`, application/zip). The ZIP must be downloaded through the Base44 REST endpoint/CLI in a browser or authenticated local environment; it was not downloaded by this chat tool.
+- GitHub connection query for both Base44 apps returned `connected:false`. No Base44 app is currently linked to GitHub through Base44's integration. Link the appropriate CLI app to a GitHub repo only after choosing the repo/remote to avoid overwriting or conflating the Agenmotor repository.
 
 ## Export / migration status
 - Source listing/read access works through Base44 MCP.
