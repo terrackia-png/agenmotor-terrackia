@@ -20,13 +20,18 @@ git -C $Repo fetch origin $Branch
 if ($LASTEXITCODE -ne 0) { throw "git fetch falló." }
 
 if (Test-Path (Join-Path $Worktree ".git")) {
+  $worktreeChanges = git -C $Worktree status --porcelain
+  if ($worktreeChanges) { throw "El worktree de runtime tiene cambios locales; no los voy a sobrescribir." }
   $current = git -C $Worktree branch --show-current
-  if ($current -ne $Branch) { throw "El worktree existente está en otra rama ($current); no lo voy a sobrescribir." }
-  git -C $Worktree pull --ff-only origin $Branch
-  if ($LASTEXITCODE -ne 0) { throw "No se pudo actualizar el worktree sin conflictos." }
+  if ($current) { throw "El worktree de runtime debe permanecer detached para no duplicar la rama activa del repositorio principal." }
+  git -C $Worktree checkout --detach "origin/$Branch"
+  if ($LASTEXITCODE -ne 0) { throw "No se pudo actualizar el worktree detached desde origin/$Branch." }
 } else {
-  git -C $Repo worktree add -B $Branch $Worktree "origin/$Branch"
-  if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el worktree aislado." }
+  # The target branch is normally checked out in $Repo. A detached worktree
+  # avoids Git's 'branch is already checked out' refusal and leaves that
+  # working tree (including uncommitted user files) untouched.
+  git -C $Repo worktree add --detach $Worktree "origin/$Branch"
+  if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el worktree detached aislado." }
 }
 
 Push-Location $Worktree
