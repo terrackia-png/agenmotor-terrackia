@@ -258,6 +258,28 @@ try {
     $QwenReady = Test-HttpEndpoint "http://127.0.0.1:8080/health"
     $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
     $ApprovalUiReady = Test-HttpEndpoint "http://127.0.0.1:5173/"
+
+    # Start the independent Qwen Constructor UI only after the local runtime is healthy.
+    # It remains a separate loopback app/process and does not replace the Base44 UI.
+    $QwenConstructorReady = Test-HttpEndpoint "http://127.0.0.1:4179/api/health"
+    if (-not $QwenConstructorReady -and $AgenmotorReady) {
+        $ConstructorScript = Join-Path $RepoRoot "scripts\\start-qwen-constructor.ps1"
+        if (Test-Path $ConstructorScript) {
+            Write-Host "Iniciando Qwen Constructor independiente..."
+            try {
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ConstructorScript
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warning "Qwen Constructor no pudo completar su arranque; revisar qwen-constructor.err.log."
+                }
+            } catch {
+                Write-Warning ("No se pudo iniciar Qwen Constructor: " + $_.Exception.Message)
+            }
+        } else {
+            Write-Warning "No se encontró scripts/start-qwen-constructor.ps1."
+        }
+    }
+    $QwenConstructorReady = Test-HttpEndpoint "http://127.0.0.1:4179/api/health"
+
     Write-Host ""
     Write-Host "=== VERIFICACIÓN DE PUERTOS ==="
     if ($QwenReady) { Write-Host "[OK] 8080 Qwen llama-server" } else { Write-Warning "[NO OK] 8080 Qwen llama-server" }
@@ -274,10 +296,12 @@ try {
         Write-Host "Interfaz Base44: no iniciada (requiere Base44 CLI, Deno y enlace previo)."
     }
     Write-Host "Qwen llama.cpp:                   http://127.0.0.1:8080"
+    if ($QwenConstructorReady) { Write-Host "Qwen Constructor independiente: http://127.0.0.1:4179 [OK]" } else { Write-Warning "Qwen Constructor: no iniciado; revisar logs." }
     if ($AgenmotorReady) { Write-Host "Agenmotor/Terry API:    http://127.0.0.1:8788/health [OK]" } else { Write-Warning "Agenmotor/Terry API: inicializando en segundo plano; revisar logs/PID." }
     Write-Host ("Logs: {0}" -f $LogDir)
     if (-not $SkipBrowser) {
         Start-Process -FilePath 'http://127.0.0.1:5173'
+        if ($QwenConstructorReady) { Start-Process -FilePath 'http://127.0.0.1:4179' }
         Start-Process -FilePath 'http://127.0.0.1:5174'
     }
 }
