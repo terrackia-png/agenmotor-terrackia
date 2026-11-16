@@ -60,10 +60,6 @@ Write-Host "Ejecutando el instalador. Seguí las preguntas en pantalla..." -Fore
 $installerBlock = [scriptblock]::Create($installerText)
 & $installerBlock
 
-if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-    throw "El instalador de Free Claude Code terminó con código $LASTEXITCODE."
-}
-
 # uv instala los comandos de herramientas en ~/.local/bin por defecto.
 $binCandidates = @(
     (Join-Path $HOME ".local\bin"),
@@ -73,7 +69,7 @@ $binCandidates = @(
 ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
 
 foreach ($bin in $binCandidates) {
-    if (Test-Path -LiteralPath $bin -PathType Container -and
+    if ((Test-Path -LiteralPath $bin -PathType Container) -and
         (($env:Path -split ';') -notcontains $bin)) {
         $env:Path = "$bin;$env:Path"
     }
@@ -105,7 +101,7 @@ set "PATH=%USERPROFILE%\.local\bin;%APPDATA%\Python\Scripts;%APPDATA%\npm;%PATH%
 cd /d "$RepoPath"
 where fcc-claude >nul 2>nul
 if errorlevel 1 (
-  echo No se encuentra fcc-claude. Cerrá esta ventana, abrí PowerShell y ejecutá: fcc-doctor
+  echo No se encuentra fcc-claude. Abri PowerShell y ejecuta: fcc-doctor
   pause
   exit /b 1
 )
