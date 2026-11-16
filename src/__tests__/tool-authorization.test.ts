@@ -76,7 +76,7 @@ describe("central one-use tool authorization", () => {
         { "x-api-key": "header-secret" },
         { password: "password-secret" },
       ],
-      note: "password=inline-secret",
+      note: "password=inline-secret; Authorization: Bearer inline-bearer-secret",
     };
 
     const request = authorizeToolAction(db.raw, "publish_product", args);
@@ -93,10 +93,10 @@ describe("central one-use tool authorization", () => {
         { "x-api-key": "[REDACTED]" },
         { password: "[REDACTED]" },
       ],
-      note: "password=[REDACTED]",
+      note: "password=[REDACTED]; Authorization: [REDACTED]",
     });
     const preview = JSON.stringify(approval.args);
-    for (const secret of ["api-secret-value", "nested-secret", "header-secret", "password-secret", "inline-secret"]) {
+    for (const secret of ["api-secret-value", "nested-secret", "header-secret", "password-secret", "inline-secret", "inline-bearer-secret"]) {
       expect(preview).not.toContain(secret);
     }
   });
