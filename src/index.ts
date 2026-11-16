@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+
+import fs from "node:fs";
 /**
  * Agenmotor Runtime
  *
@@ -9,7 +11,7 @@
 
 import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
-import { createConfig, loadConfig, resolvePath, saveConfig } from "./config.js";
+import { createConfig, getConfigPath, loadConfig, resolvePath, saveConfig } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
 import { createInferenceClient } from "./conway/inference.js";
@@ -184,6 +186,10 @@ async function run(): Promise<void> {
   let config = loadConfig();
   if (!config) {
     if (localOnly) {
+      // Do not overwrite an existing but unreadable config during recovery.
+      if (fs.existsSync(getConfigPath())) {
+        throw new Error(`Existing Agenmotor config at ${getConfigPath()} could not be loaded; refusing to overwrite it.`);
+      }
       const { account } = await getWallet();
       const configuredCreator = process.env.TERRACKIA_CREATOR_ADDRESS?.trim();
       const creatorAddress = (configuredCreator || account.address) as `0x${string}`;
@@ -202,7 +208,10 @@ async function run(): Promise<void> {
         treasuryPolicy: DEFAULT_TREASURY_POLICY,
       });
       saveConfig(config);
-      writeDefaultHeartbeatConfig();
+      const heartbeatPath = resolvePath(config.heartbeatConfigPath);
+      if (!fs.existsSync(heartbeatPath)) {
+        writeDefaultHeartbeatConfig(heartbeatPath);
+      }
       logger.info("Created first-run local-only Terrackia config; Conway provisioning and interactive setup were skipped.");
     } else {
       const { runSetupWizard } = await import("./setup/wizard.js");
