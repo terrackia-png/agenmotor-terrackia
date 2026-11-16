@@ -194,7 +194,7 @@ export function createLocalOnlyConfig(walletAddress: Address): AgenmotorConfig {
       "TERRY is the advisor and human-approval bridge; Qwen is the constructor.",
       "Never initiate payments, transfers, publishing, account connections, or external actions.",
       "All file writes and sensitive operations must follow the explicit human-approval policy.",
-    ].join("\\n"),
+    ].join("\n"),
     creatorAddress: walletAddress,
     registeredWithConway: false,
     sandboxId: "",
