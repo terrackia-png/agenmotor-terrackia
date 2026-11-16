@@ -294,7 +294,6 @@ async function run(): Promise<void> {
 
   // Resolve inference routing. In local-only mode, the main agent is pinned to
   // the loopback Qwen endpoint; there is no Conway/OpenAI/Anthropic fallback.
-  const localOnly = process.env.TERRACKIA_LOCAL_ONLY === "true";
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
 
