@@ -423,6 +423,44 @@ describe("exec tool forbidden command patterns", () => {
   });
 });
 
+// ─── External child messaging approval ───────────────────────────
+
+describe("external child messaging authorization", () => {
+  let tools: AutomatonTool[];
+  let ctx: ToolContext;
+  let db: AutomatonDatabase;
+  let socialSend: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    tools = createBuiltinTools("test-sandbox-id");
+    db = createTestDb();
+    socialSend = vi.fn().mockResolvedValue({ id: "message-1" });
+    ctx = {
+      identity: createTestIdentity(),
+      config: createTestConfig(),
+      db,
+      conway: new MockConwayClient(),
+      inference: new MockInferenceClient(),
+      social: { send: socialSend } as any,
+    };
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it("blocks direct child-relay messaging until a human approval is granted", async () => {
+    const messageTool = tools.find((tool) => tool.name === "message_child")!;
+    const result = await messageTool.execute(
+      { child_id: "child-1", content: "Start the requested task." },
+      ctx,
+    );
+
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(socialSend).not.toHaveBeenCalled();
+  });
+});
+
 // ─── delete_sandbox Self-Preservation ───────────────────────────
 
 describe("delete_sandbox self-preservation", () => {

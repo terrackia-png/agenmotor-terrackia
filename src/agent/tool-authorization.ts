@@ -20,7 +20,7 @@ const APPROVAL_TTL_MS = 15 * 60 * 1000;
 const HUMAN_APPROVAL_TOOLS = new Set([
   "transfer_credits", "topup_credits", "fund_child", "x402_fetch",
   "expose_port", "remove_port", "register_domain", "manage_dns",
-  "git_push", "send_message", "update_agent_card",
+  "git_push", "send_message", "message_child", "update_agent_card",
   "give_feedback", "register_erc8004", "create_sandbox",
   "install_npm_package", "install_mcp_server", "install_skill", "remove_skill",
   "spawn_child", "start_child", "delete_sandbox", "git_clone",
@@ -106,24 +106,38 @@ export function ensureToolApprovalSchema(db: Database.Database): void {
   }
 }
 
-function safeApprovalArgs(args: Record<string, unknown>): Record<string, unknown> {
-  const safe: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(args)) {
-    if (/token|password|secret|private.?key|credential/i.test(key)) {
-      safe[key] = "[REDACTED]";
-    } else if (typeof value === "string") {
-      if (value.length > 50_000) {
-        throw new Error("TOOL_APPROVAL_PREVIEW_TOO_LARGE: split this action into smaller reviewable operations.");
-      }
-      safe[key] = value
-        .replace(/((?:api[_-]?key|token|password|secret)\s*[=:]\s*)[^\s;&]+/gi, "$1[REDACTED]")
-        .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
-        .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/gi, "$1[REDACTED]@");
-    } else {
-      safe[key] = value;
+const SENSITIVE_APPROVAL_KEY = /(?:^auth$|token|password|secret|private.?key|credential|api.?key|access.?key|authorization)/i;
+
+function redactApprovalValue(key: string, value: unknown): unknown {
+  if (SENSITIVE_APPROVAL_KEY.test(key)) return "[REDACTED]";
+
+  if (typeof value === "string") {
+    if (value.length > 50_000) {
+      throw new Error("TOOL_APPROVAL_PREVIEW_TOO_LARGE: split this action into smaller reviewable operations.");
     }
+    return value
+      .replace(/((?:api.?key|access.?key|token|password|secret|authorization)\s*[=:]\s*)[^\s;&]+/gi, "$1[REDACTED]")
+      .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
+      .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/gi, "$1[REDACTED]@");
   }
-  return safe;
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactApprovalValue("", item));
+  }
+
+  if (value && typeof value === "object") {
+    const safe: Record<string, unknown> = {};
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      safe[childKey] = redactApprovalValue(childKey, childValue);
+    }
+    return safe;
+  }
+
+  return value;
+}
+
+function safeApprovalArgs(args: Record<string, unknown>): Record<string, unknown> {
+  return redactApprovalValue("", args) as Record<string, unknown>;
 }
 
 export function requestToolApproval(

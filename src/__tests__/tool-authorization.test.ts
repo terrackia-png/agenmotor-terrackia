@@ -64,6 +64,43 @@ describe("central one-use tool authorization", () => {
     expect(authorizeToolAction(db.raw, "read_file", { path: "README.md" }).allowed).toBe(true);
     expect(listToolApprovals(db.raw)).toHaveLength(0);
   });
+  it("redacts credential fields recursively in approval previews", () => {
+    db = createTestDb();
+    const args = {
+      amount_cents: 1500,
+      config: {
+        api_key: "api-secret-value",
+        nested: { authorization: "Bearer nested-secret", safe: "visible" },
+      },
+      headers: [
+        { "x-api-key": "header-secret" },
+        { password: "password-secret" },
+      ],
+      note: "password=inline-secret",
+    };
+
+    const request = authorizeToolAction(db.raw, "publish_product", args);
+    expect(request.allowed).toBe(false);
+
+    const [approval] = listToolApprovals(db.raw);
+    expect(approval.args).toEqual({
+      amount_cents: 1500,
+      config: {
+        api_key: "[REDACTED]",
+        nested: { authorization: "[REDACTED]", safe: "visible" },
+      },
+      headers: [
+        { "x-api-key": "[REDACTED]" },
+        { password: "[REDACTED]" },
+      ],
+      note: "password=[REDACTED]",
+    });
+    const preview = JSON.stringify(approval.args);
+    for (const secret of ["api-secret-value", "nested-secret", "header-secret", "password-secret", "inline-secret"]) {
+      expect(preview).not.toContain(secret);
+    }
+  });
+
   it("allows only local build and test commands without approval", () => {
     db = createTestDb();
     expect(isSafeLocalCommand("pnpm run build")).toBe(true);
@@ -83,6 +120,7 @@ describe("central one-use tool authorization", () => {
     expect(requiresHumanApproval("publish_product")).toBe(true);
     expect(requiresHumanApproval("create_listing")).toBe(true);
     expect(requiresHumanApproval("send_campaign")).toBe(true);
+    expect(requiresHumanApproval("message_child")).toBe(true);
     expect(requiresHumanApproval("withdraw_funds")).toBe(true);
     expect(requiresHumanApproval("record_sale")).toBe(false);
     expect(requiresHumanApproval("receive_payment")).toBe(false);
