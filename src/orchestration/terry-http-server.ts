@@ -195,7 +195,7 @@ export function startTerryHttpServer(config: {
         const input = await readBody(req);
         const task = input?.task && typeof input.task === "object" ? input.task : input;
         const title = typeof task?.title === "string" ? task.title.trim() : "";
-        const description = typeof task?.description === "string" ? task.description.slice(0, 2000) : "";
+        const description = typeof task?.description === "string" ? task.description.slice(0, 12_000) : "";
         if (!title || title.length > 180) {
           return send(res, 400, { error: "Task title is required (maximum 180 characters)" });
         }

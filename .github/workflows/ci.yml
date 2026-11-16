@@ -102,3 +102,27 @@ jobs:
       - name: Report all dependency advisories
         continue-on-error: true
         run: pnpm audit --audit-level=high
+
+  qwen-constructor-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install independent Qwen Constructor dependencies
+        run: npm --prefix apps/qwen-constructor install --no-audit --no-fund
+      - name: Build independent Qwen Constructor UI
+        run: npm --prefix apps/qwen-constructor run build
+      - name: Validate local bridge syntax
+        run: node --check apps/qwen-constructor/server.mjs
+      - name: Validate PowerShell launcher syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'scripts/start-qwen-constructor.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.ToString() }
+            exit 1
+          }

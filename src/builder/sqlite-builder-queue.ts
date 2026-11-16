@@ -265,7 +265,7 @@ export class SqliteBuilderQueue implements BuilderQueue {
       if (task.changes !== 1) throw new Error(`Task ${taskId} is not a blocked Qwen local_write task`);
       const checkpoint = JSON.parse(row.checkpoint_json) as BuilderCheckpoint;
       checkpoint.status = "queued";
-      checkpoint.lastObservation = [checkpoint.lastObservation, `Human approval granted${notes.trim() ? `: ${notes.trim().slice(0, 500)}` : ""}. Resume from the saved checkpoint.`].filter(Boolean).join("\\n");
+      checkpoint.lastObservation = [checkpoint.lastObservation, `Human approval granted${notes.trim() ? `: ${notes.trim().slice(0, 500)}` : ""}. Resume from the saved checkpoint.`].filter(Boolean).join("\n");
       checkpoint.updatedAt = now;
       this.db.prepare(`
         UPDATE qwen_builder_checkpoints
