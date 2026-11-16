@@ -211,7 +211,7 @@ async function run(): Promise<void> {
   const { account } = await getWallet();
   // Zero-Spend local mode does not require Conway credentials.
   // Remote Conway operations remain disabled unless explicitly opted in.
-  const apiKey = config.conwayApiKey || loadApiKeyFromConfig() || "";
+  const apiKey = localOnly ? "" : (config.conwayApiKey || loadApiKeyFromConfig() || "");
   if (!apiKey) {
     logger.info("No Conway API key configured; continuing in local-only Qwen mode.");
   }
