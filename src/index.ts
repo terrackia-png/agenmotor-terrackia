@@ -9,7 +9,7 @@
 
 import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
-import { loadConfig, resolvePath } from "./config.js";
+import { createConfig, loadConfig, resolvePath, saveConfig } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
 import { createInferenceClient } from "./conway/inference.js";
@@ -17,6 +17,7 @@ import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
 import {
   loadHeartbeatConfig,
   syncHeartbeatToDb,
+  writeDefaultHeartbeatConfig,
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
@@ -177,11 +178,36 @@ Version:    ${config.version}
 async function run(): Promise<void> {
   logger.info(`[${new Date().toISOString()}] Agenmotor v${VERSION} starting...`);
 
-  // Load config — first run triggers interactive setup wizard
+  // Local-only Terrackia first run must never enter the Conway/SIWE wizard.
+  // Create a minimal persistent config and continue with the existing local wallet.
+  const localOnly = process.env.TERRACKIA_LOCAL_ONLY === "true";
   let config = loadConfig();
   if (!config) {
-    const { runSetupWizard } = await import("./setup/wizard.js");
-    config = await runSetupWizard();
+    if (localOnly) {
+      const { account } = await getWallet();
+      const configuredCreator = process.env.TERRACKIA_CREATOR_ADDRESS?.trim();
+      const creatorAddress = (configuredCreator || account.address) as `0x${string}`;
+      if (!/^0x[a-fA-F0-9]{40}$/.test(creatorAddress)) {
+        throw new Error("TERRACKIA_CREATOR_ADDRESS must be a valid 0x wallet address.");
+      }
+
+      config = createConfig({
+        name: process.env.TERRACKIA_AGENT_NAME?.trim() || "Terrackia",
+        genesisPrompt: "You are Agenmotor, the local execution and orchestration runtime for Terrackia. Use the local Qwen model only. Preserve human approval requirements and Zero-Spend safeguards. Do not perform payments, transfers, purchases, publication, account changes, or other external actions without explicit human approval.",
+        creatorAddress,
+        registeredWithConway: false,
+        sandboxId: "",
+        walletAddress: account.address,
+        apiKey: "",
+        treasuryPolicy: DEFAULT_TREASURY_POLICY,
+      });
+      saveConfig(config);
+      writeDefaultHeartbeatConfig();
+      logger.info("Created first-run local-only Terrackia config; Conway provisioning and interactive setup were skipped.");
+    } else {
+      const { runSetupWizard } = await import("./setup/wizard.js");
+      config = await runSetupWizard();
+    }
   }
 
   // Load wallet
