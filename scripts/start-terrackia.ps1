@@ -263,7 +263,7 @@ try {
     # It remains a separate loopback app/process and does not replace the Base44 UI.
     $QwenConstructorReady = Test-HttpEndpoint "http://127.0.0.1:4179/api/health"
     if (-not $QwenConstructorReady -and $AgenmotorReady) {
-        $ConstructorScript = Join-Path $RepoRoot "scripts\\start-qwen-constructor.ps1"
+        $ConstructorScript = Join-Path $RepoRoot "scripts\start-qwen-constructor.ps1"
         if (Test-Path $ConstructorScript) {
             Write-Host "Iniciando Qwen Constructor independiente..."
             try {
