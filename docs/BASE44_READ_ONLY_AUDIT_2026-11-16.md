@@ -32,3 +32,11 @@
 3. Export source/assets via that repository or CLI; test clean clone/build.
 4. Port Base44-dependent services behind adapters and choose independent database/auth/storage.
 5. Verify each migration with tests and evidence before declaring complete.
+
+
+## Further evidence (same session)
+- Source file-list endpoint returned **369 source paths** for Terrackia, including `src/pages`, `src/components`, `base44/entities`, and `base44/functions` (e.g. `jarvisChat/entry.ts`, `runAgent`, `runAllAgents`, `builderAgent`, `agenmotorBridge`). This proves the original source exists and can be enumerated.
+- A direct binary ZIP export cannot be captured by the current platform API wrapper (it returns `binary_response`); no source ZIP has yet been committed. Batch code endpoint responses are truncated at the tool output boundary when trying to retrieve too many files at once; do not claim source backup complete.
+- Terrackia Copy's previous build is ready but explicitly paused asking whether to recopy original, rebuild, or fix chat/team. I answered **Re-copiar el original**, then sent a concrete instruction to copy the full app (pages/components/layout/styles/backend source/entities/team), diagnose 500, validate, preserve approval controls, and not deploy production. The app now reports ready/no pending question, but the directory still showed the prior sparse scaffold/auth-only files. Therefore full copy is **not verified** and likely needs actual source export/import or Base44 CLI workflow.
+- Created checkpoints on original and copy. Original checkpoint: `6afb416d2c51b8f69195cfdb`; Copy checkpoint: `6afb41c69be3b4618f51d3fb` (`Pasos para clonar app`) and `6afb41f56f27a446c7fc4245` (`Informe de error técnico`).
+- Created a GitHub branch `backup/base44-terrackia-2026-11-16` as a safe target for eventual source archive. Branch currently inherits documentation; full 369-file source has NOT been committed there.
