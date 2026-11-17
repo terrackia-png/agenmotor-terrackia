@@ -13,8 +13,15 @@ if (-not (Test-Path (Join-Path $AppDir "package.json"))) { throw "No encuentro l
 
 Push-Location $AppDir
 try {
-  & $NpmCommand.Source install --no-audit --no-fund
-  if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias del constructor." }
+  $ViteCli = Join-Path $AppDir "node_modules\vite\bin\vite.js"
+  if (-not (Test-Path $ViteCli)) {
+    & $NpmCommand.Source install --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias del constructor." }
+  }
+  & $NodeCommand.Source --check (Join-Path $AppDir "server.mjs")
+  if ($LASTEXITCODE -ne 0) { throw "La sintaxis del servidor local no es válida." }
+  & $NodeCommand.Source --check (Join-Path $AppDir "dev.mjs")
+  if ($LASTEXITCODE -ne 0) { throw "La sintaxis del iniciador de desarrollo no es válida." }
   & $NpmCommand.Source run build
   if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de Qwen Constructor." }
 } finally { Pop-Location }
