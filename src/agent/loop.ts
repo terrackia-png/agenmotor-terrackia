@@ -182,6 +182,7 @@ export async function runAgentLoop(
           const response = await runtimeInference.chat(
             params.messages,
             {
+              tier: "fast",
               tools: params.tools,
               maxTokens: params.maxTokens,
               temperature: params.temperature,
