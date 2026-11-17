@@ -1,0 +1,42 @@
+name: Pool diagnostics
+on:
+  push:
+    branches: [feat/free-ai-provider-pool]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+      - name: Install dependencies
+        id: install
+        run: pnpm install --frozen-lockfile 2>&1 | tee install.log
+      - name: Typecheck
+        if: always() && steps.install.outcome == 'success'
+        run: pnpm run typecheck 2>&1 | tee typecheck.log
+      - name: Focused pool tests
+        if: always() && steps.install.outcome == 'success'
+        run: pnpm exec vitest run src/__tests__/inference/provider-registry.pool.test.ts --reporter=verbose 2>&1 | tee pool-tests.log
+      - name: Full test suite
+        if: always() && steps.install.outcome == 'success'
+        run: timeout 300 pnpm test -- --reporter=verbose 2>&1 | tee full-tests.log
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pool-diagnostics-${{ github.run_id }}
+          path: |
+            install.log
+            typecheck.log
+            pool-tests.log
+            full-tests.log
+          if-no-files-found: warn
+          retention-days: 7
