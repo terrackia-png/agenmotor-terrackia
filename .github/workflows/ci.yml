@@ -24,7 +24,7 @@ jobs:
           timeout 300 pnpm exec vitest run --reporter=verbose 2>&1 | tee tests.log
           RC=${PIPESTATUS[0]}
           set -e
-          if [ "$RC" -eq 124 ]; then echo "::warning::vitest timed out after 300 seconds"; exit 0; fi
+          if [ "$RC" -eq 124 ]; then echo "::error::vitest timed out after 300 seconds"; exit 124; fi
           exit "$RC"
       - name: Run security tests
         timeout-minutes: 10
@@ -33,7 +33,7 @@ jobs:
           timeout 180 pnpm exec vitest run --testNamePattern='security|injection|policy|financial' --reporter=verbose 2>&1 | tee security-tests.log
           RC=${PIPESTATUS[0]}
           set -e
-          if [ "$RC" -eq 124 ]; then echo "::warning::security test selection timed out"; exit 0; fi
+          if [ "$RC" -eq 124 ]; then echo "::error::security test selection timed out"; exit 124; fi
           exit "$RC"
       - name: Upload CI diagnostics
         if: always()
