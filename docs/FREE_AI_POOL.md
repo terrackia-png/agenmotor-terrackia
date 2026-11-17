@@ -17,6 +17,10 @@ The registry contains only models currently documented as available on free tier
 
 Provider credentials are optional. A remote provider is **not considered active** until its required environment variables exist. Paid defaults (OpenAI and Together AI) are disabled.
 
+The main agent, local workers, orchestrator, and compression now share this same pool. The legacy Conway inference client is not used as a paid inference fallback in the main/worker path. If no allowlisted provider is configured, inference fails closed instead of silently spending Conway/OpenAI credits.
+
+Run `automaton --pool-status` to see which providers are locally configured and their model context limits. It never prints key values and does not verify account billing status or live endpoint availability.
+
 ## Configure credentials
 
 Set only keys for accounts that are on their free plan and have no billing/auto-upgrade enabled:
