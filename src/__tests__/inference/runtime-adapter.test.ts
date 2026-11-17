@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRuntimeInferenceAdapter } from "../../inference/runtime-adapter.js";
+import { estimateMessageTokens } from "../../inference/inference-client.js";
 
 describe("runtime inference adapter", () => {
   it("routes main-agent calls through the shared pool and records zero-cost usage", async () => {
@@ -45,5 +46,13 @@ describe("runtime inference adapter", () => {
     adapter.setLowComputeMode(true);
     await adapter.chat([{ role: "user", content: "test" }]);
     expect(pool.chat).toHaveBeenCalledWith(expect.objectContaining({ tier: "fast" }));
+  });
+});
+
+
+describe("context-aware provider selection helpers", () => {
+  it("estimates oversized prompts conservatively before routing", () => {
+    const estimate = estimateMessageTokens([{ role: "user", content: "x".repeat(30_000) }]);
+    expect(estimate).toBeGreaterThan(8_192);
   });
 });
