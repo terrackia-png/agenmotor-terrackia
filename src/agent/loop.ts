@@ -47,7 +47,6 @@ import {
 } from "../state/database.js";
 import type { InboxMessageRow } from "../state/database.js";
 import { ulid } from "ulid";
-import { ModelRegistry } from "../inference/registry.js";
 import { InferenceBudgetTracker } from "../inference/budget.js";
 import { MemoryRetriever } from "../memory/retrieval.js";
 import { MemoryIngestionPipeline } from "../memory/ingestion.js";
@@ -147,10 +146,7 @@ export async function runAgentLoop(
         unifiedInference,
       );
 
-      // Adapter: wrap the main agent's working inference client so local
-      // workers can use it. The main InferenceClient talks to Conway Compute
-      // (which always works), unlike the UnifiedInferenceClient which needs
-      // a direct OpenAI key.
+      // Local workers share the same free-tier inference pool as the main agent.
       const workerInference = {
         chat: async (params: { messages: any[]; tools?: any[]; maxTokens?: number; temperature?: number }) => {
           const response = await runtimeInference.chat(
@@ -422,7 +418,7 @@ export async function runAgentLoop(
           log(config, "[CRITICAL] Credits critically low. Limited operation.");
           db.setAgentState("critical");
           onStateChange?.("critical");
-          inference.setLowComputeMode(true);
+          runtimeInference.setLowComputeMode(true);
         } else if (effectiveTier === "low_compute") {
           db.setAgentState("low_compute");
           onStateChange?.("low_compute");
