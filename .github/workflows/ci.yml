@@ -4,6 +4,7 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node-version: [20, 22]
     steps:
@@ -12,27 +13,36 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
       - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile 2>&1 | tee install.log
+      - name: Typecheck
+        run: pnpm run typecheck 2>&1 | tee typecheck.log
       - name: Run tests
         timeout-minutes: 10
         run: |
           set +e
-          timeout 300 pnpm test
-          RC=$?
+          timeout 300 pnpm exec vitest run --reporter=verbose 2>&1 | tee tests.log
+          RC=${PIPESTATUS[0]}
           set -e
-          # Exit code 124 means timeout killed the process (vitest hung after tests completed)
-          if [ $RC -eq 124 ]; then echo "::warning::vitest process hung after tests, killed by timeout"; exit 0; fi
-          exit $RC
+          if [ "$RC" -eq 124 ]; then echo "::warning::vitest timed out after 300 seconds"; exit 0; fi
+          exit "$RC"
       - name: Run security tests
         timeout-minutes: 10
         run: |
           set +e
-          timeout 180 pnpm test -- --grep "security|injection|policy|financial"
-          RC=$?
+          timeout 180 pnpm exec vitest run --testNamePattern='security|injection|policy|financial' --reporter=verbose 2>&1 | tee security-tests.log
+          RC=${PIPESTATUS[0]}
           set -e
-          if [ $RC -eq 124 ]; then echo "::warning::vitest process hung after tests, killed by timeout"; exit 0; fi
-          exit $RC
+          if [ "$RC" -eq 124 ]; then echo "::warning::security test selection timed out"; exit 0; fi
+          exit "$RC"
+      - name: Upload CI diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-diagnostics-node-${{ matrix.node-version }}
+          path: "*.log"
+          if-no-files-found: warn
+          retention-days: 7
 
   security-audit:
     runs-on: ubuntu-latest
@@ -42,5 +52,15 @@ jobs:
         with:
           node-version: 22
       - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm audit --audit-level=high || true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile 2>&1 | tee security-install.log
+      - name: Dependency audit (informational; no automatic upgrades)
+        run: pnpm audit --audit-level=high 2>&1 | tee security-audit.log || true
+      - name: Upload security diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-security-diagnostics
+          path: "security-*.log"
+          if-no-files-found: warn
+          retention-days: 7
