@@ -9,6 +9,7 @@ describe("shared memory sync", () => {
         { key: "runtime", content: "Agenmotor routes workers through the shared pool.", source: "repo", confidence: 0.95, lastVerified: "2026-11-17", expiresAt: null, category: "technical" },
         { key: "api-key", content: "API_KEY=secret-value", source: "repo", confidence: 1, lastVerified: "2026-11-17", expiresAt: null, category: "technical" },
         { key: "weak", content: "Unverified claim.", source: "unknown", confidence: 0.4, lastVerified: "2026-11-17", expiresAt: null, category: "technical" },
+        { key: "leaky-source", content: "Safe content.", source: "https://example.test/?api_key=secret-value", confidence: 0.95, lastVerified: "2026-11-17", expiresAt: null, category: "technical" },
       ] : [],
     };
 
