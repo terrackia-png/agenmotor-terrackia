@@ -10,6 +10,7 @@ describe("shared memory sync", () => {
         { key: "api-key", content: "API_KEY=secret-value", source: "repo", confidence: 1, lastVerified: "2026-11-17", expiresAt: null, category: "technical" },
         { key: "weak", content: "Unverified claim.", source: "unknown", confidence: 0.4, lastVerified: "2026-11-17", expiresAt: null, category: "technical" },
         { key: "leaky-source", content: "Safe content.", source: "https://example.test/?api_key=secret-value", confidence: 0.95, lastVerified: "2026-11-17", expiresAt: null, category: "technical" },
+        { key: "wallet", content: "Wallet 0x1234567890abcdef1234567890abcdef12345678", source: "repo", confidence: 0.95, lastVerified: "2026-11-17", expiresAt: null, category: "technical" },
       ] : [],
     };
 
