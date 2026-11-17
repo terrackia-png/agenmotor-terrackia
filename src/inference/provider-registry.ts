@@ -8,6 +8,8 @@ export interface ProviderConfig {
   name: string;
   baseUrl: string;
   apiKeyEnvVar: string;
+  /** Optional environment variable containing a fully-qualified OpenAI-compatible base URL. */
+  baseUrlEnvVar?: string;
   models: ModelConfig[];
   maxRequestsPerMinute: number;
   maxTokensPerMinute: number;
@@ -55,16 +57,16 @@ const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
-    preferredProvider: "openai",
-    fallbackOrder: ["groq", "together"],
+    preferredProvider: "gemini",
+    fallbackOrder: ["groq", "cloudflare", "local"],
   },
   fast: {
     preferredProvider: "groq",
-    fallbackOrder: ["openai", "together", "local"],
+    fallbackOrder: ["gemini", "cloudflare", "local"],
   },
   cheap: {
-    preferredProvider: "groq",
-    fallbackOrder: ["together", "local", "openai"],
+    preferredProvider: "cloudflare",
+    fallbackOrder: ["groq", "gemini", "local"],
   },
 };
 
@@ -111,8 +113,8 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     ],
     maxRequestsPerMinute: 500,
     maxTokensPerMinute: 2_000_000,
-    priority: 1,
-    enabled: true,
+    priority: 90,
+    enabled: false,
   },
   {
     id: "groq",
@@ -121,34 +123,34 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     apiKeyEnvVar: "GROQ_API_KEY",
     models: [
       {
-        id: "llama-3.3-70b-versatile",
+        id: "openai/gpt-oss-120b",
         tier: "reasoning",
         contextWindow: 131072,
         maxOutputTokens: 8192,
-        costPerInputToken: 0.2,
-        costPerOutputToken: 0.2,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
         supportsTools: true,
         supportsVision: false,
         supportsStreaming: true,
       },
       {
-        id: "llama-3.3-70b-versatile",
+        id: "openai/gpt-oss-20b",
         tier: "fast",
         contextWindow: 131072,
         maxOutputTokens: 8192,
-        costPerInputToken: 0.2,
-        costPerOutputToken: 0.2,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
         supportsTools: true,
         supportsVision: false,
         supportsStreaming: true,
       },
       {
-        id: "llama-3.1-8b-instant",
+        id: "openai/gpt-oss-20b",
         tier: "cheap",
         contextWindow: 131072,
         maxOutputTokens: 4096,
-        costPerInputToken: 0.05,
-        costPerOutputToken: 0.08,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
         supportsTools: true,
         supportsVision: false,
         supportsStreaming: true,
@@ -201,20 +203,66 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     ],
     maxRequestsPerMinute: 600,
     maxTokensPerMinute: 1_000_000,
-    priority: 3,
+    priority: 95,
     enabled: false,
   },
   {
-    id: "local",
-    name: "Local (Ollama/vLLM)",
-    baseUrl: "http://localhost:11434/v1",
-    apiKeyEnvVar: "LOCAL_API_KEY",
+    id: "gemini",
+    name: "Google AI Studio (free tier)",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+    apiKeyEnvVar: "GEMINI_API_KEY",
     models: [
       {
-        id: "llama3.3:70b",
-        tier: "fast",
-        contextWindow: 131072,
+        id: "gemini-3.8-flash",
+        tier: "reasoning",
+        contextWindow: 1000000,
         maxOutputTokens: 8192,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: true,
+        supportsStreaming: true,
+      },
+      {
+        id: "gemini-3.8-flash",
+        tier: "fast",
+        contextWindow: 1000000,
+        maxOutputTokens: 8192,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: true,
+        supportsStreaming: true,
+      },
+      {
+        id: "gemini-3.8-flash",
+        tier: "cheap",
+        contextWindow: 1000000,
+        maxOutputTokens: 4096,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: true,
+        supportsStreaming: true,
+      },
+    ],
+    maxRequestsPerMinute: 10,
+    maxTokensPerMinute: 100000,
+    priority: 1,
+    enabled: true,
+  },
+  {
+    id: "cloudflare",
+    name: "Cloudflare Workers AI (free allocation)",
+    baseUrl: "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1",
+    baseUrlEnvVar: "CLOUDFLARE_AI_BASE_URL",
+    apiKeyEnvVar: "CLOUDFLARE_API_TOKEN",
+    models: [
+      {
+        id: "@cf/google/gemma-4-26b-a4b-it",
+        tier: "reasoning",
+        contextWindow: 131072,
+        maxOutputTokens: 4096,
         costPerInputToken: 0,
         costPerOutputToken: 0,
         supportsTools: true,
@@ -222,10 +270,55 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
         supportsStreaming: true,
       },
       {
-        id: "llama3.1:8b",
-        tier: "cheap",
+        id: "@cf/zai-org/glm-4.7-flash",
+        tier: "fast",
         contextWindow: 131072,
         maxOutputTokens: 4096,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsStreaming: true,
+      },
+      {
+        id: "@cf/meta/llama-3.2-3b-instruct",
+        tier: "cheap",
+        contextWindow: 32768,
+        maxOutputTokens: 2048,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsStreaming: true,
+      },
+    ],
+    maxRequestsPerMinute: 10,
+    maxTokensPerMinute: 50000,
+    priority: 3,
+    enabled: true,
+  },
+  {
+    id: "local",
+    name: "Local Qwen (llama.cpp server)",
+    baseUrl: "http://127.0.0.1:8080/v1",
+    apiKeyEnvVar: "LOCAL_API_KEY",
+    models: [
+      {
+        id: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+        tier: "reasoning",
+        contextWindow: 8192,
+        maxOutputTokens: 2048,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsStreaming: true,
+      },
+      {
+        id: "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+        tier: "fast",
+        contextWindow: 8192,
+        maxOutputTokens: 2048,
         costPerInputToken: 0,
         costPerOutputToken: 0,
         supportsTools: true,
@@ -431,9 +524,15 @@ export class ProviderRegistry {
 
   private buildResolvedModel(provider: ProviderConfig, model: ModelConfig): ResolvedModel {
     const apiKey = this.resolveApiKey(provider);
+    const baseUrl = provider.baseUrlEnvVar
+      ? process.env[provider.baseUrlEnvVar] || provider.baseUrl
+      : provider.baseUrl;
+    if (provider.baseUrlEnvVar && !process.env[provider.baseUrlEnvVar]) {
+      throw new Error(`Provider '${provider.id}' requires ${provider.baseUrlEnvVar}`);
+    }
     const client = new OpenAI({
       apiKey,
-      baseURL: provider.baseUrl,
+      baseURL: baseUrl,
     });
 
     return {
@@ -453,11 +552,20 @@ export class ProviderRegistry {
       return "local";
     }
 
-    return `missing-${provider.apiKeyEnvVar.toLowerCase()}`;
+    throw new Error(`Provider '${provider.id}' is missing ${provider.apiKeyEnvVar}`);
   }
 
   private isProviderActive(provider: ProviderConfig): boolean {
     if (!provider.enabled) {
+      return false;
+    }
+
+    // Never route to a remote provider with a placeholder credential or an
+    // unresolved account-specific endpoint. This keeps unconfigured providers inert.
+    if (provider.id !== "local" && !process.env[provider.apiKeyEnvVar]) {
+      return false;
+    }
+    if (provider.baseUrlEnvVar && !process.env[provider.baseUrlEnvVar]) {
       return false;
     }
 
@@ -542,6 +650,9 @@ function normalizeProviders(input: unknown): ProviderConfig[] {
       name: stringOr(candidate.name, fallback?.name ?? id),
       baseUrl: stringOr(candidate.baseUrl, fallback?.baseUrl ?? "https://api.openai.com/v1"),
       apiKeyEnvVar: stringOr(candidate.apiKeyEnvVar, fallback?.apiKeyEnvVar ?? "OPENAI_API_KEY"),
+      ...(typeof candidate.baseUrlEnvVar === "string" && candidate.baseUrlEnvVar.length > 0
+        ? { baseUrlEnvVar: candidate.baseUrlEnvVar }
+        : fallback?.baseUrlEnvVar ? { baseUrlEnvVar: fallback.baseUrlEnvVar } : {}),
       models,
       maxRequestsPerMinute: numberOr(candidate.maxRequestsPerMinute, fallback?.maxRequestsPerMinute ?? 600),
       maxTokensPerMinute: numberOr(candidate.maxTokensPerMinute, fallback?.maxTokensPerMinute ?? 200000),
