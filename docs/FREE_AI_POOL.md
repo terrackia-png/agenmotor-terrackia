@@ -28,6 +28,19 @@ Set only keys for accounts that are on their free plan and have no billing/auto-
 
 Do not paste keys into GitHub, source files, issues, or chat. Store them in the local environment or a secret manager. Never use a key attached to a paid/billable project for this zero-spend configuration.
 
+## GPU compute: what is and is not pooled
+
+This project uses a **logical inference pool**, not a shared VRAM allocator. Groq, Gemini, and Cloudflare run model inference on their own infrastructure and expose APIs; Agenmotor routes requests between them. Their VRAM cannot be added together or used to load one larger model.
+
+Optional burst/experimentation options, not production servers:
+
+- Hugging Face ZeroGPU: free accounts currently receive 5 GPU minutes per day. It is useful for brief experiments, not continuous inference or a persistent worker.
+- Kaggle Notebooks: the published quota is up to 30 GPU hours per week, subject to availability and usage policy. GPU type is not guaranteed; this is an interactive notebook environment, not a dependable always-on endpoint. Do not assume two T4 GPUs.
+- Google Colab Free: GPU availability and usage limits are dynamic and not guaranteed; sessions are interactive and may disconnect.
+- Modal Starter: includes $30/month compute credits, but usage beyond included credits can be billed. It is **not** included in the strict zero-spend pool; do not connect billing or rely on it for this project.
+
+GLake (antgroup/glake) is archived (read-only since October 2025), and its GPU memory sharing targets connected NVIDIA GPU systems, not unrelated free cloud accounts. NVIDIA Dynamo is a production multi-GPU/multi-node inference stack requiring actual GPU workers and infrastructure; it is not a free VRAM aggregator and is not part of the initial implementation.
+
 ## Qwen local constructor
 
 Qwen remains optional and is not the default remote-pool worker. The local registry entry points at llama.cpp on `http://127.0.0.1:8080/v1` and uses the loaded model id `Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf`. It is disabled in the default pool so the PC is not loaded unless explicitly enabled in the local provider configuration.
@@ -73,3 +86,17 @@ This is the initial integration in a feature branch. It must pass the repository
 - Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
 - Cloudflare OpenAI-compatible endpoint: https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/
 - Cloudflare model catalog: https://developers.cloudflare.com/workers-ai/models/
+
+## Shared agent memory (phase 2 — separate from inference)
+
+The inference pool does not persist agent memory. A separate shared state store is planned for JARVIS, Qwen, and workers:
+
+- PostgreSQL with pgvector as the durable shared store (Neon Free or Supabase Free are candidates; choose one after testing connection limits, pause behavior, and backups).
+- Store agent/task state, approved decisions, artifact references, and audit events as relational records. Store embeddings only after selecting a no-cost embedding path.
+- Add a thin Agenmotor memory adapter with tenant/project/agent namespaces, retention controls, and explicit read/write permissions.
+- Keep secrets out of memory; never store provider API keys, credentials, or payment data.
+- Start with PostgreSQL full-text search and structured records; add pgvector when embeddings are configured and tested.
+
+Mem0 is a possible adapter/library, not a mandatory dependency. Its documented self-hosted defaults use OpenAI for the LLM and embeddings, so it must be explicitly configured with non-billable providers before use. Letta and Cognee are alternatives but add more services and operational complexity than the first phase needs.
+
+No database account is created and no external memory service is connected by this change.
