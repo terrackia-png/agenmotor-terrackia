@@ -53,6 +53,25 @@ describe("free AI provider pool defaults", () => {
     expect(registry.getProviders().find((provider) => provider.id === "openai")?.enabled).toBe(false);
   });
 
+  it("hard-disables paid providers even when an overlay tries to enable them", () => {
+    for (const key of envKeys) delete process.env[key];
+    process.env.OPENAI_API_KEY = "test-paid-key";
+
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "agenmotor-paid-guard-"));
+    const configPath = path.join(directory, "inference-providers.json");
+    fs.writeFileSync(configPath, JSON.stringify({
+      providers: [{ id: "openai", enabled: true }],
+    }), "utf8");
+
+    try {
+      const registry = ProviderRegistry.fromConfig(configPath);
+      expect(registry.getProviders().find((provider) => provider.id === "openai")?.enabled).toBe(false);
+      expect(registry.resolveCandidates("reasoning")).toHaveLength(0);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("treats a provider config as an overlay so enabling Qwen preserves cloud fallbacks", () => {
     for (const key of envKeys) delete process.env[key];
     process.env.GROQ_API_KEY = "test-groq-key";
