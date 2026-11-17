@@ -12,7 +12,7 @@ The registry contains only models currently documented as available on free tier
 | Reasoning fallback | Groq | `openai/gpt-oss-120b` | Free-plan rate limits; verify the account's Limits page. |
 | Fast | Groq | `openai/gpt-oss-20b` | Free-plan rate limits; verify the account's Limits page. |
 | Fast fallback | Google AI Studio | `gemini-3.8-flash` | Free-tier model access and quotas vary by project/model. |
-| Cheap | Cloudflare Workers AI | `@cf/meta/llama-3.2-3b-instruct` | Workers Free allocation: 10,000 Neurons/day. |
+| Cheap | Cloudflare Workers AI | `@cf/zai-org/glm-4.7-flash` | Workers Free allocation: 10,000 Neurons/day. |
 | Cloudflare fallback | Cloudflare Workers AI | `@cf/zai-org/glm-4.7-flash` | Confirm model availability and free allocation in the account. |
 
 Provider credentials are optional. A remote provider is **not considered active** until its required environment variables exist. Paid defaults (OpenAI and Together AI) are disabled.
