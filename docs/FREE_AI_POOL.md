@@ -42,6 +42,7 @@ Optional burst/experimentation options, not production servers:
 - Kaggle Notebooks: the published quota is up to 30 GPU hours per week, subject to availability and usage policy. GPU type is not guaranteed; this is an interactive notebook environment, not a dependable always-on endpoint. Do not assume two T4 GPUs.
 - Google Colab Free: GPU availability and usage limits are dynamic and not guaranteed; sessions are interactive and may disconnect.
 - Modal Starter: includes $30/month compute credits, but usage beyond included credits can be billed. It is **not** included in the strict zero-spend pool; do not connect billing or rely on it for this project.
+- Cerebras: excluded from the permanent free pool. Its current Developer tier is pay-per-token; the advertised $5 trial is one-time, requires a valid payment method, and expires after 30 days. It is not a recurring free tier.
 
 GLake (antgroup/glake) is archived (read-only since October 2025), and its GPU memory sharing targets connected NVIDIA GPU systems, not unrelated free cloud accounts. NVIDIA Dynamo is a production multi-GPU/multi-node inference stack requiring actual GPU workers and infrastructure; it is not a free VRAM aggregator and is not part of the initial implementation.
 
