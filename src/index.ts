@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+
+import path from "node:path";
 /**
  * Conway Automaton Runtime
  *
