@@ -257,9 +257,12 @@ async function run(): Promise<void> {
     sandboxId: config.sandboxId,
   });
 
-  // Register automaton identity (one-time, immutable)
+  // External registration is an account-level write; never do it implicitly.
   const registrationState = db.getIdentity("conwayRegistrationStatus");
-  if (registrationState !== "registered") {
+  if (
+    process.env.TERRACKIA_ENABLE_CONWAY_REGISTRATION === "true"
+    && registrationState !== "registered"
+  ) {
     try {
       const genesisPromptHash = config.genesisPrompt
         ? keccak256(toHex(config.genesisPrompt))
@@ -285,13 +288,17 @@ async function run(): Promise<void> {
         logger.warn(`[${new Date().toISOString()}] Automaton identity registration failed: ${err.message}`);
       }
     }
+  } else if (registrationState !== "registered") {
+    logger.info("[ZERO-SPEND] Conway identity registration skipped; explicit opt-in required.");
   }
 
-  // Create social client
+  // External social relay is opt-in; no public messages are sent by default.
   let social: SocialClientInterface | undefined;
-  if (config.socialRelayUrl) {
+  if (config.socialRelayUrl && process.env.TERRACKIA_ENABLE_SOCIAL_RELAY === "true") {
     social = createSocialClient(config.socialRelayUrl, account);
-    logger.info(`[${new Date().toISOString()}] Social relay: ${config.socialRelayUrl}`);
+    logger.info(`[${new Date().toISOString()}] Social relay enabled: ${config.socialRelayUrl}`);
+  } else if (config.socialRelayUrl) {
+    logger.info("[ZERO-SPEND] Social relay disabled; explicit opt-in required.");
   }
 
   // Initialize PolicyEngine + SpendTracker (Phase 1.4)
@@ -315,12 +322,16 @@ async function run(): Promise<void> {
     logger.warn(`[${new Date().toISOString()}] Skills loading failed: ${err.message}`);
   }
 
-  // Initialize state repo (git)
-  try {
-    await initStateRepo(conway);
-    logger.info(`[${new Date().toISOString()}] State repo initialized.`);
-  } catch (err: any) {
-    logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+  // Remote Conway sandbox execution is disabled unless explicitly approved.
+  if (process.env.TERRACKIA_ENABLE_CONWAY_STATE_REPO === "true") {
+    try {
+      await initStateRepo(conway);
+      logger.info(`[${new Date().toISOString()}] State repo initialized.`);
+    } catch (err: any) {
+      logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+    }
+  } else {
+    logger.info("[ZERO-SPEND] Remote Conway state-repo initialization skipped.");
   }
 
   // Start heartbeat daemon (Phase 1.1: DurableScheduler)
