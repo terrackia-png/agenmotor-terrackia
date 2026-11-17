@@ -79,7 +79,8 @@ export interface AgentLoopOptions {
   config: AutomatonConfig;
   db: AutomatonDatabase;
   conway: ConwayClient;
-  inference: InferenceClient;
+  /** @deprecated Retained for callers during migration; runtime uses the shared pool. */
+  inference?: InferenceClient;
   social?: SocialClientInterface;
   skills?: Skill[];
   policyEngine?: PolicyEngine;
