@@ -67,6 +67,7 @@ This is the initial integration in a feature branch. It must pass the repository
 
 - Google Gemini API pricing and free-tier availability: https://ai.google.dev/gemini-api/docs/pricing
 - Google Gemini API rate limits: https://ai.google.dev/gemini-api/docs/rate-limits
+- Google Gemini OpenAI compatibility: https://ai.google.dev/gemini-api/docs/openai
 - Groq supported models: https://console.groq.com/docs/models
 - Groq rate limits: https://console.groq.com/docs/rate-limits
 - Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
