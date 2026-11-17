@@ -21,6 +21,8 @@ The main agent, local workers, orchestrator, and compression now share this same
 
 Run `automaton --pool-status` to see which providers are locally configured and their model context limits. It never prints key values and does not verify account billing status or live endpoint availability.
 
+On Windows, the repository includes `scripts/Configure-FreePool.ps1`. Run it from the repository root with `powershell -ExecutionPolicy Bypass -File .\\scripts\\Configure-FreePool.ps1`. It prompts for Groq, Gemini, and Cloudflare keys using secure input, never prints them, and stores them as current-user environment variables. Windows stores user environment variables in the user profile registry; other processes running as the same Windows user can read them. The script does not create accounts, add payment methods, or make inference calls.
+
 ## Configure credentials
 
 Set only keys for accounts that are on their free plan and have no billing/auto-upgrade enabled:
