@@ -32,7 +32,17 @@ Do not paste keys into GitHub, source files, issues, or chat. Store them in the 
 
 Qwen remains optional and is not the default remote-pool worker. The local registry entry points at llama.cpp on `http://127.0.0.1:8080/v1` and uses the loaded model id `Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf`. It is disabled in the default pool so the PC is not loaded unless explicitly enabled in the local provider configuration.
 
-Qwen is not a cloud GPU. If enabled, it uses local RAM/CPU/GPU resources.
+Qwen is not a cloud GPU. If enabled, it uses local RAM/CPU/GPU resources. To enable it without removing the remote fallbacks, add this overlay to `~/.automaton/inference-providers.json`:
+
+```json
+{
+  "providers": [
+    { "id": "local", "enabled": true }
+  ]
+}
+```
+
+Provider config is merged over the defaults; it does not replace the pool.
 
 ## Failover behavior
 
@@ -51,3 +61,14 @@ This code does not have a provider-side billing API and cannot prove the account
 ## Current status
 
 This is the initial integration in a feature branch. It must pass the repository's typecheck and tests and receive a real endpoint smoke test before it is merged or treated as operational.
+
+
+## Official provider references
+
+- Google Gemini API pricing and free-tier availability: https://ai.google.dev/gemini-api/docs/pricing
+- Google Gemini API rate limits: https://ai.google.dev/gemini-api/docs/rate-limits
+- Groq supported models: https://console.groq.com/docs/models
+- Groq rate limits: https://console.groq.com/docs/rate-limits
+- Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
+- Cloudflare OpenAI-compatible endpoint: https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/
+- Cloudflare model catalog: https://developers.cloudflare.com/workers-ai/models/
