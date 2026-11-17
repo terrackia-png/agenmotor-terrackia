@@ -56,16 +56,18 @@ describe("free AI provider pool defaults", () => {
   it("hard-disables paid providers even when an overlay tries to enable them", () => {
     for (const key of envKeys) delete process.env[key];
     process.env.OPENAI_API_KEY = "test-paid-key";
+    process.env.TOGETHER_API_KEY = "test-paid-key";
 
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "agenmotor-paid-guard-"));
     const configPath = path.join(directory, "inference-providers.json");
     fs.writeFileSync(configPath, JSON.stringify({
-      providers: [{ id: "openai", enabled: true }],
+      providers: [{ id: "openai", enabled: true }, { id: "together", enabled: true }],
     }), "utf8");
 
     try {
       const registry = ProviderRegistry.fromConfig(configPath);
       expect(registry.getProviders().find((provider) => provider.id === "openai")?.enabled).toBe(false);
+      expect(registry.getProviders().find((provider) => provider.id === "together")?.enabled).toBe(false);
       expect(registry.resolveCandidates("reasoning")).toHaveLength(0);
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
