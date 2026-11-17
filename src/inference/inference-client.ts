@@ -98,16 +98,19 @@ export class UnifiedInferenceClient {
 
   async chat(params: UnifiedChatParams): Promise<UnifiedInferenceResult> {
     const survivalMode = this.isSurvivalMode();
+    const availableCandidates = this.registry.resolveCandidates(params.tier, survivalMode);
+    if (availableCandidates.length === 0) {
+      throw new Error(`No configured free providers available for tier '${params.tier}'`);
+    }
+
     const requestedOutputTokens = params.maxTokens ?? 2048;
     const estimatedInputTokens = estimateMessageTokens(params.messages);
-    const candidates = this.registry
-      .resolveCandidates(params.tier, survivalMode)
-      .filter(({ model }) =>
-        estimatedInputTokens + requestedOutputTokens <= model.contextWindow,
-      );
+    const candidates = availableCandidates.filter(({ model }) =>
+      estimatedInputTokens + requestedOutputTokens <= model.contextWindow,
+    );
     if (candidates.length === 0) {
       throw new Error(
-        `No provider has enough context for this request (estimated input ${estimatedInputTokens} tokens + ${requestedOutputTokens} output tokens)`,
+        `No configured provider has enough context for this request (estimated input ${estimatedInputTokens} tokens + ${requestedOutputTokens} output tokens)`,
       );
     }
 
