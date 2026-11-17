@@ -11,12 +11,13 @@ export async function syncKnowledgeToSharedMemory(
   knowledge: Pick<KnowledgeStore, "getByCategory">,
   projectId: string,
   agentId: string,
+  since?: string,
 ): Promise<number> {
   let synced = 0;
   for (const category of SHAREABLE_CATEGORIES) {
     const entries = knowledge.getByCategory(category);
     for (const entry of entries) {
-      if (!isShareable(entry)) continue;
+      if (!isShareable(entry) || (since && entry.lastVerified <= since)) continue;
       await store.write({
         projectId,
         agentId,
