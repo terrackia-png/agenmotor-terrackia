@@ -106,7 +106,7 @@ export class UnifiedInferenceClient {
     const requestedOutputTokens = params.maxTokens ?? 2048;
     const estimatedInputTokens = estimateMessageTokens(params.messages);
     const candidates = availableCandidates.filter(({ model }) =>
-      estimatedInputTokens + requestedOutputTokens <= model.contextWindow,
+      estimatedInputTokens + Math.min(requestedOutputTokens, model.maxOutputTokens) <= model.contextWindow,
     );
     if (candidates.length === 0) {
       throw new Error(
