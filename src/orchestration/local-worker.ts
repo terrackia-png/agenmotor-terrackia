@@ -20,6 +20,19 @@ import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
 
+export function isPathWithinWorkspace(
+  workspaceRoot: string,
+  requestedPath: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const windows = platform === "win32";
+  const normalize = (value: string) => windows ? value.toLowerCase() : value;
+  const separator = windows ? path.win32.sep : path.posix.sep;
+  const root = normalize(workspaceRoot);
+  const target = normalize(requestedPath);
+  return target === root || target.startsWith(root.endsWith(separator) ? root : root + separator);
+}
+
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
@@ -362,12 +375,7 @@ RULES:
               path.resolve(process.env.AGENMOTOR_WORKSPACE || process.cwd()),
             );
             const requestedPath = await fs.realpath(path.resolve(workspaceRoot, args.path as string));
-            const normalizedRoot = process.platform === "win32" ? workspaceRoot.toLowerCase() : workspaceRoot;
-            const normalizedTarget = process.platform === "win32" ? requestedPath.toLowerCase() : requestedPath;
-            if (
-              normalizedTarget !== normalizedRoot
-              && !normalizedTarget.startsWith(normalizedRoot + path.sep)
-            ) {
+            if (!isPathWithinWorkspace(workspaceRoot, requestedPath)) {
               return "Blocked: read_file path is outside the configured workspace.";
             }
             const content = await localReadFile(requestedPath);
