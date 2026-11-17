@@ -358,11 +358,15 @@ RULES:
         },
         execute: async (args) => {
           try {
-            const workspaceRoot = path.resolve(process.env.AGENMOTOR_WORKSPACE || process.cwd());
-            const requestedPath = path.resolve(workspaceRoot, args.path as string);
+            const workspaceRoot = await fs.realpath(
+              path.resolve(process.env.AGENMOTOR_WORKSPACE || process.cwd()),
+            );
+            const requestedPath = await fs.realpath(path.resolve(workspaceRoot, args.path as string));
+            const normalizedRoot = process.platform === "win32" ? workspaceRoot.toLowerCase() : workspaceRoot;
+            const normalizedTarget = process.platform === "win32" ? requestedPath.toLowerCase() : requestedPath;
             if (
-              requestedPath !== workspaceRoot
-              && !requestedPath.startsWith(workspaceRoot + path.sep)
+              normalizedTarget !== normalizedRoot
+              && !normalizedTarget.startsWith(normalizedRoot + path.sep)
             ) {
               return "Blocked: read_file path is outside the configured workspace.";
             }
