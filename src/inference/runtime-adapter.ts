@@ -12,7 +12,7 @@ export function createRuntimeInferenceAdapter(
 
   return {
     async chat(messages: ChatMessage[], options: InferenceOptions = {}): Promise<InferenceResponse> {
-      const tier = lowComputeMode ? "fast" : "reasoning";
+      const tier = lowComputeMode ? "fast" : (options.tier ?? "reasoning");
       const startedAt = Date.now();
       const result = await pool.chat({
         messages,
