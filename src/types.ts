@@ -324,6 +324,8 @@ export interface InferenceResponse {
 
 export interface InferenceOptions {
   model?: string;
+  /** Select the shared-pool tier for this call (e.g. fast for background workers). */
+  tier?: "reasoning" | "fast" | "cheap";
   maxTokens?: number;
   temperature?: number;
   tools?: InferenceToolDefinition[];
