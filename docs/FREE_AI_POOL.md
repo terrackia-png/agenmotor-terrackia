@@ -1,0 +1,53 @@
+# Free AI inference pool
+
+This pool is a **logical router**, not shared GPU memory. Each request is sent to one provider at a time; when that provider is unavailable, rate-limited, or rejects a model, the client can move to the next eligible provider. It does not combine VRAM across machines.
+
+## Default providers
+
+The registry contains only models currently documented as available on free tiers:
+
+| Priority by task tier | Provider | Model | Free-tier constraint |
+|---|---|---|---|
+| Reasoning | Google AI Studio | `gemini-3.8-flash` | Free-tier model access and quotas vary by project/model. |
+| Reasoning fallback | Groq | `openai/gpt-oss-120b` | Free-plan rate limits; verify the account's Limits page. |
+| Fast | Groq | `openai/gpt-oss-20b` | Free-plan rate limits; verify the account's Limits page. |
+| Fast fallback | Google AI Studio | `gemini-3.8-flash` | Free-tier model access and quotas vary by project/model. |
+| Cheap | Cloudflare Workers AI | `@cf/meta/llama-3.2-3b-instruct` | Workers Free allocation: 10,000 Neurons/day. |
+| Cloudflare fallback | Cloudflare Workers AI | `@cf/zai-org/glm-4.7-flash` | Confirm model availability and free allocation in the account. |
+
+Provider credentials are optional. A remote provider is **not considered active** until its required environment variables exist. Paid defaults (OpenAI and Together AI) are disabled.
+
+## Configure credentials
+
+Set only keys for accounts that are on their free plan and have no billing/auto-upgrade enabled:
+
+- `GEMINI_API_KEY`: key created in Google AI Studio under a project that remains on the Free tier (do not link Cloud Billing).
+- `GROQ_API_KEY`: key for a Groq Free account; do not upgrade to Developer or add a billing method.
+- `CLOUDFLARE_API_TOKEN`: token scoped to Workers AI for a Cloudflare Workers Free account.
+- `CLOUDFLARE_AI_BASE_URL`: `https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1`.
+
+Do not paste keys into GitHub, source files, issues, or chat. Store them in the local environment or a secret manager. Never use a key attached to a paid/billable project for this zero-spend configuration.
+
+## Qwen local constructor
+
+Qwen remains optional and is not the default remote-pool worker. The local registry entry points at llama.cpp on `http://127.0.0.1:8080/v1` and uses the loaded model id `Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf`. It is disabled in the default pool so the PC is not loaded unless explicitly enabled in the local provider configuration.
+
+Qwen is not a cloud GPU. If enabled, it uses local RAM/CPU/GPU resources.
+
+## Failover behavior
+
+- HTTP 429, 408, 5xx and transient network failures are retried with short backoff, then the next provider is tried.
+- Authentication, permission and model-not-found errors skip to the next provider without repeatedly retrying the same endpoint.
+- Providers without credentials or required endpoint configuration are skipped.
+- A circuit breaker temporarily removes repeatedly failing providers.
+- No account is created, upgraded, funded, or billed by this code.
+
+## Important limits
+
+A free tier is quota-limited and can change or be unavailable by region/account/model. Cloudflare currently documents 10,000 Neurons/day on Workers Free; usage beyond that requires a paid Workers plan. Gemini free-tier model availability and quotas are project-specific. Groq free-tier limits are account/model-specific and visible in its console.
+
+This code does not have a provider-side billing API and cannot prove the account itself is on a free plan. The zero-spend guarantee therefore depends on using Free-tier accounts with billing disabled. If an account is already on a paid plan, do not add its key to the pool.
+
+## Current status
+
+This is the initial integration in a feature branch. It must pass the repository's typecheck and tests and receive a real endpoint smoke test before it is merged or treated as operational.
