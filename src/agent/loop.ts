@@ -194,8 +194,8 @@ export async function runAgentLoop(
         },
       };
 
-      // Local worker pool: runs inference-driven agents in-process
-      // as async tasks. Falls back from Conway sandbox spawning.
+      // Local worker pool: runs inference-driven agents in-process.
+      // No remote sandbox provisioning or credit top-ups are attempted.
       const workerPool = new LocalWorkerPool({
         db: db.raw,
         inference: workerInference,
