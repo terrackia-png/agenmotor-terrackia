@@ -194,6 +194,18 @@ export class UnifiedInferenceClient {
         );
         return { result, retries };
       } catch (error) {
+        const status = getStatusCode(error);
+        // Authentication, permission, and model-availability errors are not
+        // worth retrying against the same provider, but should fail over.
+        if (status !== undefined && [400, 401, 403, 404, 410].includes(status)) {
+          throw new ProviderAttemptError({
+            providerId: resolved.provider.id,
+            retries,
+            retryable: true,
+            originalError: error,
+          });
+        }
+
         const retryable = this.isRetryableError(error);
         if (!retryable) {
           throw new ProviderAttemptError({
@@ -412,7 +424,22 @@ export class UnifiedInferenceClient {
 
   private isRetryableError(error: unknown): boolean {
     const status = getStatusCode(error);
-    return status !== undefined && RETRYABLE_STATUS_CODES.has(status);
+    if (status !== undefined && [408, 429, 500, 502, 503, 504].includes(status)) {
+      return true;
+    }
+
+    // Treat temporary DNS/socket failures as provider outages so the pool can
+    // move to the next endpoint instead of failing the whole agent turn.
+    const code = getErrorCode(error);
+    return code !== undefined && [
+      "ECONNREFUSED",
+      "ECONNRESET",
+      "ETIMEDOUT",
+      "EHOSTUNREACH",
+      "ENETUNREACH",
+      "EAI_AGAIN",
+      "ENOTFOUND",
+    ].includes(code);
   }
 
   private isProviderCircuitOpen(providerId: string): boolean {
@@ -520,6 +547,25 @@ function normalizeToolCalls(toolCalls: unknown): unknown[] | undefined {
   }
 
   return toolCalls;
+}
+
+function getErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") {
+    return undefined;
+  }
+
+  const candidate = error as {
+    code?: unknown;
+    cause?: { code?: unknown };
+  };
+
+  if (typeof candidate.code === "string") {
+    return candidate.code;
+  }
+  if (typeof candidate.cause?.code === "string") {
+    return candidate.cause.code;
+  }
+  return undefined;
 }
 
 function getStatusCode(error: unknown): number | undefined {
