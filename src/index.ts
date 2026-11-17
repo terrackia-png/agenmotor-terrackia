@@ -13,6 +13,7 @@ import { loadConfig, resolvePath } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
 import { createInferenceClient } from "./conway/inference.js";
+import { ProviderRegistry } from "./inference/provider-registry.js";
 import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
 import {
   loadHeartbeatConfig,
@@ -60,6 +61,7 @@ Usage:
   automaton --init         Initialize wallet and config directory
   automaton --provision    Provision Conway API key via SIWE
   automaton --status       Show current automaton status
+  automaton --pool-status  Show configured free inference providers
   automaton --version      Show version
   automaton --help         Show this help
 
@@ -99,6 +101,11 @@ Environment:
     process.exit(0);
   }
 
+  if (args.includes("--pool-status")) {
+    showPoolStatus();
+    process.exit(0);
+  }
+
   if (args.includes("--setup")) {
     const { runSetupWizard } = await import("./setup/wizard.js");
     await runSetupWizard();
@@ -125,6 +132,29 @@ Environment:
   // Default: show help
   logger.info('Run "automaton --help" for usage information.');
   logger.info('Run "automaton --run" to start the automaton.');
+}
+
+// ─── Free Inference Pool Status ─────────────────────────────────
+
+function showPoolStatus(): void {
+  const providersPath = path.join(getAutomatonDir(), "inference-providers.json");
+  const registry = ProviderRegistry.fromConfig(providersPath);
+  const providers = registry.getProviders().map((provider) => ({
+    id: provider.id,
+    name: provider.name,
+    active: provider.enabled,
+    models: provider.models.map((model) => ({
+      id: model.id,
+      tier: model.tier,
+      contextWindow: model.contextWindow,
+      maxOutputTokens: model.maxOutputTokens,
+    })),
+  }));
+  logger.info(JSON.stringify({
+    mode: "free-tier-allowlist",
+    providers,
+    note: "No API key values are displayed. Active means required local environment variables are present; it does not verify provider billing status or live availability.",
+  }, null, 2));
 }
 
 // ─── Status Command ────────────────────────────────────────────
