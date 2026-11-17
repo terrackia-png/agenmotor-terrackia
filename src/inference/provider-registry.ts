@@ -377,7 +377,7 @@ export class ProviderRegistry {
       if (configuredProviders.length > 0) {
         // Config files are overlays, not replacements: enabling local Qwen or
         // changing one provider must not silently remove every cloud fallback.
-        const configuredById = new Map(configuredProviders.map((provider) => [provider.id, provider]));
+        const configuredById = new Map(configuredProviders.map((provider) => [provider.id, provider] as const));
         const defaultIds = new Set(providers.map((provider) => provider.id));
         providers = providers.map((provider) => configuredById.get(provider.id) ?? provider);
         for (const provider of configuredProviders) {
