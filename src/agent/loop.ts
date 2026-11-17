@@ -66,6 +66,8 @@ import { KnowledgeStore } from "../memory/knowledge-store.js";
 import { ProviderRegistry } from "../inference/provider-registry.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { createRuntimeInferenceAdapter } from "../inference/runtime-adapter.js";
+import { createSupabaseSharedMemoryStore, type SharedMemoryStore } from "../memory/shared-memory.js";
+import { retrieveSharedMemoryBlock, syncKnowledgeToSharedMemory } from "../memory/shared-memory-sync.js";
 
 const logger = createLogger("loop");
 const MAX_TOOL_CALLS_PER_TURN = 10;
@@ -111,6 +113,27 @@ export async function runAgentLoop(
   const registry = ProviderRegistry.fromConfig(providersPath);
   const unifiedInference = new UnifiedInferenceClient(registry);
   const runtimeInference = createRuntimeInferenceAdapter(unifiedInference, budgetTracker);
+
+  // Remote memory is strictly opt-in. Keys are read only from the local runtime
+  // environment; no account or database is created by Agenmotor.
+  let sharedMemory: SharedMemoryStore | undefined;
+  const sharedMemoryProjectId = process.env.TERRACKIA_MEMORY_PROJECT_ID || "terrackia";
+  if (process.env.TERRACKIA_SHARED_MEMORY_ENABLED === "true") {
+    const memoryUrl = process.env.TERRACKIA_MEMORY_SUPABASE_URL;
+    const memoryKey = process.env.TERRACKIA_MEMORY_SUPABASE_SERVICE_ROLE_KEY;
+    if (memoryUrl && memoryKey) {
+      try {
+        sharedMemory = createSupabaseSharedMemoryStore({ url: memoryUrl, serviceRoleKey: memoryKey });
+        logger.info("[MEMORY] Shared project memory enabled.");
+      } catch (error) {
+        logger.warn("[MEMORY] Shared memory configuration rejected; local memory remains active.", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } else {
+      logger.warn("[MEMORY] Shared memory opt-in is enabled but URL/key are missing; using local memory only.");
+    }
+  }
 
   const toolContext: ToolContext = {
     identity,
@@ -471,6 +494,17 @@ export async function runAgentLoop(
         if (memories.totalTokens > 0) {
           memoryBlock = formatMemoryBlock(memories);
         }
+        if (sharedMemory && pendingInput?.content) {
+          const sharedBlock = await retrieveSharedMemoryBlock(
+            sharedMemory,
+            sharedMemoryProjectId,
+            pendingInput.content,
+            5,
+          );
+          if (sharedBlock) {
+            memoryBlock = [memoryBlock, sharedBlock].filter(Boolean).join("\n\n");
+          }
+        }
       } catch (error) {
         logger.error("Memory retrieval failed", error instanceof Error ? error : undefined);
         // Memory failure must not block the agent loop
@@ -630,6 +664,23 @@ export async function runAgentLoop(
         const sessionId = db.getKV("session_id") || "default";
         const ingestion = new MemoryIngestionPipeline(db.raw);
         ingestion.ingest(sessionId, turn, turn.toolCalls);
+
+        // Share only high-confidence technical/operational/market knowledge.
+        // Financial, social, personal, and secret-like content is excluded.
+        if (sharedMemory) {
+          const lastSync = db.getKV("shared_memory.last_sync_at");
+          const synced = await syncKnowledgeToSharedMemory(
+            sharedMemory,
+            new KnowledgeStore(db.raw),
+            sharedMemoryProjectId,
+            identity.name,
+            lastSync,
+          );
+          db.setKV("shared_memory.last_sync_at", new Date().toISOString());
+          if (synced > 0) {
+            logger.info(`[MEMORY] Synced ${synced} safe project knowledge entries.`);
+          }
+        }
       } catch (error) {
         logger.error("Memory ingestion failed", error instanceof Error ? error : undefined);
         // Memory failure must not block the agent loop
