@@ -14,7 +14,7 @@ import path from "node:path";
 const AUTOMATON_DIR = "~/.automaton";
 
 function resolveHome(p: string): string {
-  const home = process.env.HOME || os.homedir();
+  const home = os.homedir();
   if (p.startsWith("~")) {
     return path.join(home, p.slice(1).replace(/^[/\\]+/, ""));
   }
