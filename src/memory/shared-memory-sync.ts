@@ -3,7 +3,7 @@ import type { SharedMemoryStore } from "./shared-memory.js";
 
 const SHAREABLE_CATEGORIES: KnowledgeCategory[] = ["technical", "operational", "market"];
 const SENSITIVE_PATTERN =
-  /(api[_ -]?key|access[_ -]?token|secret|password|private[_ -]?key|seed phrase|mnemonic|bearer\s+[a-z0-9._-]{12,}|\bsk-[a-z0-9]{20,}\b|\bgh[pousr]_[a-z0-9]{20,}\b|\b[A-Fa-f0-9]{64}\b)/i;
+  /(api[_ -]?key|access[_ -]?token|secret|password|private[_ -]?key|seed phrase|mnemonic|bearer\s+[a-z0-9._-]{12,}|\bsk-[a-z0-9]{20,}\b|\bgh[pousr]_[a-z0-9]{20,}\b|\b[A-Fa-f0-9]{64}\b|\b0x[a-fA-F0-9]{40}\b)/i;
 const EMAIL_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
 
 export async function syncKnowledgeToSharedMemory(
