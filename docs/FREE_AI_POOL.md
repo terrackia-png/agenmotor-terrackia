@@ -63,6 +63,7 @@ Provider config is merged over the defaults; it does not replace the pool.
 - Authentication, permission and model-not-found errors skip to the next provider without repeatedly retrying the same endpoint.
 - Providers without credentials or required endpoint configuration are skipped.
 - A circuit breaker temporarily removes repeatedly failing providers.
+- Requests are routed only to models whose configured context window can fit a conservative estimate of the prompt plus requested output; output tokens are capped to each model's limit.
 - No account is created, upgraded, funded, or billed by this code.
 
 ## Important limits
