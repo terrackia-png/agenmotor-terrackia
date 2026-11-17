@@ -96,7 +96,7 @@ This is the initial integration in a feature branch. It must pass the repository
 
 ## Shared agent memory (phase 2 — optional adapter implemented)
 
-The inference pool does not persist agent memory. A separate shared state store is planned for JARVIS, Qwen, and workers:
+The inference pool does not persist agent memory. The optional shared store is a separate layer used by JARVIS, Qwen, and workers when explicitly enabled:
 
 - Supabase PostgreSQL is the first supported remote target; its project and Free-tier limits must be checked by the operator before connecting.
 - The adapter stores project-scoped knowledge records and retrieves them through PostgreSQL full-text search.
