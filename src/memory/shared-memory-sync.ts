@@ -67,7 +67,7 @@ function isShareable(entry: KnowledgeEntry): boolean {
     && entry.content.length <= 5000
     && !isSensitiveText(entry.key)
     && !isSensitiveText(entry.content)
-    && !EMAIL_PATTERN.test(entry.content);
+    && !isSensitiveText(entry.source);
 }
 
 function isSensitiveText(value: string): boolean {
