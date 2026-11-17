@@ -2,24 +2,29 @@
 
 Aplicación web local e independiente de Base44. Es la interfaz externa del constructor Qwen; TERRACKIA sigue siendo el producto que se construye y TERRY conserva su rol de asesor/puente interno.
 
-## Desarrollo
+## Desarrollo en Windows PowerShell 5.1
 
 Desde la raíz del repositorio:
 
 ```powershell
-npm --prefix apps/qwen-constructor install
-npm --prefix apps/qwen-constructor run dev
+npm.cmd --prefix apps/qwen-constructor install
+npm.cmd --prefix apps/qwen-constructor run dev
 ```
 
-Abrir http://127.0.0.1:4178. En desarrollo, Vite envía /api al puente local del puerto 4179, por lo que también debe estar iniciado.
+Abrir http://127.0.0.1:4178. El comando `dev` inicia automáticamente los dos procesos necesarios:
 
-## Ejecución local
+- Vite en 127.0.0.1:4178 para servir la interfaz.
+- El puente API en 127.0.0.1:4179 para recibir misiones y reenviarlas a Agenmotor.
 
-Compilar y ejecutar:
+Vite reenvía automáticamente las solicitudes `/api` al puente. No hace falta abrir una segunda consola ni iniciar `server.mjs` manualmente. Al cerrar el proceso de desarrollo, ambos servicios se detienen.
+
+Si solo se necesita iniciar Vite para depurar la interfaz, usar `npm.cmd --prefix apps/qwen-constructor run dev:vite`; en ese modo el puente API debe estar iniciado por separado.
+
+## Ejecución local de producción
 
 ```powershell
-npm --prefix apps/qwen-constructor run build
-npm --prefix apps/qwen-constructor start
+npm.cmd --prefix apps/qwen-constructor run build
+npm.cmd --prefix apps/qwen-constructor start
 ```
 
 Abrir http://127.0.0.1:4179.
