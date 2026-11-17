@@ -14,7 +14,7 @@ import os from "os";
 import type { WalletData } from "../types.js";
 
 const AUTOMATON_DIR = path.join(
-  process.env.HOME || os.homedir(),
+  os.homedir(),
   ".automaton",
 );
 const WALLET_FILE = path.join(AUTOMATON_DIR, "wallet.json");
