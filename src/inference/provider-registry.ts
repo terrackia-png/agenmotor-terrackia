@@ -156,8 +156,8 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
         supportsStreaming: true,
       },
     ],
-    maxRequestsPerMinute: 14400,
-    maxTokensPerMinute: 500000,
+    maxRequestsPerMinute: 30,
+    maxTokensPerMinute: 8000,
     priority: 2,
     enabled: true,
   },
@@ -375,7 +375,16 @@ export class ProviderRegistry {
       const raw = JSON.parse(fs.readFileSync(configPath, "utf-8")) as ProviderConfigFile;
       const configuredProviders = normalizeProviders(raw.providers);
       if (configuredProviders.length > 0) {
-        providers = configuredProviders;
+        // Config files are overlays, not replacements: enabling local Qwen or
+        // changing one provider must not silently remove every cloud fallback.
+        const configuredById = new Map(configuredProviders.map((provider) => [provider.id, provider]));
+        const defaultIds = new Set(providers.map((provider) => provider.id));
+        providers = providers.map((provider) => configuredById.get(provider.id) ?? provider);
+        for (const provider of configuredProviders) {
+          if (!defaultIds.has(provider.id)) {
+            providers.push(provider);
+          }
+        }
       }
 
       if (raw.tierDefaults && typeof raw.tierDefaults === "object") {
