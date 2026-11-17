@@ -261,7 +261,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
       {
         id: "@cf/google/gemma-4-26b-a4b-it",
         tier: "reasoning",
-        contextWindow: 131072,
+        contextWindow: 256000,
         maxOutputTokens: 4096,
         costPerInputToken: 0,
         costPerOutputToken: 0,
@@ -281,9 +281,9 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
         supportsStreaming: true,
       },
       {
-        id: "@cf/meta/llama-3.2-3b-instruct",
+        id: "@cf/zai-org/glm-4.7-flash",
         tier: "cheap",
-        contextWindow: 32768,
+        contextWindow: 131072,
         maxOutputTokens: 2048,
         costPerInputToken: 0,
         costPerOutputToken: 0,
