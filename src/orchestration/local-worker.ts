@@ -310,42 +310,12 @@ RULES:
   private buildWorkerTools(): WorkerTool[] {
     return [
       {
-        name: "exec",
-        description: "Execute a shell command and return stdout/stderr. Use for installing packages, running scripts, building code, etc.",
-        parameters: {
-          type: "object",
-          properties: {
-            command: { type: "string", description: "The shell command to execute" },
-            timeout_ms: { type: "number", description: "Timeout in milliseconds (default: 30000)" },
-          },
-          required: ["command"],
-        },
-        execute: async (_args) => {
-          return "Blocked: ejecución deshabilitada hasta implementar autorización central.";
-        },
-      },
-      {
-        name: "write_file",
-        description: "Write content to a file. Creates parent directories if needed.",
-        parameters: {
-          type: "object",
-          properties: {
-            path: { type: "string", description: "File path to write to" },
-            content: { type: "string", description: "File content" },
-          },
-          required: ["path", "content"],
-        },
-        execute: async (_args) => {
-          return "Blocked: escritura deshabilitada hasta implementar autorización central.";
-        },
-      },
-      {
         name: "read_file",
-        description: "Read the contents of a file.",
+        description: "Read a file within the configured workspace. Read-only; paths outside the workspace are blocked.",
         parameters: {
           type: "object",
           properties: {
-            path: { type: "string", description: "File path to read" },
+            path: { type: "string", description: "Workspace-relative file path to read" },
           },
           required: ["path"],
         },
