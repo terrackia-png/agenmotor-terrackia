@@ -569,6 +569,12 @@ export class ProviderRegistry {
       return false;
     }
 
+    // Hard zero-spend guard: paid providers are never eligible for this pool,
+    // even if a local overlay or an environment key attempts to enable them.
+    if (provider.id === "openai" || provider.id === "together") {
+      return false;
+    }
+
     // Never route to a remote provider with a placeholder credential or an
     // unresolved account-specific endpoint. This keeps unconfigured providers inert.
     if (provider.id !== "local" && !process.env[provider.apiKeyEnvVar]) {
