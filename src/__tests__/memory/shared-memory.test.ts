@@ -90,7 +90,13 @@ describe("Supabase shared memory adapter", () => {
       serviceRoleKey: "test-secret",
       fetcher,
     });
-    await expect(store.search("terrackia", "private text")).rejects.toThrow("HTTP 403");
-    await expect(store.search("terrackia", "private text")).rejects.not.toThrow("sensitive provider echo");
+    let message = "";
+    try {
+      await store.search("terrackia", "private text");
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toContain("HTTP 403");
+    expect(message).not.toContain("sensitive provider echo");
   });
 });
