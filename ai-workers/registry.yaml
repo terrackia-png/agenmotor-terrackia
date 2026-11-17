@@ -1,0 +1,51 @@
+version: 1
+policy:
+  budget_usd: 0
+  remote_workers_enabled: false
+  require_explicit_opt_in: true
+  require_human_review: true
+  allow_direct_push_to_main: false
+  allow_auto_merge: false
+  allow_shell: false
+  allow_secrets_in_prompts: false
+  max_retries: 2
+  default_timeout_seconds: 90
+
+coordinator:
+  id: qwen-constructor
+  role: primary_builder_and_integrator
+  endpoint_env: QWEN_BASE_URL
+  enabled: true
+
+workers:
+  - id: code-reviewer
+    role: independent_code_review
+    provider: unconfigured
+    model: unconfigured
+    endpoint_env: null
+    enabled: false
+    capabilities: [review, bug_analysis, test_suggestions]
+
+  - id: architecture-analyst
+    role: architecture_and_design
+    provider: unconfigured
+    model: unconfigured
+    endpoint_env: null
+    enabled: false
+    capabilities: [architecture_review, tradeoff_analysis]
+
+  - id: test-engineer
+    role: test_generation_and_failure_analysis
+    provider: unconfigured
+    model: unconfigured
+    endpoint_env: null
+    enabled: false
+    capabilities: [test_design, failure_analysis]
+
+  - id: gpu-researcher
+    role: gpu_worker_research
+    provider: unconfigured
+    model: unconfigured
+    endpoint_env: null
+    enabled: false
+    capabilities: [gpu_compatibility, quota_verification, benchmark_review]
