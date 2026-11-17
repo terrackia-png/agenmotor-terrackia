@@ -102,7 +102,7 @@ export function saveConfig(config: AutomatonConfig): void {
  */
 export function resolvePath(p: string): string {
   if (p.startsWith("~")) {
-    return path.join(process.env.HOME || os.homedir(), p.slice(1).replace(/^[/\\]+/, ""));
+    return path.join(os.homedir(), p.slice(1).replace(/^[/\\]+/, ""));
   }
   return p;
 }
