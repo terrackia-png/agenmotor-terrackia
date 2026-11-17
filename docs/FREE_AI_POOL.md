@@ -81,7 +81,9 @@ This code does not have a provider-side billing API and cannot prove the account
 
 ## Current status
 
-This is the initial integration in a feature branch. It must pass the repository's typecheck and tests and receive a real endpoint smoke test before it is merged or treated as operational.
+The feature branch contains the provider router, opt-in Supabase memory adapter, worker/runtime wiring and Windows setup helper. It is not yet validated as operational: GitHub Actions currently fails before exposing useful job logs/steps, and no live provider or Supabase credentials have been configured for smoke tests. PR #19 remains a draft and must not be merged until typecheck, tests and live smoke tests pass.
+
+The broader repository evaluation and implementation decisions are documented in [OPEN_SOURCE_STACK_EVALUATION.md](./OPEN_SOURCE_STACK_EVALUATION.md). Funes and Pooled are evaluation candidates only; neither is installed or wired into the runtime.
 
 
 ## Official provider references
