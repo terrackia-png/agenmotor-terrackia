@@ -103,7 +103,7 @@ export class UnifiedInferenceClient {
       throw new Error(`No configured free providers available for tier '${params.tier}'`);
     }
 
-    const requestedOutputTokens = params.maxTokens ?? 2048;
+    const requestedOutputTokens = Math.max(1, params.maxTokens ?? 2048);
     const estimatedInputTokens = estimateMessageTokens(params.messages);
     const candidates = availableCandidates.filter(({ model }) =>
       estimatedInputTokens + Math.min(requestedOutputTokens, model.maxOutputTokens) <= model.contextWindow,
@@ -260,7 +260,7 @@ export class UnifiedInferenceClient {
     const startedAt = Date.now();
     const boundedParams: SharedChatParams = {
       ...params,
-      maxTokens: Math.min(params.maxTokens ?? model.maxOutputTokens, model.maxOutputTokens),
+      maxTokens: Math.max(1, Math.min(params.maxTokens ?? model.maxOutputTokens, model.maxOutputTokens)),
     };
     const payload = this.buildChatCompletionRequest(model.id, boundedParams);
     if (params.stream) {
