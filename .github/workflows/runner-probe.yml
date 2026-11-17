@@ -1,0 +1,17 @@
+name: Runner probe
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify hosted runner starts
+        run: |
+          echo "RUNNER_PROBE_STARTED"
+          uname -a
+          node --version
+          npm --version
+          echo "RUNNER_PROBE_OK"
