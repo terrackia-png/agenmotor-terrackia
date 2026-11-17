@@ -92,16 +92,17 @@ This is the initial integration in a feature branch. It must pass the repository
 - Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
 - Cloudflare OpenAI-compatible endpoint: https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/
 - Cloudflare model catalog: https://developers.cloudflare.com/workers-ai/models/
+- Cerebras current Developer pricing and trial conditions: https://www.cerebras.ai/pricing
 
-## Shared agent memory (phase 2 — separate from inference)
+## Shared agent memory (phase 2 — optional adapter implemented)
 
 The inference pool does not persist agent memory. A separate shared state store is planned for JARVIS, Qwen, and workers:
 
-- PostgreSQL with pgvector as the durable shared store (Neon Free or Supabase Free are candidates; choose one after testing connection limits, pause behavior, and backups).
-- Store agent/task state, approved decisions, artifact references, and audit events as relational records. Store embeddings only after selecting a no-cost embedding path.
-- Add a thin Agenmotor memory adapter with tenant/project/agent namespaces, retention controls, and explicit read/write permissions.
-- Keep secrets out of memory; never store provider API keys, credentials, or payment data.
-- Start with PostgreSQL full-text search and structured records; add pgvector when embeddings are configured and tested.
+- Supabase PostgreSQL is the first supported remote target; its project and Free-tier limits must be checked by the operator before connecting.
+- The adapter stores project-scoped knowledge records and retrieves them through PostgreSQL full-text search.
+- Runtime integration is optional and disabled by default; project namespaces, retention timestamps, confidence thresholds, and secret/personal-data filters are implemented.
+- Financial/social knowledge and provider credentials are not synchronized.
+- pgvector/embeddings are not active yet; they can be added after a no-cost embedding path is verified.
 
 Mem0 is a possible adapter/library, not a mandatory dependency. Its documented self-hosted defaults use OpenAI for the LLM and embeddings, so it must be explicitly configured with non-billable providers before use. Letta and Cognee are alternatives but add more services and operational complexity than the first phase needs.
 
