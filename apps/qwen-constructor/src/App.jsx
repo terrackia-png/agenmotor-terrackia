@@ -137,12 +137,13 @@ function App() {
 
 function MissionRow({ mission, selected, onSelect }) {
   const status = mission.status || "awaiting_approval";
-  const labels = { awaiting_approval: "Requiere aprobación", pending: "En cola", running: "Construyendo", completed: "Completada", failed: "Fallida", rejected: "Rechazada" };
+  const labels = { awaiting_approval: "Requiere aprobación", pending: "En cola", running: "Construyendo", blocked: "Bloqueada", completed: "Completada", failed: "Fallida", rejected: "Rechazada" };
   return <button className={`mission-row ${selected ? "selected" : ""}`} onClick={onSelect}><div className="mission-file"><Code2 size={17}/></div><div className="mission-copy"><b>{mission.title || "Nueva misión"}</b><small>{mission.project || "TERRACKIA"} · {mission.id?.slice(0,8) || "local"}</small></div><span className={`mission-status ${status}`}>{labels[status] || status}</span><ChevronDown size={15} className="row-chevron"/></button>;
 }
 
 function MissionDetail({ mission, busy, onApprove, onReject }) {
-  return <div className="detail-panel"><div className="detail-head"><div><small>DETALLE DE MISIÓN</small><b>{mission.title}</b></div><span className="scope-tag"><LockKeyhole size={12}/> LOCAL WRITE</span></div><p>{mission.prompt || mission.description || "Misión enviada al runtime local."}</p>{mission.status === "awaiting_approval" && <div className="approval-actions"><span><ShieldCheck size={15}/> Tu autorización es necesaria antes de ejecutar.</span><div><button className="reject-btn" onClick={onReject} disabled={busy}>Rechazar</button><button className="approve-btn" onClick={onApprove} disabled={busy}><Check size={15}/> Aprobar y ejecutar</button></div></div>}</div>;
+  const resultText = mission.result == null ? "" : typeof mission.result === "string" ? mission.result : JSON.stringify(mission.result, null, 2);
+  return <div className="detail-panel"><div className="detail-head"><div><small>DETALLE DE MISIÓN</small><b>{mission.title}</b></div><span className="scope-tag"><LockKeyhole size={12}/> LOCAL WRITE</span></div><p>{mission.prompt || mission.description || "Misión enviada al runtime local."}</p>{mission.status === "awaiting_approval" && <div className="approval-actions"><span><ShieldCheck size={15}/> Tu autorización es necesaria antes de ejecutar.</span><div><button className="reject-btn" onClick={onReject} disabled={busy}>Rechazar</button><button className="approve-btn" onClick={onApprove} disabled={busy}><Check size={15}/> Aprobar y ejecutar</button></div></div>}{mission.status === "blocked" && <div className="notice"><CircleAlert size={16}/> La tarea quedó bloqueada y requiere revisión. No se reanudará automáticamente.</div>}{resultText && <div className="mission-result"><b>Resultado del runtime</b><pre>{resultText}</pre></div>}</div>;
 }
 
 function RuntimeCard({ title, active, detail }) {
