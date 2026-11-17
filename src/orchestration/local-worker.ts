@@ -19,7 +19,6 @@ import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
-import type { ConwayClient } from "../types.js";
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -69,7 +68,6 @@ interface WorkerInferenceClient {
 interface LocalWorkerConfig {
   db: Database;
   inference: WorkerInferenceClient;
-  conway: ConwayClient;
   workerId: string;
   maxTurns?: number;
 }
@@ -360,15 +358,18 @@ RULES:
         },
         execute: async (args) => {
           try {
-            const content = await this.config.conway.readFile(args.path as string);
-            return content.slice(0, 10_000) || "(empty file)";
-          } catch {
-            try {
-              const content = await localReadFile(args.path as string);
-              return content.slice(0, 10_000) || "(empty file)";
-            } catch (error) {
-              return `read error: ${error instanceof Error ? error.message : String(error)}`;
+            const workspaceRoot = path.resolve(process.env.AGENMOTOR_WORKSPACE || process.cwd());
+            const requestedPath = path.resolve(workspaceRoot, args.path as string);
+            if (
+              requestedPath !== workspaceRoot
+              && !requestedPath.startsWith(workspaceRoot + path.sep)
+            ) {
+              return "Blocked: read_file path is outside the configured workspace.";
             }
+            const content = await localReadFile(requestedPath);
+            return content.slice(0, 10_000) || "(empty file)";
+          } catch (error) {
+            return `read error: ${error instanceof Error ? error.message : String(error)}`;
           }
         },
       },
