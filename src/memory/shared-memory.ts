@@ -148,7 +148,7 @@ export function createSupabaseSharedMemoryStore(options: SupabaseMemoryOptions):
     async deleteExpired(projectId) {
       if (!projectId.trim()) throw new Error("projectId is required");
       const response = await request(
-        `agent_memory?project_id=eq.${encodeURIComponent(projectId)}&expires_at=not.is.null&expires_at=lt.${encodeURIComponent(new Date().toISOString())}`,
+        `agent_memory?project_id=eq.${encodeURIComponent(projectId)}&expires_at=lt.${encodeURIComponent(new Date().toISOString())}`,
         { method: "DELETE", headers: { Prefer: "return=representation" } },
       );
       const rows = await response.json() as unknown[];
