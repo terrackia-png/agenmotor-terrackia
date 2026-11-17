@@ -5,23 +5,24 @@ $LogDir = Join-Path $env:LOCALAPPDATA "Terrackia\logs"
 $OutLog = Join-Path $LogDir "qwen-constructor.out.log"
 $ErrLog = Join-Path $LogDir "qwen-constructor.err.log"
 
-foreach ($command in @("node", "npm")) {
-  if (-not (Get-Command $command -ErrorAction SilentlyContinue)) { throw "Falta el comando requerido: $command" }
-}
+$NodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+$NpmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue
+if (-not $NodeCommand) { throw "Falta node.exe en PATH." }
+if (-not $NpmCommand) { throw "Falta npm.cmd en PATH." }
 if (-not (Test-Path (Join-Path $AppDir "package.json"))) { throw "No encuentro la aplicación independiente: $AppDir" }
 
 Push-Location $AppDir
 try {
-  npm install --no-audit --no-fund
+  & $NpmCommand.Source install --no-audit --no-fund
   if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar las dependencias del constructor." }
-  npm run build
+  & $NpmCommand.Source run build
   if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de Qwen Constructor." }
 } finally { Pop-Location }
 
 $existing = Get-NetTCPConnection -LocalPort 4179 -State Listen -ErrorAction SilentlyContinue
 if ($existing) { throw "El puerto 4179 ya está ocupado. No iniciaré una segunda instancia." }
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
-$proc = Start-Process -FilePath (Get-Command node).Source -ArgumentList @("server.mjs") -WorkingDirectory $AppDir -RedirectStandardOutput $OutLog -RedirectStandardError $ErrLog -PassThru -WindowStyle Hidden
+$proc = Start-Process -FilePath $NodeCommand.Source -ArgumentList @("server.mjs") -WorkingDirectory $AppDir -RedirectStandardOutput $OutLog -RedirectStandardError $ErrLog -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 2
 if ($proc.HasExited) {
   Get-Content $ErrLog -Tail 40 -ErrorAction SilentlyContinue
