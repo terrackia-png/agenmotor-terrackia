@@ -55,6 +55,10 @@ interface ProviderConfigFile {
 
 const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
+// Explicit allowlist for the zero-spend pool. New providers require a code
+// change and review; arbitrary config overlays cannot activate unknown billing.
+const FREE_PROVIDER_IDS = new Set(["gemini", "groq", "cloudflare", "local"]);
+
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
     preferredProvider: "gemini",
@@ -569,9 +573,9 @@ export class ProviderRegistry {
       return false;
     }
 
-    // Hard zero-spend guard: paid providers are never eligible for this pool,
-    // even if a local overlay or an environment key attempts to enable them.
-    if (provider.id === "openai" || provider.id === "together") {
+    // Only reviewed free-tier endpoints and the optional local Qwen server
+    // may participate. Config overlays cannot introduce billable providers.
+    if (!FREE_PROVIDER_IDS.has(provider.id)) {
       return false;
     }
 
