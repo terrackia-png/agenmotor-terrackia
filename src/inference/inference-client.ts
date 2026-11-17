@@ -98,9 +98,17 @@ export class UnifiedInferenceClient {
 
   async chat(params: UnifiedChatParams): Promise<UnifiedInferenceResult> {
     const survivalMode = this.isSurvivalMode();
-    const candidates = this.registry.resolveCandidates(params.tier, survivalMode);
+    const requestedOutputTokens = params.maxTokens ?? 2048;
+    const estimatedInputTokens = estimateMessageTokens(params.messages);
+    const candidates = this.registry
+      .resolveCandidates(params.tier, survivalMode)
+      .filter(({ model }) =>
+        estimatedInputTokens + requestedOutputTokens <= model.contextWindow,
+      );
     if (candidates.length === 0) {
-      throw new Error(`No providers available for tier '${params.tier}'`);
+      throw new Error(
+        `No provider has enough context for this request (estimated input ${estimatedInputTokens} tokens + ${requestedOutputTokens} output tokens)`,
+      );
     }
 
     const failedProviders: string[] = [];
@@ -152,6 +160,13 @@ export class UnifiedInferenceClient {
     }
 
     const resolved = this.registry.getModel(params.providerId, params.modelId);
+    const estimatedInputTokens = estimateMessageTokens(params.messages);
+    const requestedOutputTokens = params.maxTokens ?? 2048;
+    if (estimatedInputTokens + requestedOutputTokens > resolved.model.contextWindow) {
+      throw new Error(
+        `Request exceeds context window for ${params.providerId}/${params.modelId} (estimated ${estimatedInputTokens + requestedOutputTokens} > ${resolved.model.contextWindow})`,
+      );
+    }
 
     try {
       const attempt = await this.executeWithRetries(resolved, params, resolved.model.tier);
@@ -239,7 +254,11 @@ export class UnifiedInferenceClient {
     params: SharedChatParams,
   ): Promise<UnifiedInferenceResult> {
     const startedAt = Date.now();
-    const payload = this.buildChatCompletionRequest(model.id, params);
+    const boundedParams: SharedChatParams = {
+      ...params,
+      maxTokens: Math.min(params.maxTokens ?? model.maxOutputTokens, model.maxOutputTokens),
+    };
+    const payload = this.buildChatCompletionRequest(model.id, boundedParams);
     if (params.stream) {
       const stream = await client.chat.completions.create({
         ...payload,
@@ -605,4 +624,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+
+/** Conservative estimate used to avoid sending oversized prompts to small-context models. */
+export function estimateMessageTokens(messages: ChatMessage[]): number {
+  const serialized = JSON.stringify(messages);
+  return Math.ceil(serialized.length / 3);
 }
