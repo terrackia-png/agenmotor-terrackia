@@ -11,7 +11,6 @@
  */
 
 import { ulid } from "ulid";
-import { exec as execCb } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../observability/logger.js";
@@ -36,23 +35,6 @@ export function isPathWithinWorkspace(
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
-}
-
-function localExec(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const proc = execCb(command, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error && !stdout && !stderr) {
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
-    });
-  });
-}
-
-async function localWriteFile(filePath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, content, "utf8");
 }
 
 async function localReadFile(filePath: string): Promise<string> {
@@ -299,14 +281,12 @@ complete this task using the tools available to you and then provide your final 
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- Use exec to run shell commands (install packages, run scripts, etc.)
-- Use write_file to create or modify files.
-- Use read_file to inspect existing files.
-- When done, provide a clear summary of what you accomplished as your final message.
-- If you cannot complete the task, explain why in your final message.
-- Do NOT call tools after you are done. Just give your final text response.
-- Be efficient. Minimize unnecessary tool calls.
-- You have a limited number of turns. Do not waste them.`;
+- Available tools are read_file (read-only, restricted to the configured workspace) and task_done.
+- Shell execution (exec) and file writes (write_file) are disabled. Never claim to have run commands, changed files, or completed a code modification.
+- If the task requires editing or execution, inspect only what is needed, then report the exact proposed changes and state that human approval/authorized execution is still required.
+- Use task_done only when you have a truthful summary of the work completed or the blocker found.
+- Do NOT call tools after you are done.
+- Be efficient. Minimize unnecessary tool calls.`;
   }
 
   private buildTaskPrompt(task: TaskNode): string {
