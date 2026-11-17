@@ -115,7 +115,11 @@ jobs:
       - name: Build independent Qwen Constructor UI
         run: npm --prefix apps/qwen-constructor run build
       - name: Validate local bridge syntax
-        run: node --check apps/qwen-constructor/server.mjs
+        run: |
+          node --check apps/qwen-constructor/server.mjs
+          node --check apps/qwen-constructor/dev.mjs
+      - name: Test local mission and approval bridge
+        run: npm --prefix apps/qwen-constructor test
       - name: Validate PowerShell launcher syntax
         shell: pwsh
         run: |
