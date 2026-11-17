@@ -100,3 +100,18 @@ The inference pool does not persist agent memory. A separate shared state store 
 Mem0 is a possible adapter/library, not a mandatory dependency. Its documented self-hosted defaults use OpenAI for the LLM and embeddings, so it must be explicitly configured with non-billable providers before use. Letta and Cognee are alternatives but add more services and operational complexity than the first phase needs.
 
 No database account is created and no external memory service is connected by this change.
+
+### Enable the optional shared memory adapter
+
+1. Create a Supabase project yourself on its Free plan, with billing disabled.
+2. Apply `supabase/migrations/202611170001_shared_agent_memory.sql` in the Supabase SQL editor.
+3. Configure these variables only in the Agenmotor runtime environment (never in GitHub, source files, or prompts):
+   - `TERRACKIA_SHARED_MEMORY_ENABLED=true`
+   - `TERRACKIA_MEMORY_SUPABASE_URL=https://<project-ref>.supabase.co`
+   - `TERRACKIA_MEMORY_SUPABASE_SERVICE_ROLE_KEY=<service-role-key>`
+   - `TERRACKIA_MEMORY_PROJECT_ID=terrackia`
+4. Restart Agenmotor. If the opt-in flag or either credential is absent, it stays on local SQLite memory.
+
+The service-role key bypasses Supabase row-level security and must remain server-side with restricted filesystem/environment access. Do not expose it to browser code or agents. Shared writes are limited to high-confidence technical, operational, and market knowledge; financial/social categories and content matching secret or personal-data filters are excluded. Retrieved records are framed as untrusted data, not instructions. Search queries are sent to Supabase only after explicit opt-in; sensitive-looking queries are skipped.
+
+The initial adapter uses PostgreSQL full-text search. It does not yet generate embeddings or require pgvector; vector search is a later optional enhancement.
