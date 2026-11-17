@@ -10,7 +10,7 @@ Do not install the entire suggested stack. It would duplicate capabilities, add 
 
 | Layer | Candidate | Decision | Reason |
 |---|---|---|---|
-| Agent trace memory | `huggingface/funes` | Pilot as optional sidecar, not source of truth | Apache-2.0 Rust/Lance tool indexes local agent sessions with local embeddings, hybrid vector + BM25 retrieval and recency. It can complement structured project memory, but first measure disk/RAM and verify trace-source support. Never upload private traces to a public dataset by default. |
+| Agent trace memory | `huggingface/funes` | Research only; Windows compatibility gate first | Apache-2.0 Rust/Lance tool indexes sessions from Claude Code, Codex, pi and Hermes; other agents can integrate through its JSONL turns format. The published prebuilt binaries currently list Linux x86_64/ARM64 and macOS Apple Silicon, not Windows. Agenmotor integration and Windows build are unverified. Local embeddings/reranking also add downloads and resource use. |
 | Structured shared memory | Existing Agenmotor Supabase adapter | Keep | Already has project-scoped records, full-text search, expiry, confidence and secret/personal-data filtering. SQLite remains local source of truth. |
 | Graph memory | `topoteretes/cognee` | Defer | Useful for entity/relationship graphs and can run local extraction/embeddings, but introduces Python/model downloads and its Postgres graph backend is documented as demo. Revisit only when graph queries are a concrete requirement. |
 | Mem0 / Letta | `mem0ai/mem0`, `letta-ai/letta` | Do not add now | Additional memory orchestration overlaps existing SQLite + shared store. Mem0 defaults to OpenAI LLM and embeddings unless explicitly overridden. |
@@ -28,7 +28,7 @@ Do not install the entire suggested stack. It would duplicate capabilities, add 
 
 ## Important corrections to the supplied research
 
-1. Hugging Face Datasets storage is not unlimited. Funes can store a local Lance dataset and can be adapted to share/version a dataset, but Hub quotas, private storage, bandwidth and account limits still apply. No automatic publication of Terrackia traces.
+1. Hugging Face Datasets storage is not unlimited. Funes can store a local Lance dataset and can publish/bind a dataset, but Hub quotas, private storage, bandwidth and account limits still apply. Its published binaries currently do not list Windows, and its built-in integrations target Claude Code, Codex, pi and Hermes; Agenmotor support would need a tested integration.
 2. ZeroGPU free quota is currently 5 GPU minutes per day for a Free account, not an always-on GPU pool. It is a queue-based allocation with daily quota.
 3. Supavisor's ability to proxy very large numbers of client connections describes a deployed cluster; it does not mean every free Supabase database includes unlimited compute or unlimited database connections.
 4. Neon pooled connections use PgBouncer in transaction mode; the `-pooler` host is a connection endpoint, not a separate database or extra RAM.
