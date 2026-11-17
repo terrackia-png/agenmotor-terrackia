@@ -31,7 +31,7 @@ describe("free AI provider pool defaults", () => {
     for (const key of envKeys) delete process.env[key];
 
     const registry = ProviderRegistry.fromConfig(path.join(os.tmpdir(), "missing-pool-config.json"));
-    const providers = new Map(registry.getProviders().map((provider) => [provider.id, provider]));
+    const providers = new Map(registry.getProviders().map((provider) => [provider.id, provider] as const));
 
     expect(providers.get("gemini")?.enabled).toBe(false);
     expect(providers.get("groq")?.enabled).toBe(false);
