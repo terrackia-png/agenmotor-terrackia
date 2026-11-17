@@ -165,9 +165,10 @@ export class UnifiedInferenceClient {
     const resolved = this.registry.getModel(params.providerId, params.modelId);
     const estimatedInputTokens = estimateMessageTokens(params.messages);
     const requestedOutputTokens = params.maxTokens ?? 2048;
-    if (estimatedInputTokens + requestedOutputTokens > resolved.model.contextWindow) {
+    const boundedOutputTokens = Math.min(requestedOutputTokens, resolved.model.maxOutputTokens);
+    if (estimatedInputTokens + boundedOutputTokens > resolved.model.contextWindow) {
       throw new Error(
-        `Request exceeds context window for ${params.providerId}/${params.modelId} (estimated ${estimatedInputTokens + requestedOutputTokens} > ${resolved.model.contextWindow})`,
+        `Request exceeds context window for ${params.providerId}/${params.modelId} (estimated ${estimatedInputTokens + boundedOutputTokens} > ${resolved.model.contextWindow})`,
       );
     }
 
