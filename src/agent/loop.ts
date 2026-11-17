@@ -6,6 +6,7 @@
  */
 
 import path from "node:path";
+import os from "node:os";
 import type {
   AutomatonIdentity,
   AutomatonConfig,
@@ -48,7 +49,6 @@ import type { InboxMessageRow } from "../state/database.js";
 import { ulid } from "ulid";
 import { ModelRegistry } from "../inference/registry.js";
 import { InferenceBudgetTracker } from "../inference/budget.js";
-import { InferenceRouter } from "../inference/router.js";
 import { MemoryRetriever } from "../memory/retrieval.js";
 import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { DEFAULT_MEMORY_BUDGET } from "../types.js";
@@ -66,6 +66,7 @@ import { EventStream } from "../memory/event-stream.js";
 import { KnowledgeStore } from "../memory/knowledge-store.js";
 import { ProviderRegistry } from "../inference/provider-registry.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { createRuntimeInferenceAdapter } from "../inference/runtime-adapter.js";
 
 const logger = createLogger("loop");
 const MAX_TOOL_CALLS_PER_TURN = 10;
@@ -94,36 +95,32 @@ export interface AgentLoopOptions {
 export async function runAgentLoop(
   options: AgentLoopOptions,
 ): Promise<void> {
-  const { identity, config, db, conway, inference, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete, ollamaBaseUrl } =
+  const { identity, config, db, conway, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
     options;
 
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
   const tools = [...builtinTools, ...installedTools];
+  // One shared provider pool serves the main agent, orchestrator, compression,
+  // and local workers. Paid providers are hard-disabled by ProviderRegistry.
+  const modelStrategyConfig: ModelStrategyConfig = {
+    ...DEFAULT_MODEL_STRATEGY_CONFIG,
+    ...(config.modelStrategy ?? {}),
+  };
+  const budgetTracker = new InferenceBudgetTracker(db.raw, modelStrategyConfig);
+  const providersPath = path.join(os.homedir(), ".automaton", "inference-providers.json");
+  const registry = ProviderRegistry.fromConfig(providersPath);
+  const unifiedInference = new UnifiedInferenceClient(registry);
+  const runtimeInference = createRuntimeInferenceAdapter(unifiedInference, budgetTracker);
+
   const toolContext: ToolContext = {
     identity,
     config,
     db,
     conway,
-    inference,
+    inference: runtimeInference,
     social,
   };
-
-  // Initialize inference router (Phase 2.3)
-  const modelStrategyConfig: ModelStrategyConfig = {
-    ...DEFAULT_MODEL_STRATEGY_CONFIG,
-    ...(config.modelStrategy ?? {}),
-  };
-  const modelRegistry = new ModelRegistry(db.raw);
-  modelRegistry.initialize();
-
-  // Discover Ollama models if configured
-  if (ollamaBaseUrl) {
-    const { discoverOllamaModels } = await import("../ollama/discover.js");
-    await discoverOllamaModels(ollamaBaseUrl, db.raw);
-  }
-  const budgetTracker = new InferenceBudgetTracker(db.raw, modelStrategyConfig);
-  const inferenceRouter = new InferenceRouter(db.raw, modelRegistry, budgetTracker);
 
   // Optional orchestration bootstrap (requires V9 goals/task tables)
   let planModeController: PlanModeController | undefined;
@@ -135,43 +132,6 @@ export async function runAgentLoop(
     try {
       planModeController = new PlanModeController(db.raw);
 
-      // Bridge automaton config API keys to env vars for the provider registry.
-      // The registry reads keys from process.env; the automaton config may have
-      // them from config.json or Conway provisioning.
-      if (config.openaiApiKey && !process.env.OPENAI_API_KEY) {
-        process.env.OPENAI_API_KEY = config.openaiApiKey;
-      }
-      if (config.anthropicApiKey && !process.env.ANTHROPIC_API_KEY) {
-        process.env.ANTHROPIC_API_KEY = config.anthropicApiKey;
-      }
-      // Conway Compute API is OpenAI-compatible. Use it as fallback when no
-      // direct OpenAI key is available. The conwayApiKey is always present
-      // (required for sandbox operations), so this ensures the orchestrator
-      // can always make inference calls.
-      if (config.conwayApiKey && !process.env.CONWAY_API_KEY) {
-        process.env.CONWAY_API_KEY = config.conwayApiKey;
-      }
-      // If no OpenAI key is set but Conway key is available, use Conway as
-      // the OpenAI provider (Conway Compute is OpenAI API-compatible).
-      if (!process.env.OPENAI_API_KEY && config.conwayApiKey) {
-        process.env.OPENAI_API_KEY = config.conwayApiKey;
-        process.env.OPENAI_BASE_URL = `${config.conwayApiUrl}/v1`;
-      }
-
-      const providersPath = path.join(
-        process.env.HOME || process.cwd(),
-        ".automaton",
-        "inference-providers.json",
-      );
-      const registry = ProviderRegistry.fromConfig(providersPath);
-
-      // If OPENAI_BASE_URL was set (Conway fallback), update the default
-      // provider's baseUrl so the OpenAI client points to Conway Compute.
-      if (process.env.OPENAI_BASE_URL) {
-        registry.overrideBaseUrl("openai", process.env.OPENAI_BASE_URL);
-      }
-
-      const unifiedInference = new UnifiedInferenceClient(registry);
       const agentTracker = new SimpleAgentTracker(db);
       const funding = new SimpleFundingProtocol(conway, identity, db);
       const messaging = new ColonyMessaging(
@@ -193,7 +153,7 @@ export async function runAgentLoop(
       // a direct OpenAI key.
       const workerInference = {
         chat: async (params: { messages: any[]; tools?: any[]; maxTokens?: number; temperature?: number }) => {
-          const response = await inference.chat(
+          const response = await runtimeInference.chat(
             params.messages,
             {
               tools: params.tools,
@@ -451,7 +411,7 @@ export async function runAgentLoop(
       // Do NOT kill the agent; continue in low-compute mode and retry next tick.
       if (financial.creditsCents === -1) {
         log(config, "[API_UNREACHABLE] Balance API unreachable, continuing in low-compute mode.");
-        inference.setLowComputeMode(true);
+        runtimeInference.setLowComputeMode(true);
       } else {
         const tier = getSurvivalTier(financial.creditsCents);
 
@@ -567,20 +527,21 @@ export async function runAgentLoop(
 
       // ── Inference Call (via router when available) ──
       const survivalTier = getSurvivalTier(financial.creditsCents);
-      log(config, `[THINK] Routing inference (tier: ${survivalTier}, model: ${inference.getDefaultModel()})...`);
+      log(config, `[THINK] Routing inference (tier: ${survivalTier}, model: ${runtimeInference.getDefaultModel()})...`);
 
       const inferenceTools = toolsToInferenceFormat(tools);
-      const routerResult = await inferenceRouter.route(
-        {
-          messages: messages,
-          taskType: "agent_turn",
-          tier: survivalTier,
-          sessionId: db.getKV("session_id") || "default",
-          turnId: ulid(),
-          tools: inferenceTools,
-        },
-        (msgs, opts) => inference.chat(msgs, { ...opts, tools: inferenceTools }),
-      );
+      const poolResponse = await runtimeInference.chat(messages, {
+        tools: inferenceTools,
+        maxTokens: config.maxTokensPerTurn,
+      });
+      const routerResult = {
+        content: poolResponse.message.content,
+        toolCalls: poolResponse.toolCalls,
+        inputTokens: poolResponse.usage.promptTokens,
+        outputTokens: poolResponse.usage.completionTokens,
+        costCents: 0,
+        finishReason: poolResponse.finishReason,
+      };
 
       // Build a compatible response for the rest of the loop
       const response = {
