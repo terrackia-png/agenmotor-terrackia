@@ -422,13 +422,13 @@ export async function runAgentLoop(
         } else if (effectiveTier === "low_compute") {
           db.setAgentState("low_compute");
           onStateChange?.("low_compute");
-          inference.setLowComputeMode(true);
+          runtimeInference.setLowComputeMode(true);
         } else {
           if (db.getAgentState() !== "running") {
             db.setAgentState("running");
             onStateChange?.("running");
           }
-          inference.setLowComputeMode(false);
+          runtimeInference.setLowComputeMode(false);
         }
       }
 
