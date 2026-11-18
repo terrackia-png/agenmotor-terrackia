@@ -33,8 +33,19 @@ try {
         throw "El endpoint respondió, pero no anunció ningún modelo."
     }
 
+    $secretDir = Join-Path $env:LOCALAPPDATA "Terrackia"
+    New-Item -ItemType Directory -Force -Path $secretDir | Out-Null
+    $secretFile = Join-Path $secretDir "qwen-remote-api-key.dpapi"
+    Set-Content -Path $secretFile -Value (ConvertFrom-SecureString -SecureString $secureKey) -Encoding ASCII
+    $acl = Get-Acl $secretFile
+    $acl.SetAccessRuleProtection($true, $false)
+    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($identity, "FullControl", "Allow")
+    $acl.SetAccessRule($rule)
+    Set-Acl -Path $secretFile -AclObject $acl
+
     [Environment]::SetEnvironmentVariable("QWEN_REMOTE_BASE_URL", $baseUrl, "User")
-    [Environment]::SetEnvironmentVariable("QWEN_REMOTE_API_KEY", $apiKey, "User")
+    [Environment]::SetEnvironmentVariable("QWEN_REMOTE_API_KEY", $null, "User")
     [Environment]::SetEnvironmentVariable("QWEN_MODEL", "Qwen3-Coder-30B-A3B-Instruct", "User")
     [Environment]::SetEnvironmentVariable("TERRACKIA_QWEN_BUILDER_ENABLED", "true", "User")
     [Environment]::SetEnvironmentVariable("TERRACKIA_LOCAL_ONLY", $null, "User")
@@ -50,7 +61,7 @@ try {
     Write-Host ""
     Write-Host "Conexión validada: $($models.data.Count) modelo(s) anunciado(s)."
     Write-Host "Variables guardadas para el usuario actual. Reiniciá Agenmotor para aplicarlas."
-    Write-Host "La clave no se mostró en pantalla ni se guardó en el repositorio."
+    Write-Host "La clave quedó cifrada con DPAPI en el perfil de Windows; no se guarda en el repositorio ni en variables persistentes."
 }
 finally {
     if ($bstr -ne [IntPtr]::Zero) {
