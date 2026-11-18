@@ -19,7 +19,9 @@ describe("remote Kaggle Qwen inference configuration", () => {
   it("rejects HTTP and loopback endpoints", () => {
     vi.stubEnv("QWEN_REMOTE_API_KEY", "test-secret");
     vi.stubEnv("QWEN_REMOTE_BASE_URL", "http://qwen.example.com");
-    expect(() => createRemoteQwenInference()).toThrow(/public HTTPS endpoint/);
+    expect(() => createRemoteQwenInference()).toThrow(/public HTTPS hostname/);
+    vi.stubEnv("QWEN_REMOTE_BASE_URL", "https://192.168.1.20:8000");
+    expect(() => createRemoteQwenInference()).toThrow(/public HTTPS hostname/);
     vi.stubEnv("QWEN_REMOTE_BASE_URL", "https://127.0.0.1:8000");
     expect(() => createRemoteQwenInference()).toThrow(/public HTTPS endpoint/);
   });
