@@ -55,7 +55,7 @@ const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
-    preferredProvider: "local",
+    preferredProvider: "openai",
     fallbackOrder: [],
   },
   fast: {
@@ -204,21 +204,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     priority: 3,
     enabled: false,
   },
-  {
-    id: "local",
-    name: "Local llama.cpp (Qwen3-Coder)",
-    baseUrl: process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1",
-    apiKeyEnvVar: "QWEN_API_KEY",
-    models: [
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "reasoning", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "fast", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "cheap", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
-    ],
-    maxRequestsPerMinute: 100,
-    maxTokensPerMinute: 200000,
-    priority: 1,
-    enabled: true,
-  },
+
 ];
 
 export class ProviderRegistry {
@@ -241,70 +227,6 @@ export class ProviderRegistry {
       cheap: normalizeTierDefault(tierDefaults.cheap, DEFAULT_TIER_DEFAULTS.cheap),
     };
     this.emergencyStopCredits = emergencyStopCredits;
-  }
-
-  configureQwenLocalOnly(): void {
-    const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
-    const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
-    const normalizedBaseUrl = configuredBaseUrl.replace(/\/+$/, "");
-    const baseUrl = normalizedBaseUrl.endsWith("/v1")
-      ? normalizedBaseUrl
-      : `${normalizedBaseUrl}/v1`;
-    let parsedBaseUrl: URL;
-    try {
-      parsedBaseUrl = new URL(baseUrl);
-    } catch {
-      throw new Error("QWEN_BASE_URL must be a valid loopback HTTP URL.");
-    }
-    if (
-      parsedBaseUrl.protocol !== "http:" ||
-      !["127.0.0.1", "localhost", "[::1]"].includes(parsedBaseUrl.hostname)
-    ) {
-      throw new Error("QWEN_BASE_URL must use loopback HTTP in local-only mode.");
-    }
-
-    let local = this.providers.find((provider) => provider.id === "local");
-    if (!local) {
-      local = {
-        id: "local",
-        name: "Local llama.cpp (Qwen3-Coder)",
-        baseUrl,
-        apiKeyEnvVar: "QWEN_API_KEY",
-        models: [],
-        maxRequestsPerMinute: 100,
-        maxTokensPerMinute: 200000,
-        priority: 0,
-        enabled: true,
-      };
-      this.providers.push(local);
-    }
-
-    local.name = "Local llama.cpp (Qwen3-Coder)";
-    local.baseUrl = baseUrl;
-    local.apiKeyEnvVar = "QWEN_API_KEY";
-    local.priority = 0;
-    local.enabled = true;
-    local.models = (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
-      id: modelId,
-      tier,
-      contextWindow: 8192,
-      maxOutputTokens: 4096,
-      costPerInputToken: 0,
-      costPerOutputToken: 0,
-      supportsTools: true,
-      supportsVision: false,
-      supportsStreaming: true,
-    }));
-
-    for (const provider of this.providers) {
-      if (provider.id !== "local") {
-        provider.enabled = false;
-      }
-    }
-
-    this.tierDefaults.reasoning = { preferredProvider: "local", fallbackOrder: [] };
-    this.tierDefaults.fast = { preferredProvider: "local", fallbackOrder: [] };
-    this.tierDefaults.cheap = { preferredProvider: "local", fallbackOrder: [] };
   }
 
   overrideBaseUrl(providerId: string, baseUrl: string): void {
@@ -492,10 +414,6 @@ export class ProviderRegistry {
     const configured = process.env[provider.apiKeyEnvVar];
     if (typeof configured === "string" && configured.length > 0) {
       return configured;
-    }
-
-    if (provider.id === "local") {
-      return "local";
     }
 
     return `missing-${provider.apiKeyEnvVar.toLowerCase()}`;
