@@ -9,8 +9,7 @@
 
 import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
-import { createLocalOnlyConfig, getConfigPath, loadConfig, resolvePath, saveConfig } from "./config.js";
-import { existsSync } from "node:fs";
+import { loadConfig, resolvePath } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
 import { createInferenceClient } from "./conway/inference.js";
@@ -122,12 +121,6 @@ Environment:
     process.exit(0);
   }
 
-  if (args.includes("--run-local")) {
-    process.env.TERRACKIA_LOCAL_ONLY = "true";
-    await run();
-    return;
-  }
-
   if (args.includes("--run")) {
     await run();
     return;
@@ -184,36 +177,20 @@ Version:    ${config.version}
 async function run(): Promise<void> {
   logger.info(`[${new Date().toISOString()}] Agenmotor v${VERSION} starting...`);
 
-  // Local-only startup must never enter the interactive Conway/SIWE wizard.
-  // Create a minimal zero-spend config only when no config file exists; if a
-  // file exists but is malformed, fail closed rather than overwriting it.
-  const localOnly = process.env.TERRACKIA_LOCAL_ONLY === "true";
+  if (process.env.TERRACKIA_LOCAL_ONLY === "true") {
+    throw new Error("Local Qwen inference is disabled. Run Agenmotor normally; the Terrackia constructor connects only to authenticated Kaggle Qwen.");
+  }
   let config = loadConfig();
   if (!config) {
-    if (localOnly) {
-      const configPath = getConfigPath();
-      if (existsSync(configPath)) {
-        throw new Error(
-          `Local config exists but could not be parsed: ${configPath}. It was not overwritten.`,
-        );
-      }
-      const { account } = await getWallet();
-      config = createLocalOnlyConfig(account.address);
-      saveConfig(config);
-      logger.info("Created zero-spend local-only configuration; Conway setup was skipped.");
-    } else {
-      const { runSetupWizard } = await import("./setup/wizard.js");
-      config = await runSetupWizard();
-    }
+    const { runSetupWizard } = await import("./setup/wizard.js");
+    config = await runSetupWizard();
   }
 
   // Load wallet
   const { account } = await getWallet();
-  // Zero-Spend local mode does not require Conway credentials.
-  // Remote Conway operations remain disabled unless explicitly opted in.
-  const apiKey = localOnly ? "" : (config.conwayApiKey || loadApiKeyFromConfig() || "");
+  const apiKey = config.conwayApiKey || loadApiKeyFromConfig() || "";
   if (!apiKey) {
-    logger.info("No Conway API key configured; continuing in local-only Qwen mode.");
+    logger.info("No Conway API key configured; remote Conway operations remain disabled unless explicitly approved.");
   }
 
   // Initialize database
@@ -289,8 +266,7 @@ async function run(): Promise<void> {
     logger.info("Skipping Conway identity registration; local-only mode is active.");
   }
 
-  // Resolve inference routing. In local-only mode, the main agent is pinned to
-  // the loopback Qwen endpoint; there is no Conway/OpenAI/Anthropic fallback.
+  // Resolve normal runtime inference. Qwen is reserved for the remote constructor.
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
 
@@ -301,31 +277,6 @@ async function run(): Promise<void> {
   let anthropicApiKey = config.anthropicApiKey;
   let getModelProvider = (modelId: string) => modelRegistry.get(modelId)?.provider;
 
-  if (localOnly) {
-    const qwenBaseUrl = (process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1").replace(/\/+$/, "");
-    const qwenModel = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
-    const parsedQwenUrl = new URL(qwenBaseUrl);
-    if (
-      parsedQwenUrl.protocol !== "http:" ||
-      !["127.0.0.1", "localhost", "[::1]"].includes(parsedQwenUrl.hostname)
-    ) {
-      throw new Error("TERRACKIA_LOCAL_ONLY requires QWEN_BASE_URL to use loopback HTTP.");
-    }
-
-    // The legacy client appends /v1/chat/completions itself. Strip only the
-    // trailing /v1 so llama.cpp receives the OpenAI-compatible request.
-    ollamaBaseUrl = qwenBaseUrl.replace(/\/v1$/i, "");
-    defaultModel = qwenModel;
-    lowComputeModel = qwenModel;
-    openaiApiKey = undefined;
-    anthropicApiKey = undefined;
-    // Force every requested tier/model through the local endpoint. This also
-    // prevents a low-compute or worker-selected model name from reaching cloud.
-    getModelProvider = () => "ollama";
-    logger.info(
-      `[${new Date().toISOString()}] Local-only main inference pinned to Qwen: ${qwenBaseUrl} (model ${qwenModel}); cloud inference disabled.`,
-    );
-  }
 
   const inference = createInferenceClient({
     apiUrl: config.conwayApiUrl,
@@ -337,10 +288,9 @@ async function run(): Promise<void> {
     anthropicApiKey,
     ollamaBaseUrl,
     getModelProvider,
-    expectedLocalModel: localOnly ? (process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf") : undefined,
   });
 
-  if (!localOnly && ollamaBaseUrl) {
+  if (ollamaBaseUrl) {
     logger.info(`[${new Date().toISOString()}] Ollama backend: ${ollamaBaseUrl}`);
   }
 
