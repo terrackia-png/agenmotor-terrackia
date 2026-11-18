@@ -270,11 +270,11 @@ async function run(): Promise<void> {
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
 
-  let defaultModel = config.inferenceModel;
-  let lowComputeModel = config.modelStrategy?.lowComputeModel || "gpt-5-mini";
-  let openaiApiKey = config.openaiApiKey;
-  let anthropicApiKey = config.anthropicApiKey;
-  let getModelProvider = (modelId: string) => modelRegistry.get(modelId)?.provider;
+  const defaultModel = config.inferenceModel;
+  const lowComputeModel = config.modelStrategy?.lowComputeModel || "gpt-5-mini";
+  const openaiApiKey = config.openaiApiKey;
+  const anthropicApiKey = config.anthropicApiKey;
+  const getModelProvider = (modelId: string) => modelRegistry.get(modelId)?.provider;
 
 
   const inference = createInferenceClient({
@@ -287,7 +287,6 @@ async function run(): Promise<void> {
     anthropicApiKey,
     getModelProvider,
   });
-
 
   // Create social client
   let social: SocialClientInterface | undefined;
