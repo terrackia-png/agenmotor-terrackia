@@ -6,6 +6,10 @@ keep the bearer key in Kaggle Secrets (never commit it).
 
 ## Kaggle setup
 
+There is a ready-to-import notebook at `kaggle/terrackia-qwen-remote.ipynb`.
+Download that single file from this branch and import it into Kaggle; it contains
+the launcher cell, so there is no need to copy the Python script manually.
+
 1. Attach the model files or download the approved GGUF into Kaggle storage.
 2. Add a Kaggle Secret named `QWEN_REMOTE_API_KEY` with a long random value.
 3. Install/compile llama.cpp with CUDA support for the Kaggle image.
