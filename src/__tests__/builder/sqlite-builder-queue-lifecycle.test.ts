@@ -90,4 +90,36 @@ describe("SqliteBuilderQueue task graph lifecycle", () => {
     expect(getTaskById(db, taskId)?.status).toBe("failed");
     expect(getGoalById(db, goal.id)?.status).toBe("failed");
   });
+  it("keeps remote-disconnect tasks blocked until an operator resumes the saved checkpoint", async () => {
+    const goal = createGoal(db, "Kaggle disconnect", "Preserve work across remote inference outages");
+    const taskId = insertTask(db, {
+      goalId: goal.id,
+      title: "Build after reconnect",
+      description: "Continue after Kaggle endpoint is restored",
+      status: "pending",
+      executionScope: "local_write",
+    });
+    const queue = new SqliteBuilderQueue(db);
+    const task = await queue.nextTask();
+    expect(task?.id).toBe(taskId);
+    await queue.saveCheckpoint({
+      missionId: goal.id,
+      taskId,
+      status: "running",
+      iteration: 2,
+      lastObservation: "Partial work completed before Kaggle disconnected",
+      updatedAt: new Date().toISOString(),
+    });
+
+    await queue.interruptTask(taskId);
+    expect(getTaskById(db, taskId)?.status).toBe("blocked");
+    expect(queue.getCheckpoint(taskId)?.status).toBe("interrupted");
+
+    queue.resumeInterruptedTask(taskId, "Kaggle health and tool-call probe passed");
+    expect(getTaskById(db, taskId)?.status).toBe("pending");
+    expect(queue.getCheckpoint(taskId)?.status).toBe("queued");
+    expect(queue.getCheckpoint(taskId)?.iteration).toBe(2);
+    expect(queue.getCheckpoint(taskId)?.lastObservation).toContain("Kaggle health and tool-call probe passed");
+  });
+
 });
