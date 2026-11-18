@@ -15,7 +15,7 @@ from kaggle_secrets import UserSecretsClient
 
 MODEL = os.environ.get(
     "QWEN_MODEL_PATH",
-    "/kaggle/working/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+    "/kaggle/working/models/Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf",
 )
 LLAMA_SERVER = os.environ.get(
     "LLAMA_SERVER_PATH",
@@ -53,7 +53,7 @@ server_cmd = [
     LLAMA_SERVER, "--model", MODEL, "--host", "127.0.0.1", "--port", str(PORT),
     "--api-key", API_KEY, "--n-gpu-layers", "99",
     "--split-mode", "layer", "--tensor-split", "1,1",
-    "--ctx-size", os.environ.get("QWEN_CONTEXT_SIZE", "8192"),
+    "--ctx-size", os.environ.get("QWEN_CONTEXT_SIZE", "2048"),
     "--parallel", "1",
 ]
 server_log = open("/kaggle/working/qwen-server.log", "w")
