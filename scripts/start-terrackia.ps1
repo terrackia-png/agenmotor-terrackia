@@ -255,7 +255,7 @@ try {
         }
     }
 
-    $QwenReady = Test-HttpEndpoint "http://127.0.0.1:8080/health"
+    $QwenReady = [bool]$script:QwenRemoteReady
     $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
     $ApprovalUiReady = Test-HttpEndpoint "http://127.0.0.1:5173/"
 
@@ -282,7 +282,7 @@ try {
 
     Write-Host ""
     Write-Host "=== VERIFICACIÓN DE PUERTOS ==="
-    if ($QwenReady) { Write-Host "[OK] 8080 Qwen llama-server" } else { Write-Warning "[NO OK] 8080 Qwen llama-server" }
+    if ($QwenReady) { Write-Host "[OK] Qwen remoto Kaggle (HTTPS)" } else { Write-Warning "[PENDIENTE] Qwen remoto Kaggle; constructor deshabilitado" }
     if ($AgenmotorReady) { Write-Host "[OK] 8788 Agenmotor/Terry API" } else { Write-Warning "[PENDIENTE] 8788 Agenmotor/Terry API; supervisor/logs activos para diagnóstico" }
     if ($ApprovalUiReady) { Write-Host "[OK] 5173 Consola de aprobaciones" } else { Write-Warning "[NO OK] 5173 Consola de aprobaciones" }
 
@@ -295,7 +295,7 @@ try {
     } else {
         Write-Host "Interfaz Base44: no iniciada (requiere Base44 CLI, Deno y enlace previo)."
     }
-    Write-Host "Qwen llama.cpp:                   http://127.0.0.1:8080"
+    if ($QwenReady) { Write-Host ("Qwen remoto Kaggle:                " + $RemoteBaseUrl) } else { Write-Warning "Qwen remoto Kaggle: no configurado." }
     if ($QwenConstructorReady) { Write-Host "Qwen Constructor independiente: http://127.0.0.1:4179 [OK]" } else { Write-Warning "Qwen Constructor: no iniciado; revisar logs." }
     if ($AgenmotorReady) { Write-Host "Agenmotor/Terry API:    http://127.0.0.1:8788/health [OK]" } else { Write-Warning "Agenmotor/Terry API: inicializando en segundo plano; revisar logs/PID." }
     Write-Host ("Logs: {0}" -f $LogDir)
