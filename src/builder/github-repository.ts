@@ -87,8 +87,8 @@ export async function listGitHubRepositoryFiles(): Promise<string> {
 
 export async function readGitHubRepositoryFile(input: string): Promise<string> {
   const { repo, branch } = configuration();
-  await assertFeatureBranch(repo, branch);
   const filePath = validateRepoPath(input);
+  await assertFeatureBranch(repo, branch);
   const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
   const result = await githubRequest(
     `${API}/repos/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`,
