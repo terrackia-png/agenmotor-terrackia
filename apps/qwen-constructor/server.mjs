@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.QWEN_CONSTRUCTOR_PORT || 4179);
 const RUNTIME = (process.env.AGENMOTOR_RUN_URL || "http://127.0.0.1:8788/v1/tasks").replace(/\/+$/, "");
-const QWEN_HEALTH = process.env.QWEN_HEALTH_URL || "http://127.0.0.1:8080/health";
+const QWEN_REMOTE_BASE_URL = (process.env.QWEN_REMOTE_BASE_URL || "").replace(/\\/+$/, "").replace(/\\/v1$/i, "");
+const QWEN_REMOTE_API_KEY = process.env.QWEN_REMOTE_API_KEY || "";
 const AGENMOTOR_HOME = process.env.AGENMOTOR_HOME || join(homedir(), ".agenmotor");
 const TOKEN_FILE = resolve(process.env.TERRY_TOKEN_FILE || join(AGENMOTOR_HOME, "terry-secure-token"));
 const APP_DIR = dirname(fileURLToPath(import.meta.url));
@@ -45,11 +46,21 @@ async function runtime(path, options = {}) {
   return payload;
 }
 async function health() {
+  const qwenHealth = QWEN_REMOTE_BASE_URL && QWEN_REMOTE_API_KEY
+    ? fetch(QWEN_REMOTE_BASE_URL + "/health", {
+        headers: { authorization: "Bearer " + QWEN_REMOTE_API_KEY },
+        signal: AbortSignal.timeout(5000),
+      }).then(r => r.ok)
+    : Promise.resolve(false);
   const [qwen, agent] = await Promise.allSettled([
-    fetch(QWEN_HEALTH, { signal: AbortSignal.timeout(2500) }).then(r => r.ok),
+    qwenHealth,
     fetch(RUNTIME.replace(/\/v1\/tasks$/, "/health"), { signal: AbortSignal.timeout(2500) }).then(r => r.ok),
   ]);
-  return { qwen: qwen.status === "fulfilled" && qwen.value, agenmotor: agent.status === "fulfilled" && agent.value, mode: "local-only" };
+  return {
+    qwen: qwen.status === "fulfilled" && qwen.value,
+    agenmotor: agent.status === "fulfilled" && agent.value,
+    mode: "kaggle-remote",
+  };
 }
 async function serveStatic(req, res, pathname) {
   const requested = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
