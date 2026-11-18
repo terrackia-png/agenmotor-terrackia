@@ -19,7 +19,12 @@ if ($uri.UserInfo -or $uri.Query -or $uri.Fragment -or ($uri.Port -ne 443)) {
 
 $baseUrl = $uri.GetLeftPart([UriPartial]::Path).TrimEnd("/")
 if ($baseUrl.EndsWith("/v1")) { $baseUrl = $baseUrl.Substring(0, $baseUrl.Length - 3) }
-$secureKey = Read-Host "Pegá la clave QWEN_REMOTE_API_KEY de Kaggle" -AsSecureString
+$secretDir = Join-Path $env:LOCALAPPDATA "Terrackia"
+$secretFile = Join-Path $secretDir "qwen-remote-api-key.dpapi"
+if (-not (Test-Path $secretFile)) {
+    throw "No encuentro la clave cifrada. Primero ejecutá scripts/generate-qwen-remote-key.ps1 y pegá su valor en Kaggle Secrets."
+}
+$secureKey = Get-Content -Path $secretFile -Raw | ConvertTo-SecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
 try {
     $apiKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
@@ -32,17 +37,6 @@ try {
     if (-not $models.data -or $models.data.Count -lt 1) {
         throw "El endpoint respondió, pero no anunció ningún modelo."
     }
-
-    $secretDir = Join-Path $env:LOCALAPPDATA "Terrackia"
-    New-Item -ItemType Directory -Force -Path $secretDir | Out-Null
-    $secretFile = Join-Path $secretDir "qwen-remote-api-key.dpapi"
-    Set-Content -Path $secretFile -Value (ConvertFrom-SecureString -SecureString $secureKey) -Encoding ASCII
-    $acl = Get-Acl $secretFile
-    $acl.SetAccessRuleProtection($true, $false)
-    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($identity, "FullControl", "Allow")
-    $acl.SetAccessRule($rule)
-    Set-Acl -Path $secretFile -AclObject $acl
 
     [Environment]::SetEnvironmentVariable("QWEN_REMOTE_BASE_URL", $baseUrl, "User")
     [Environment]::SetEnvironmentVariable("QWEN_REMOTE_API_KEY", $null, "User")
@@ -61,7 +55,7 @@ try {
     Write-Host ""
     Write-Host "Conexión validada: $($models.data.Count) modelo(s) anunciado(s)."
     Write-Host "Variables guardadas para el usuario actual. Reiniciá Agenmotor para aplicarlas."
-    Write-Host "La clave quedó cifrada con DPAPI en el perfil de Windows; no se guarda en el repositorio ni en variables persistentes."
+    Write-Host "Clave local descifrada en memoria y validada contra Kaggle; permanece cifrada con DPAPI en Windows."
 }
 finally {
     if ($bstr -ne [IntPtr]::Zero) {
