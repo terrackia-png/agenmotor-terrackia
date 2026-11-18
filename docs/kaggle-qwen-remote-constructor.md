@@ -22,8 +22,8 @@ Run the checked-in Kaggle launcher from a notebook cell after cloning this repos
 
 The launcher reads `QWEN_REMOTE_API_KEY` from Kaggle Secrets, checks for two CUDA
 GPUs, starts llama.cpp with both GPUs, downloads Cloudflare Tunnel if it is not
-already installed, waits for the server, and prints the HTTPS endpoint. It does
-not print the secret.
+already installed, waits for the server, verifies a real completion and native tool calling, then
+prints the HTTPS endpoint only if both checks pass. It does not print the secret.
 
 **Important:** Kaggle GPU allocation, model compatibility, available VRAM, and
 llama.cpp build flags must be checked in the live notebook. Two T4 GPUs do not
