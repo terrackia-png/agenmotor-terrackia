@@ -14,7 +14,7 @@ export function createRemoteQwenInference(): BuilderInferenceLike {
   let url: URL;
   try { url = new URL(configuredUrl); } catch { throw new Error("QWEN_REMOTE_BASE_URL must be a valid HTTPS URL."); }
   const host = url.hostname.toLowerCase();
-  const isIpLiteral = /^\\[?[0-9a-f:.]+\\]?$/i.test(host);
+  const isIpLiteral = /^[0-9.]+$/.test(host) || host.includes(":");
   if (
     url.protocol !== "https:" ||
     isIpLiteral ||
