@@ -59,11 +59,11 @@ const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
     fallbackOrder: [],
   },
   fast: {
-    preferredProvider: "local",
+    preferredProvider: "openai",
     fallbackOrder: [],
   },
   cheap: {
-    preferredProvider: "local",
+    preferredProvider: "openai",
     fallbackOrder: [],
   },
 };
