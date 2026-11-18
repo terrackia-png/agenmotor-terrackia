@@ -54,7 +54,7 @@ try {
 
     Write-Host ""
     Write-Host "Conexión validada: $($models.data.Count) modelo(s) anunciado(s)."
-    Write-Host "Variables guardadas para el usuario actual. Reiniciá Agenmotor para aplicarlas."
+    Write-Host "URL guardada para el usuario actual. La clave está cifrada con DPAPI; reiniciá Agenmotor para aplicarla."
     Write-Host "Clave local descifrada en memoria y validada contra Kaggle; permanece cifrada con DPAPI en Windows."
 }
 finally {
