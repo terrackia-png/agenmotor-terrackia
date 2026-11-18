@@ -40,6 +40,17 @@ QWEN_REMOTE_API_KEY=... # inject via secret manager, never .env committed to Git
 QWEN_MODEL=Qwen3-Coder-30B-A3B-Instruct
 ```
 
+If Kaggle disconnects during a task, Agenmotor blocks that task and saves the full
+checkpoint. After the Kaggle launcher passes its health and tool-call probes again,
+an operator can resume that exact task:
+
+```bash
+pnpm exec tsx scripts/resolve-qwen-builder-approval.ts resume TASK_ID "Kaggle endpoint and tool-call probe passed"
+```
+
+The task is not automatically replayed after an outage; this explicit operator step
+prevents accidental repetition of a partially completed file operation.
+
 If the endpoint, HTTPS, or key is missing, the builder fails closed. There is no
 127.0.0.1 fallback and no provider/model fallback. Existing SQLite task queue,
 checkpoints, file read-back verification, allowlisted commands, and human approval
