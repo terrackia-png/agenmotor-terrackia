@@ -9,7 +9,8 @@ $uri = $null
 if (-not [Uri]::TryCreate($rawUrl, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne "https") {
     throw "La URL debe ser HTTPS."
 }
-if ([System.Net.IPAddress]::TryParse($uri.Host, [ref]([System.Net.IPAddress]$null))) {
+[System.Net.IPAddress]$parsedIp = $null
+if ([System.Net.IPAddress]::TryParse($uri.Host, [ref]$parsedIp)) {
     throw "Usá el hostname HTTPS del túnel, no una dirección IP."
 }
 if ($uri.UserInfo -or $uri.Query -or $uri.Fragment -or ($uri.Port -ne 443)) {
