@@ -4,9 +4,9 @@ import { SqliteBuilderQueue } from "../src/builder/sqlite-builder-queue.js";
 
 async function main() {
   const [decision, taskId, ...noteParts] = process.argv.slice(2);
-  if (!["approve", "reject"].includes(decision) || !taskId) {
+  if (!["approve", "reject", "resume"].includes(decision) || !taskId) {
     throw new Error(
-      "Usage: pnpm exec tsx scripts/resolve-qwen-builder-approval.ts <approve|reject> <taskId> [notes]",
+      "Usage: pnpm exec tsx scripts/resolve-qwen-builder-approval.ts <approve|reject|resume> <taskId> [notes]",
     );
   }
 
@@ -18,8 +18,10 @@ async function main() {
     const notes = noteParts.join(" ").slice(0, 500);
     if (decision === "approve") {
       queue.approveTask(taskId, notes);
-    } else {
+    } else if (decision === "reject") {
       queue.rejectTask(taskId, notes || "Human approval rejected");
+    } else {
+      queue.resumeInterruptedTask(taskId, notes || "Remote Kaggle Qwen endpoint verified");
     }
 
     const task = db.raw.prepare(
