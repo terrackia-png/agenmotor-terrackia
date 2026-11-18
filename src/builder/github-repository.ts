@@ -44,6 +44,13 @@ async function githubRequest(url: string): Promise<any> {
   return response.json();
 }
 
+async function assertFeatureBranch(repo: string, branch: string): Promise<void> {
+  const metadata = await githubRequest(`${API}/repos/${repo}`);
+  if (typeof metadata?.default_branch === "string" && metadata.default_branch === branch) {
+    throw new Error("Qwen GitHub access is restricted to a feature branch; the repository default branch is read-protected.");
+  }
+}
+
 function validateRepoPath(input: string): string {
   if (typeof input !== "string" || !input.trim() || input.length > 400) {
     throw new Error("GitHub path is required and must be at most 400 characters.");
@@ -63,6 +70,7 @@ function validateRepoPath(input: string): string {
 
 export async function listGitHubRepositoryFiles(): Promise<string> {
   const { repo, branch } = configuration();
+  await assertFeatureBranch(repo, branch);
   const branchInfo = await githubRequest(`${API}/repos/${repo}/branches/${encodeURIComponent(branch)}`);
   const sha = branchInfo?.commit?.commit?.tree?.sha;
   if (!sha) throw new Error("GitHub branch response did not include a tree SHA.");
@@ -79,6 +87,7 @@ export async function listGitHubRepositoryFiles(): Promise<string> {
 
 export async function readGitHubRepositoryFile(input: string): Promise<string> {
   const { repo, branch } = configuration();
+  await assertFeatureBranch(repo, branch);
   const filePath = validateRepoPath(input);
   const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
   const result = await githubRequest(
