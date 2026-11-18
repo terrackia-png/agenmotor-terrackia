@@ -25,6 +25,7 @@ describe("Qwen GitHub read-only bridge", () => {
     vi.stubEnv("TERRACKIA_GITHUB_REPO", "terrackia-png/agenmotor-terrackia");
     vi.stubEnv("TERRACKIA_GITHUB_BRANCH", "feat/qwen-kaggle-remote-constructor");
     const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ default_branch: "main" }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         commit: { commit: { tree: { sha: "tree-sha" } } },
       }), { status: 200 }))
@@ -42,7 +43,7 @@ describe("Qwen GitHub read-only bridge", () => {
     expect(result.repository).toBe("terrackia-png/agenmotor-terrackia");
     expect(result.branch).toBe("feat/qwen-kaggle-remote-constructor");
     expect(result.paths).toEqual(["README.md"]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     const requestInit = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect((requestInit.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
   });
@@ -50,7 +51,9 @@ describe("Qwen GitHub read-only bridge", () => {
   it("reads base64 file contents and blocks sensitive paths before network access", async () => {
     vi.stubEnv("TERRACKIA_GITHUB_TOKEN", "test-token");
     vi.stubEnv("TERRACKIA_GITHUB_BRANCH", "feat/qwen-kaggle-remote-constructor");
-    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ default_branch: "main" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
       type: "file",
       encoding: "base64",
       content: Buffer.from("# Existing Terrackia").toString("base64"),
@@ -60,6 +63,6 @@ describe("Qwen GitHub read-only bridge", () => {
     await expect(readGitHubRepositoryFile(".env")).rejects.toThrow("outside the Qwen-safe");
     expect(fetchMock).not.toHaveBeenCalled();
     await expect(readGitHubRepositoryFile("README.md")).resolves.toBe("# Existing Terrackia");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
