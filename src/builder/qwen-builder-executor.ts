@@ -12,6 +12,7 @@ import {
   type WorkspaceAuditStore,
 } from "../orchestration/local-workspace.js";
 import { createRemoteQwenInference } from "./remote-qwen-inference.js";
+import { listGitHubRepositoryFiles, readGitHubRepositoryFile, getGitHubRepositoryContext } from "./github-repository.js";
 
 export interface BuilderInferenceLike {
   chat(params: {
@@ -74,6 +75,26 @@ export class QwenBuilderExecutor implements BuilderExecutor {
       {
         type: "function" as const,
         function: {
+          name: "github_list_files",
+          description: "List the tracked files in the configured Terrackia GitHub feature branch. Read-only; never accesses other repositories or the default branch.",
+          parameters: { type: "object", properties: {}, required: [] },
+        },
+      },
+      {
+        type: "function" as const,
+        function: {
+          name: "github_read_file",
+          description: "Read a non-sensitive source/documentation file from the configured Terrackia GitHub feature branch. Read-only.",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+          },
+        },
+      },
+      {
+        type: "function" as const,
+        function: {
           name: "write_file",
           description: "Write or update a non-protected file inside the workspace.",
           parameters: {
@@ -121,6 +142,9 @@ export class QwenBuilderExecutor implements BuilderExecutor {
         content: [
           input.instruction,
           "",
+          "## GITHUB REPOSITORY ACCESS",
+          "You may inspect the configured Terrackia GitHub feature branch using github_list_files and github_read_file. These tools are read-only and scoped to one repository/branch. Use them to inspect the existing code and project instructions before designing changes. Implement changes in the configured local workspace with write_file. Never invent a replacement project or toy Dashboard when the real repository already contains the application. GitHub publication is a separate human-approved operation; do not attempt git push, merge, or default-branch changes.",
+          "",
           "## OUTPUT CONTRACT",
           "Perform the assigned task using the available tools. For file changes, call write_file and then read_file for every changed file; the read-back must match the written content exactly.",
           "Run an appropriate allowlisted exec verification command after the changes.",
@@ -147,6 +171,7 @@ export class QwenBuilderExecutor implements BuilderExecutor {
     let ranVerificationCommand = false;
     const writes = new Map<string, string>();
     const verifiedWrites = new Set<string>();
+    const githubReads = new Set<string>();
     const toolErrors: string[] = [];
 
     for (let turn = 0; turn < this.maxToolTurns; turn++) {
@@ -183,7 +208,15 @@ export class QwenBuilderExecutor implements BuilderExecutor {
               };
             }
 
-            if (fn.name === "read_file") {
+            if (fn.name === "github_list_files") {
+              const context = getGitHubRepositoryContext();
+              output = `GitHub read-only repository context: ${context.repository} @ ${context.branch}\\n${await listGitHubRepositoryFiles()}`;
+            } else if (fn.name === "github_read_file") {
+              const filePath = String(args.path ?? "");
+              const content = await readGitHubRepositoryFile(filePath);
+              githubReads.add(filePath);
+              output = content;
+            } else if (fn.name === "read_file") {
               const filePath = String(args.path ?? "");
               const content = await readWorkspaceFile(filePath);
               if (writes.has(filePath)) {
