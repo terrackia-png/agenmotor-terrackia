@@ -11,7 +11,7 @@ Download that single file from this branch and import it into Kaggle; it contain
 the launcher cell, so there is no need to copy the Python script manually.
 
 1. Attach the model files or download the approved GGUF into Kaggle storage.
-2. Add a Kaggle Secret named `QWEN_REMOTE_API_KEY` with a long random value.
+2. On Windows, run `powershell -ExecutionPolicy Bypass -File .\\scripts\\generate-qwen-remote-key.ps1`. It generates a cryptographically random key, saves it encrypted with DPAPI, and copies it to the clipboard. In Kaggle Add-ons → Secrets create `QWEN_REMOTE_API_KEY` and paste that value into Value. Clear the clipboard after saving.
 3. Run the notebook cells in order. The notebook verifies both CUDA GPUs and automatically clones/builds `llama.cpp` with CUDA if the server binary is not already present.
 4. The launcher starts the server across both GPUs, verifies real inference and native tool calling, and only then exposes port 8000 through an HTTPS tunnel.
 5. Set Agenmotor's `QWEN_REMOTE_BASE_URL` to the tunnel URL (the client appends `/v1`)
@@ -51,8 +51,8 @@ runtime on Windows without starting a local model:
 powershell -ExecutionPolicy Bypass -File .\\scripts\\configure-qwen-kaggle-remote.ps1
 ```
 
-The script securely prompts for the HTTPS URL and key, verifies `/v1/models`,
-stores the remote settings in the current Windows user's environment, and clears
+The script securely prompts for the HTTPS URL, reads the locally DPAPI-encrypted key, verifies `/v1/models`,
+stores the endpoint in the current Windows user's environment, and clears
 the obsolete `QWEN_BASE_URL` / `TERRACKIA_LOCAL_ONLY` settings. Restart Agenmotor
 afterward. The Windows machine runs Agenmotor's tools only; inference remains in Kaggle.
 
