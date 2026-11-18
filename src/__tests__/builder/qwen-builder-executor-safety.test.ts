@@ -1,29 +1,37 @@
-import { afterEach, describe, expect, it } from "vitest";
+import Database from "better-sqlite3";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { QwenBuilderExecutor } from "../../builder/qwen-builder-executor.js";
 
-const originalLocalOnly = process.env.TERRACKIA_LOCAL_ONLY;
-
 afterEach(() => {
-  if (originalLocalOnly === undefined) {
-    delete process.env.TERRACKIA_LOCAL_ONLY;
-  } else {
-    process.env.TERRACKIA_LOCAL_ONLY = originalLocalOnly;
-  }
+  vi.unstubAllEnvs();
 });
 
-describe("Qwen builder local-only boundary", () => {
-  it.each([undefined, "false", "0", ""])(
-    "refuses to initialize unless TERRACKIA_LOCAL_ONLY is explicitly true (value: %s)",
-    (value) => {
-      if (value === undefined) {
-        delete process.env.TERRACKIA_LOCAL_ONLY;
-      } else {
-        process.env.TERRACKIA_LOCAL_ONLY = value;
-      }
+describe("Qwen builder remote-only boundary", () => {
+  it("requires the authenticated Kaggle HTTPS endpoint and never requires local-only mode", () => {
+    const db = new Database(":memory:");
+    vi.stubEnv("TERRACKIA_LOCAL_ONLY", "false");
+    vi.stubEnv("QWEN_REMOTE_BASE_URL", "");
+    vi.stubEnv("QWEN_REMOTE_API_KEY", "test-secret");
+    try {
+      expect(() => new QwenBuilderExecutor({ db })).toThrow(
+        "QWEN_REMOTE_BASE_URL is required for the Kaggle Qwen constructor.",
+      );
+    } finally {
+      db.close();
+    }
+  });
 
-      expect(
-        () => new QwenBuilderExecutor({ db: undefined as never }),
-      ).toThrow("QwenBuilderExecutor requires TERRACKIA_LOCAL_ONLY=true");
-    },
-  );
+  it("rejects a local inference URL even when the local-only flag is enabled", () => {
+    const db = new Database(":memory:");
+    vi.stubEnv("TERRACKIA_LOCAL_ONLY", "true");
+    vi.stubEnv("QWEN_REMOTE_BASE_URL", "http://127.0.0.1:8080/v1");
+    vi.stubEnv("QWEN_REMOTE_API_KEY", "test-secret");
+    try {
+      expect(() => new QwenBuilderExecutor({ db })).toThrow(
+        "QWEN_REMOTE_BASE_URL must be a public HTTPS endpoint; local inference is forbidden.",
+      );
+    } finally {
+      db.close();
+    }
+  });
 });
