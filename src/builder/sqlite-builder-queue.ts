@@ -239,11 +239,19 @@ export class SqliteBuilderQueue implements BuilderQueue {
         WHERE id = ? AND status = 'running'
       `).run(taskId);
 
-      this.db.prepare(`
-        UPDATE qwen_builder_checkpoints
-        SET status = 'interrupted', updated_at = ?
-        WHERE task_id = ?
-      `).run(timestamp, taskId);
+      const row = this.db.prepare(`
+        SELECT checkpoint_json FROM qwen_builder_checkpoints WHERE task_id = ?
+      `).get(taskId) as CheckpointRow | undefined;
+      if (row) {
+        const checkpoint = JSON.parse(row.checkpoint_json) as BuilderCheckpoint;
+        checkpoint.status = "interrupted";
+        checkpoint.updatedAt = timestamp;
+        this.db.prepare(`
+          UPDATE qwen_builder_checkpoints
+          SET status = 'interrupted', checkpoint_json = ?, updated_at = ?
+          WHERE task_id = ?
+        `).run(JSON.stringify(checkpoint), timestamp, taskId);
+      }
     });
 
     update();
