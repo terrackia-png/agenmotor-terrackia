@@ -195,8 +195,8 @@ try {
     if ($currentBranch -and $currentBranch -notin @("main", "master")) {
         $env:TERRACKIA_GITHUB_BRANCH = $currentBranch
     } else {
-        Remove-Item Env:TERRACKIA_GITHUB_BRANCH -ErrorAction SilentlyContinue
-        Write-Warning "[GITHUB] La rama local es main/master o no pudo detectarse; el puente GitHub de Qwen permanecerá bloqueado."
+        $env:TERRACKIA_GITHUB_BRANCH = "main"
+        Write-Warning "[GITHUB] La rama local es main/master o no pudo detectarse; se bloquea el puente GitHub de Qwen."
     }
     $githubSecretFile = Join-Path $StateDir "github-readonly-token.dpapi"
     if (Test-Path $githubSecretFile) {
