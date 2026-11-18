@@ -117,6 +117,6 @@ El script reutiliza el iniciador local, comprueba el modelo servido por llama.cp
 
 ## Qwen remote constructor and GitHub access
 
-Qwen3-Coder-30B runs remotely in Kaggle. Agenmotor executes its tools locally and exposes a scoped, read-only GitHub bridge for the configured Terrackia feature branch. To configure it, follow [docs/qwen-github-access.md](docs/qwen-github-access.md). Do not place a GitHub token in Kaggle Secrets or commit it to the repository. Qwen's edits remain in the audited workspace; publication to GitHub requires human approval.
+Qwen3-Coder-30B runs remotely in Kaggle. Agenmotor executes its tools locally and exposes a scoped, read-only GitHub bridge for the configured Terrackia feature branch. To configure it, follow [docs/qwen-github-access.md](docs/qwen-github-access.md). For the separate Kaggle endpoint key, run `scripts/generate-qwen-remote-key.ps1` and paste its clipboard value into Kaggle Secret `QWEN_REMOTE_API_KEY`. Do not place a GitHub token in Kaggle Secrets or commit either secret to the repository. Qwen's edits remain in the audited workspace; publication to GitHub requires human approval.
 
 The Windows startup script uses the authenticated Kaggle endpoint and does not start a local llama.cpp/Qwen server.
