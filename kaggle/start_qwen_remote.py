@@ -66,6 +66,39 @@ else:
     server.terminate()
     raise TimeoutError("Qwen server did not become healthy within six minutes.")
 
+# Verify real inference and native tool calling before exposing the endpoint.
+import json
+probe_payload = {
+    "model": os.environ.get("QWEN_MODEL", "Qwen3-Coder-30B-A3B-Instruct"),
+    "messages": [
+        {"role": "system", "content": "Call the provided function exactly once. Do not answer in prose."},
+        {"role": "user", "content": "Run the Qwen constructor connectivity probe."},
+    ],
+    "tools": [{
+        "type": "function",
+        "function": {
+            "name": "qwen_probe",
+            "description": "Connectivity probe. Call this function to confirm tool calling works.",
+            "parameters": {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]},
+        },
+    }],
+    "tool_choice": "required",
+    "temperature": 0,
+    "max_tokens": 128,
+}
+probe_request = urllib.request.Request(
+    f"http://127.0.0.1:{PORT}/v1/chat/completions",
+    data=json.dumps(probe_payload).encode("utf-8"),
+    headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(probe_request, timeout=180) as response:
+    probe_result = json.loads(response.read().decode("utf-8"))
+tool_calls = probe_result.get("choices", [{}])[0].get("message", {}).get("tool_calls", [])
+if not tool_calls or tool_calls[0].get("function", {}).get("name") != "qwen_probe":
+    raise RuntimeError("Qwen answered but native tool calling failed; do not expose this server as Agenmotor's constructor.")
+print("QWEN_E2E_OK: inference and native tool calling verified on Kaggle GPUs.")
+
 # Cloudflare quick tunnel gives an HTTPS URL. The llama-server itself listens
 # only on loopback; the tunnel is the only public ingress.
 cloudflared = shutil.which("cloudflared")
