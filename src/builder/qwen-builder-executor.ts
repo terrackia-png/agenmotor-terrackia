@@ -11,8 +11,7 @@ import {
   writeWorkspaceFile,
   type WorkspaceAuditStore,
 } from "../orchestration/local-workspace.js";
-import { ProviderRegistry } from "../inference/provider-registry.js";
-import { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { createRemoteQwenInference } from "./remote-qwen-inference.js";
 
 export interface BuilderInferenceLike {
   chat(params: {
@@ -39,18 +38,13 @@ export class QwenBuilderExecutor implements BuilderExecutor {
   private readonly maxToolTurns: number;
 
   constructor(options: QwenBuilderExecutorOptions) {
-    if (process.env.TERRACKIA_LOCAL_ONLY !== "true") {
-      throw new Error("QwenBuilderExecutor requires TERRACKIA_LOCAL_ONLY=true");
-    }
     this.auditStore = createWorkspaceAuditStore(options.db);
     this.maxToolTurns = options.maxToolTurns ?? 8;
 
     if (options.inference) {
       this.inference = options.inference;
     } else {
-      const registry = new ProviderRegistry([]);
-      registry.configureQwenLocalOnly();
-      this.inference = new UnifiedInferenceClient(registry);
+      this.inference = createRemoteQwenInference();
     }
   }
 
