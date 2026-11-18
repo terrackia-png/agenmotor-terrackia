@@ -23,7 +23,7 @@ describe("remote Kaggle Qwen inference configuration", () => {
     vi.stubEnv("QWEN_REMOTE_BASE_URL", "https://192.168.1.20:8000");
     expect(() => createRemoteQwenInference()).toThrow(/public HTTPS hostname/);
     vi.stubEnv("QWEN_REMOTE_BASE_URL", "https://127.0.0.1:8000");
-    expect(() => createRemoteQwenInference()).toThrow(/public HTTPS endpoint/);
+    expect(() => createRemoteQwenInference()).toThrow(/public HTTPS hostname/);
   });
 
   it("accepts an authenticated public HTTPS endpoint without making a request", () => {
