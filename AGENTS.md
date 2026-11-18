@@ -1,5 +1,25 @@
 # AGENTS.md
 
+## Terrackia system architecture
+
+This repository contains the existing Terrackia application, Agenmotor runtime, the single Qwen constructor integration, and TERRY's advisor/orchestration bridge. It is not an empty starter project.
+
+Before implementation, read:
+- `constitution.md` — non-negotiable project and safety constraints.
+- `INSTRUCCION_QWEN_BUILDER.md` — Qwen constructor operating contract.
+- `README.md` — repository structure and local startup.
+- `docs/architecture/` and `docs/implementation/` — current architecture and status.
+
+Important role boundaries:
+- Qwen3-Coder-30B is the single constructor model and runs remotely in Kaggle.
+- Agenmotor is the task execution/orchestration runtime and owns local tools, checkpoints, audit and approval flow.
+- TERRY is the single Terrackia advisor/approval bridge. Do not duplicate or replace TERRY.
+- Preserve the existing Base44 application and modules. Do not generate a toy Dashboard or replace the product with a chatbot.
+- GitHub tools exposed to Qwen are read-only and restricted to one configured feature branch. File edits happen in the audited local workspace. Pushes, PRs, merges, deployment and other external publication require separate human approval.
+- Do not start a local Qwen/llama.cpp server on Windows. Qwen inference is provided by the authenticated Kaggle HTTPS endpoint.
+
+Never infer implementation status from documentation alone. Inspect the code and tests, run the available checks, and report designed/implemented/tested/operational as separate states.
+
 ## Project Context
 
 This is a Base44 app repository. Treat it as user-owned application code, keep changes focused on the user's request, and preserve existing project conventions.
