@@ -5,8 +5,10 @@ Qwen GGUF model. API key is read from Kaggle Secrets, never from the repo.
 """
 import os
 import shutil
+import stat
 import subprocess
 import time
+import urllib.request
 from pathlib import Path
 
 from kaggle_secrets import UserSecretsClient
@@ -68,7 +70,13 @@ else:
 # only on loopback; the tunnel is the only public ingress.
 cloudflared = shutil.which("cloudflared")
 if not cloudflared:
-    raise RuntimeError("Install cloudflared in this Kaggle session before starting the tunnel.")
+    cloudflared = "/kaggle/working/cloudflared"
+    urllib.request.urlretrieve(
+        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
+        cloudflared,
+    )
+    os.chmod(cloudflared, os.stat(cloudflared).st_mode | stat.S_IXUSR)
+
 tunnel_log = open("/kaggle/working/qwen-tunnel.log", "w")
 tunnel = subprocess.Popen(
     [cloudflared, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"],
