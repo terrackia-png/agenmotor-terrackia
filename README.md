@@ -113,3 +113,10 @@ Con Qwen instalado en las rutas predeterminadas del equipo, abrí PowerShell des
 ```
 
 El script reutiliza el iniciador local, comprueba el modelo servido por llama.cpp, realiza una inferencia directa y envía una tarea inocua de análisis local para verificar el ciclo del orquestador/worker. Solo informa éxito si la tarea termina con el marcador esperado. La tarea no modifica archivos ni realiza acciones externas. El detalle de procesos queda en `%LOCALAPPDATA%\Terrackia\logs`.
+
+
+## Qwen remote constructor and GitHub access
+
+Qwen3-Coder-30B runs remotely in Kaggle. Agenmotor executes its tools locally and exposes a scoped, read-only GitHub bridge for the configured Terrackia feature branch. To configure it, follow [docs/qwen-github-access.md](docs/qwen-github-access.md). Do not place a GitHub token in Kaggle Secrets or commit it to the repository. Qwen's edits remain in the audited workspace; publication to GitHub requires human approval.
+
+The Windows startup script uses the authenticated Kaggle endpoint and does not start a local llama.cpp/Qwen server.
