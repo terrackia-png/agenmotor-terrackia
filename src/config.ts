@@ -167,39 +167,3 @@ export function createConfig(params: {
 }
 
 
-/**
- * Create a safe first-run configuration for the local Terrackia runtime.
- * It deliberately has no Conway credentials, remote sandbox, or spending
- * allowance. Existing config files are never replaced by this helper.
- */
-export function createLocalOnlyConfig(walletAddress: Address): AgenmotorConfig {
-  const zeroSpendPolicy: TreasuryPolicy = {
-    ...DEFAULT_TREASURY_POLICY,
-    maxSingleTransferCents: 0,
-    maxHourlyTransferCents: 0,
-    maxDailyTransferCents: 0,
-    minimumReserveCents: 0,
-    maxX402PaymentCents: 0,
-    x402AllowedDomains: [],
-    maxTransfersPerTurn: 0,
-    maxInferenceDailyCents: 0,
-    requireConfirmationAboveCents: 0,
-  };
-
-  return createConfig({
-    name: "TERRACKIA",
-    genesisPrompt: [
-      "You are the local Terrackia runtime coordinator.",
-      "Use only the configured local Qwen inference endpoint.",
-      "TERRY is the advisor and human-approval bridge; Qwen is the constructor.",
-      "Never initiate payments, transfers, publishing, account connections, or external actions.",
-      "All file writes and sensitive operations must follow the explicit human-approval policy.",
-    ].join("\n"),
-    creatorAddress: walletAddress,
-    registeredWithConway: false,
-    sandboxId: "",
-    walletAddress,
-    apiKey: "",
-    treasuryPolicy: zeroSpendPolicy,
-  });
-}
