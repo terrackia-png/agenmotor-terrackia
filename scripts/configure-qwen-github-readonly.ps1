@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 $repo = "terrackia-png/agenmotor-terrackia"
 $branch = "feat/qwen-kaggle-remote-constructor"
+$encodedBranch = [Uri]::EscapeDataString($branch)
 $secretDir = Join-Path $env:LOCALAPPDATA "Terrackia"
 $secretFile = Join-Path $secretDir "github-readonly-token.dpapi"
 New-Item -ItemType Directory -Force -Path $secretDir | Out-Null
