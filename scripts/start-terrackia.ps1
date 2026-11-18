@@ -142,7 +142,20 @@ try {
 
     # Qwen inference is remote in Kaggle only. Never start llama.cpp or a local model on Windows.
     $RemoteBaseUrl = [Environment]::GetEnvironmentVariable("QWEN_REMOTE_BASE_URL", "User")
-    $RemoteApiKey = [Environment]::GetEnvironmentVariable("QWEN_REMOTE_API_KEY", "User")
+    $RemoteApiKey = $null
+    Remove-Item Env:QWEN_REMOTE_API_KEY -ErrorAction SilentlyContinue
+    $qwenSecretFile = Join-Path $StateDir "qwen-remote-api-key.dpapi"
+    if (Test-Path $qwenSecretFile) {
+        $qwenSecure = Get-Content -Path $qwenSecretFile -Raw | ConvertTo-SecureString
+        $qwenPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($qwenSecure)
+        try {
+            $RemoteApiKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($qwenPtr)
+            $env:QWEN_REMOTE_API_KEY = $RemoteApiKey
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($qwenPtr)
+            $qwenSecure = $null
+        }
+    }
     $script:QwenRemoteReady = $false
     if ([string]::IsNullOrWhiteSpace($RemoteBaseUrl) -or [string]::IsNullOrWhiteSpace($RemoteApiKey)) {
         Write-Warning "[QWEN] Falta configurar el endpoint HTTPS de Kaggle. El runtime puede iniciar, pero el constructor queda deshabilitado."
