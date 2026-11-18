@@ -171,7 +171,6 @@ export class QwenBuilderExecutor implements BuilderExecutor {
     let ranVerificationCommand = false;
     const writes = new Map<string, string>();
     const verifiedWrites = new Set<string>();
-    const githubReads = new Set<string>();
     const toolErrors: string[] = [];
 
     for (let turn = 0; turn < this.maxToolTurns; turn++) {
@@ -214,7 +213,6 @@ export class QwenBuilderExecutor implements BuilderExecutor {
             } else if (fn.name === "github_read_file") {
               const filePath = String(args.path ?? "");
               const content = await readGitHubRepositoryFile(filePath);
-              githubReads.add(filePath);
               output = content;
             } else if (fn.name === "read_file") {
               const filePath = String(args.path ?? "");
