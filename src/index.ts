@@ -57,7 +57,7 @@ Agenmotor v${VERSION}
 Sovereign AI Agent Runtime
 
 Usage:
-  agenmotor --run          Start Agenmotor (interactive first-run setup if needed)\n  agenmotor --run-local    Start local-only Qwen runtime without Conway setup
+  agenmotor --run          Start Agenmotor (interactive first-run setup if needed)
   agenmotor --setup        Re-run the interactive setup wizard
   agenmotor --configure    Edit configuration (providers, model, treasury, general)
   agenmotor --pick-model   Interactively pick the active inference model
@@ -70,7 +70,6 @@ Usage:
 Environment:
   CONWAY_API_URL           Conway API URL (default: https://api.conway.tech)
   CONWAY_API_KEY           Conway API key (overrides config)
-  OLLAMA_BASE_URL          Ollama base URL (overrides config, e.g. http://localhost:11434)
 `);
     process.exit(0);
   }
