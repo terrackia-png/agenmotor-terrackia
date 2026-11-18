@@ -276,6 +276,38 @@ export class SqliteBuilderQueue implements BuilderQueue {
     approve();
   }
 
+  /** Resume an interrupted task only after an operator confirms the remote model is healthy. */
+  resumeInterruptedTask(taskId: string, notes = ""): void {
+    const now = new Date().toISOString();
+    const resume = this.db.transaction(() => {
+      const row = this.db.prepare(`
+        SELECT checkpoint_json FROM qwen_builder_checkpoints
+        WHERE task_id = ? AND status = 'interrupted'
+      `).get(taskId) as CheckpointRow | undefined;
+      if (!row) throw new Error(`Task ${taskId} has no interrupted Qwen checkpoint`);
+
+      const task = this.db.prepare(`
+        UPDATE task_graph SET status = 'pending', result = NULL
+        WHERE id = ? AND status = 'blocked' AND execution_scope = 'local_write'
+      `).run(taskId);
+      if (task.changes !== 1) throw new Error(`Task ${taskId} is not a blocked Qwen local_write task`);
+
+      const checkpoint = JSON.parse(row.checkpoint_json) as BuilderCheckpoint;
+      checkpoint.status = "queued";
+      checkpoint.lastObservation = [
+        checkpoint.lastObservation,
+        `Operator resumed after checking Kaggle Qwen endpoint${notes.trim() ? `: ${notes.trim().slice(0, 500)}` : ""}. Continue from saved checkpoint.`,
+      ].filter(Boolean).join("\\n");
+      checkpoint.updatedAt = now;
+      this.db.prepare(`
+        UPDATE qwen_builder_checkpoints
+        SET status = 'queued', checkpoint_json = ?, updated_at = ?
+        WHERE task_id = ?
+      `).run(JSON.stringify(checkpoint), now, taskId);
+    });
+    resume();
+  }
+
   /** A rejected approval is terminal and propagates through the canonical task graph. */
   rejectTask(taskId: string, reason = "Human approval rejected"): void {
     const now = new Date().toISOString();
