@@ -40,6 +40,18 @@ QWEN_REMOTE_API_KEY=... # inject via secret manager, never .env committed to Git
 QWEN_MODEL=Qwen3-Coder-30B-A3B-Instruct
 ```
 
+After Kaggle prints the URL and the E2E probe passes, configure the Agenmotor
+runtime on Windows without starting a local model:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\\scripts\\configure-qwen-kaggle-remote.ps1
+```
+
+The script securely prompts for the HTTPS URL and key, verifies `/v1/models`,
+stores the remote settings in the current Windows user's environment, and clears
+the obsolete `QWEN_BASE_URL` / `TERRACKIA_LOCAL_ONLY` settings. Restart Agenmotor
+afterward. The Windows machine runs Agenmotor's tools only; inference remains in Kaggle.
+
 If Kaggle disconnects during a task, Agenmotor blocks that task and saves the full
 checkpoint. After the Kaggle launcher passes its health and tool-call probes again,
 an operator can resume that exact task:
