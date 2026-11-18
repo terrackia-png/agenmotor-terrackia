@@ -27,7 +27,17 @@ API_KEY = UserSecretsClient().get_secret("QWEN_REMOTE_API_KEY")
 if not API_KEY or len(API_KEY) < 32:
     raise RuntimeError("Set Kaggle Secret QWEN_REMOTE_API_KEY to a random value of at least 32 characters.")
 if not Path(MODEL).is_file():
-    raise FileNotFoundError(f"Qwen GGUF not found: {MODEL}")
+    candidates = []
+    for root in (Path("/kaggle/input"), Path("/kaggle/working")):
+        if root.exists():
+            candidates.extend(root.rglob("Qwen3-Coder-30B*.gguf"))
+    if candidates:
+        MODEL = str(candidates[0])
+        print("Discovered Qwen model:", MODEL)
+    else:
+        raise FileNotFoundError(
+            f"Qwen GGUF not found at {MODEL}; attach the model dataset or set QWEN_MODEL_PATH."
+        )
 if not Path(LLAMA_SERVER).is_file():
     raise FileNotFoundError(f"llama-server not found: {LLAMA_SERVER}")
 
