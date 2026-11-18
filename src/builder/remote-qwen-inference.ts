@@ -13,8 +13,21 @@ export function createRemoteQwenInference(): BuilderInferenceLike {
   if (!apiKey) throw new Error("QWEN_REMOTE_API_KEY is required; refusing unauthenticated Qwen access.");
   let url: URL;
   try { url = new URL(configuredUrl); } catch { throw new Error("QWEN_REMOTE_BASE_URL must be a valid HTTPS URL."); }
-  if (url.protocol !== "https:" || ["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname)) {
-    throw new Error("QWEN_REMOTE_BASE_URL must be a public HTTPS endpoint; local inference is forbidden.");
+  const host = url.hostname.toLowerCase();
+  const isIpLiteral = /^\\[?[0-9a-f:.]+\\]?$/i.test(host);
+  if (
+    url.protocol !== "https:" ||
+    isIpLiteral ||
+    !host.includes(".") ||
+    ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host) ||
+    host.endsWith(".local") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== "" ||
+    (url.port !== "" && url.port !== "443")
+  ) {
+    throw new Error("QWEN_REMOTE_BASE_URL must be a public HTTPS hostname without credentials, query, or nonstandard port; local inference is forbidden.");
   }
   const baseURL = url.toString().replace(/\/+$/, "").replace(/\/(?:v1)?$/i, "") + "/v1";
   const client = new OpenAI({ apiKey, baseURL, timeout: 180_000, maxRetries: 1 });
