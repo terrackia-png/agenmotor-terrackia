@@ -297,7 +297,7 @@ export class SqliteBuilderQueue implements BuilderQueue {
       checkpoint.lastObservation = [
         checkpoint.lastObservation,
         `Operator resumed after checking Kaggle Qwen endpoint${notes.trim() ? `: ${notes.trim().slice(0, 500)}` : ""}. Continue from saved checkpoint.`,
-      ].filter(Boolean).join("\\n");
+      ].filter(Boolean).join("\n");
       checkpoint.updatedAt = now;
       this.db.prepare(`
         UPDATE qwen_builder_checkpoints
