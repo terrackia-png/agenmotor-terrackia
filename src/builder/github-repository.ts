@@ -60,8 +60,8 @@ function validateRepoPath(input: string): string {
     normalized.startsWith("/") ||
     normalized.split("/").some((part) => !part || part === "." || part === "..") ||
     normalized.includes("\0") ||
-    /(^|\/)(\.env(?:\.|$)|\.git|node_modules|\.ssh|\.aws|\.kube)(\/|$)/i.test(normalized) ||
-    /(^|\/)(wallet\.json|automaton\.json|private-key[^/]*|[^/]+\.(?:pem|key))$/i.test(normalized)
+    /(^|\/)(\.env(?:\.|$)|\.git|node_modules|\.ssh|\.aws|\.kube|\.npmrc|\.yarnrc\.yml)(\/|$)/i.test(normalized) ||
+    /(^|\/)(wallet\.json|automaton\.json|config\.json|credentials?[^/]*|secrets?[^/]*|private-key[^/]*|[^/]+\.(?:pem|key|p12|pfx))$/i.test(normalized)
   ) {
     throw new Error("GitHub path is outside the Qwen-safe repository read allowlist.");
   }
