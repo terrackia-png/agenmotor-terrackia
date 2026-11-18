@@ -12,8 +12,8 @@ the launcher cell, so there is no need to copy the Python script manually.
 
 1. Attach the model files or download the approved GGUF into Kaggle storage.
 2. Add a Kaggle Secret named `QWEN_REMOTE_API_KEY` with a long random value.
-3. Install/compile llama.cpp with CUDA support for the Kaggle image.
-4. Start the server using both GPUs, then expose port 8000 through an HTTPS tunnel.
+3. Run the notebook cells in order. The notebook verifies both CUDA GPUs and automatically clones/builds `llama.cpp` with CUDA if the server binary is not already present.
+4. The launcher starts the server across both GPUs, verifies real inference and native tool calling, and only then exposes port 8000 through an HTTPS tunnel.
 5. Set Agenmotor's `QWEN_REMOTE_BASE_URL` to the tunnel URL (the client appends `/v1`)
    and `QWEN_REMOTE_API_KEY` to the same secret value.
 
