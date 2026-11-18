@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.QWEN_CONSTRUCTOR_PORT || 4179);
 const RUNTIME = (process.env.AGENMOTOR_RUN_URL || "http://127.0.0.1:8788/v1/tasks").replace(/\/+$/, "");
-const QWEN_REMOTE_BASE_URL = (process.env.QWEN_REMOTE_BASE_URL || "").replace(/\\/+$/, "").replace(/\\/v1$/i, "");
+const QWEN_REMOTE_BASE_URL = (process.env.QWEN_REMOTE_BASE_URL || "").replace(/\/+$/, "").replace(/\/v1$/i, "");
 const QWEN_REMOTE_API_KEY = process.env.QWEN_REMOTE_API_KEY || "";
 const AGENMOTOR_HOME = process.env.AGENMOTOR_HOME || join(homedir(), ".agenmotor");
 const TOKEN_FILE = resolve(process.env.TERRY_TOKEN_FILE || join(AGENMOTOR_HOME, "terry-secure-token"));
