@@ -10,7 +10,7 @@ describe("legacy local Qwen inference is disabled", () => {
     const providers = registry.getProviders();
 
     expect(providers.some((provider) => provider.id === "local")).toBe(false);
-    expect(providers.some((provider) => /127\\.0\\.0\\.1:8080|localhost:8080/.test(provider.baseUrl))).toBe(false);
+    expect(providers.some((provider) => /127\.0\.0\.1:8080|localhost:8080/.test(provider.baseUrl))).toBe(false);
   });
 
   it("does not silently fall back to a local model for any inference tier", () => {
