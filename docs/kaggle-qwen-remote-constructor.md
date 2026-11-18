@@ -13,16 +13,17 @@ keep the bearer key in Kaggle Secrets (never commit it).
 5. Set Agenmotor's `QWEN_REMOTE_BASE_URL` to the tunnel URL (the client appends `/v1`)
    and `QWEN_REMOTE_API_KEY` to the same secret value.
 
-Example server command (adjust model path and context to actual Kaggle RAM/VRAM):
-```bash
-export QWEN_REMOTE_API_KEY="$(python -c 'import os; print(os.environ["QWEN_REMOTE_API_KEY"])')"
-./llama.cpp/build/bin/llama-server \
-  --model /kaggle/working/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf \
-  --host 0.0.0.0 --port 8000 \
-  --api-key "$QWEN_REMOTE_API_KEY" \
-  --n-gpu-layers 99 --split-mode layer --tensor-split 1,1 \
-  --ctx-size 8192 --parallel 1
+Run the checked-in Kaggle launcher from a notebook cell after cloning this repository
+(or copying `kaggle/start_qwen_remote.py` into the notebook):
+
+```python
+%run /kaggle/working/agenmotor-terrackia/kaggle/start_qwen_remote.py
 ```
+
+The launcher reads `QWEN_REMOTE_API_KEY` from Kaggle Secrets, checks for two CUDA
+GPUs, starts llama.cpp with both GPUs, downloads Cloudflare Tunnel if it is not
+already installed, waits for the server, and prints the HTTPS endpoint. It does
+not print the secret.
 
 **Important:** Kaggle GPU allocation, model compatibility, available VRAM, and
 llama.cpp build flags must be checked in the live notebook. Two T4 GPUs do not
