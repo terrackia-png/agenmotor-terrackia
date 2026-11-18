@@ -43,7 +43,8 @@ describe("Qwen GitHub read-only bridge", () => {
     expect(result.branch).toBe("feat/qwen-kaggle-remote-constructor");
     expect(result.paths).toEqual(["README.md"]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer test-token");
+    const requestInit = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect((requestInit.headers as Record<string, string>).Authorization).toBe("Bearer test-token");
   });
 
   it("reads base64 file contents and blocks sensitive paths before network access", async () => {
