@@ -28,7 +28,7 @@ describe("Qwen builder remote-only boundary", () => {
     vi.stubEnv("QWEN_REMOTE_API_KEY", "test-secret");
     try {
       expect(() => new QwenBuilderExecutor({ db })).toThrow(
-        "QWEN_REMOTE_BASE_URL must be a public HTTPS endpoint; local inference is forbidden.",
+        "QWEN_REMOTE_BASE_URL must be a public HTTPS hostname without credentials, query, or nonstandard port; local inference is forbidden.",
       );
     } finally {
       db.close();
