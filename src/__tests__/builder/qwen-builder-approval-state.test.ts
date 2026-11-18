@@ -56,7 +56,7 @@ describe("Qwen builder approval lifecycle", () => {
           verificationDetails: "Test executor verification passed",
         };
       },
-    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 3 });
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", maxIterationsPerTask: 3 });
 
     await service.initialize();
     await service.runOnce();
@@ -84,7 +84,7 @@ describe("Qwen builder approval lifecycle", () => {
           awaitingApproval: true,
         };
       },
-    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 2 });
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", maxIterationsPerTask: 2 });
 
     await service.initialize();
     await service.runOnce();
@@ -105,7 +105,7 @@ describe("Qwen builder approval lifecycle", () => {
           awaitingApproval: true,
         };
       },
-    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 2 });
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", maxIterationsPerTask: 2 });
 
     await service.initialize();
     await service.runOnce();
