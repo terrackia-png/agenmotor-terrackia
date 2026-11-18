@@ -390,14 +390,11 @@ async function run(): Promise<void> {
     logger.info("Skipping remote state repository initialization; local state only.");
   }
 
-  // Qwen is the Terrackia constructor. It shares the exact runtime SQLite
-  // connection; it never opens a second database or enables cloud inference.
+  // Qwen is the single Terrackia constructor. It shares the runtime SQLite
+  // connection and calls only the authenticated remote Kaggle inference endpoint.
   const qwenBuilderEnabled = process.env.TERRACKIA_QWEN_BUILDER_ENABLED === "true";
   let qwenBuilder: QwenBuilderService | undefined;
   if (qwenBuilderEnabled) {
-    if (!localOnly) {
-      throw new Error("TERRACKIA_QWEN_BUILDER_ENABLED requires TERRACKIA_LOCAL_ONLY=true");
-    }
     const builderWorkspace = resolvePath(
       process.env.TERRACKIA_QWEN_BUILDER_WORKSPACE || process.cwd(),
     );
@@ -409,13 +406,12 @@ async function run(): Promise<void> {
       {
         workspace: builderWorkspace,
         instructionFile: builderInstruction,
-        localOnly: true,
         maxIterationsPerTask: 3,
       },
     );
     await qwenBuilder.initialize();
     logger.info(
-      `[${new Date().toISOString()}] Qwen Terrackia constructor initialized; workspace=${builderWorkspace}; sharedDatabase=${dbPath}`,
+      `[${new Date().toISOString()}] Qwen Terrackia remote constructor initialized; workspace=${builderWorkspace}; sharedDatabase=${dbPath}; endpoint=${process.env.QWEN_REMOTE_BASE_URL ? "configured" : "missing"}`,
     );
   } else {
     logger.info("Qwen Terrackia constructor disabled; set TERRACKIA_QWEN_BUILDER_ENABLED=true to start it.");
