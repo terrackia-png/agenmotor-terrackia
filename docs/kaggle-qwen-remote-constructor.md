@@ -71,3 +71,16 @@ If the endpoint, HTTPS, or key is missing, the builder fails closed. There is no
 127.0.0.1 fallback and no provider/model fallback. Existing SQLite task queue,
 checkpoints, file read-back verification, allowlisted commands, and human approval
 pause remain in Agenmotor.
+
+
+## GitHub access is mediated by Agenmotor
+
+Qwen inference runs in Kaggle, but the model does not receive GitHub credentials. The Agenmotor tool host exposes scoped, read-only tools for the configured Terrackia repository/feature branch. Configure the fine-grained read-only token on Windows with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\configure-qwen-github-readonly.ps1
+```
+
+The token is encrypted with Windows DPAPI and loaded only into the Agenmotor process. Do not add a GitHub token to Kaggle Secrets, the notebook, or the repository. Qwen can list/read existing repository files; its code writes remain in the audited local workspace. Pushes, PR creation, merges, and other external publication remain human-approved.
+
+See [Qwen GitHub access](qwen-github-access.md) for the exact permission set and verification steps.
