@@ -263,14 +263,13 @@ async function run(): Promise<void> {
     }
   }
   if (process.env.ALLOW_CONWAY_REGISTRATION !== "true" && registrationState !== "registered") {
-    logger.info("Skipping Conway identity registration; local-only mode is active.");
+    logger.info("Skipping Conway identity registration; explicit approval is required.");
   }
 
   // Resolve normal runtime inference. Qwen is reserved for the remote constructor.
   const modelRegistry = new ModelRegistry(db.raw);
   modelRegistry.initialize();
 
-  let ollamaBaseUrl = process.env.OLLAMA_BASE_URL || config.ollamaBaseUrl;
   let defaultModel = config.inferenceModel;
   let lowComputeModel = config.modelStrategy?.lowComputeModel || "gpt-5-mini";
   let openaiApiKey = config.openaiApiKey;
@@ -286,13 +285,9 @@ async function run(): Promise<void> {
     lowComputeModel,
     openaiApiKey,
     anthropicApiKey,
-    ollamaBaseUrl,
     getModelProvider,
   });
 
-  if (ollamaBaseUrl) {
-    logger.info(`[${new Date().toISOString()}] Ollama backend: ${ollamaBaseUrl}`);
-  }
 
   // Create social client
   let social: SocialClientInterface | undefined;
@@ -447,7 +442,6 @@ async function run(): Promise<void> {
         skills,
         policyEngine,
         spendTracker,
-        ollamaBaseUrl,
         onStateChange: (state: AgentState) => {
           logger.info(`[${new Date().toISOString()}] State: ${state}`);
         },
