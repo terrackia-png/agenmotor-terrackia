@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-11-19",
+  "repository": "terrackia-png/agenmotor-terrackia",
+  "runtime_provider": "kaggle",
+  "target_gpu": ["Tesla T4", "Tesla T4"],
+  "model": {
+    "name": "Qwen3-Coder-30B-A3B-Instruct",
+    "file": "Qwen3-Coder-30B-A3B-Instruct-Q3_K_M.gguf",
+    "quantization": "Q3_K_M",
+    "sha256": null,
+    "status": "NOT_TESTED"
+  },
+  "llama_cpp": {
+    "repository": "https://github.com/ggml-org/llama.cpp",
+    "commit": null,
+    "build_flags": ["GGML_CUDA=ON", "Release", "llama-server"],
+    "artifact_dataset": "terrackia-qwen-runtime",
+    "status": "NOT_TESTED"
+  },
+  "kaggle": {
+    "model_dataset": "terrackia-qwen-model",
+    "runtime_dataset": "terrackia-qwen-runtime",
+    "gpu_count_verified": false
+  },
+  "validation": {
+    "health": "NOT_TESTED",
+    "models_api": "NOT_TESTED",
+    "inference": "NOT_TESTED",
+    "native_tool_calling": "NOT_TESTED",
+    "https_tunnel": "NOT_TESTED",
+    "agenmotor_connection": "NOT_TESTED",
+    "terry_approval_flow": "NOT_TESTED"
+  },
+  "secrets_stored_in_repository": false
+}
