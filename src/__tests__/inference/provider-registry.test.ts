@@ -403,4 +403,37 @@ describe("ProviderRegistry", () => {
 
     expect(openAiCtor).toHaveBeenCalledTimes(4);
   });
+
+  it("configureQwenLocalOnly pins every tier to loopback Qwen and disables cloud providers", () => {
+    process.env.QWEN_BASE_URL = "http://127.0.0.1:8080/v1/";
+    process.env.QWEN_MODEL = "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+
+    const registry = createRegistryFromDefaults();
+    registry.configureQwenLocalOnly();
+
+    const providers = registry.getProviders();
+    expect(providers.filter((provider) => provider.enabled).map((provider) => provider.id)).toEqual(["local"]);
+    expect(providers.find((provider) => provider.id === "local")?.baseUrl).toBe("http://127.0.0.1:8080/v1");
+    for (const tier of ["reasoning", "fast", "cheap"] as ModelTier[]) {
+      const candidates = registry.resolveCandidates(tier);
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0].provider.id).toBe("local");
+      expect(candidates[0].model.id).toBe("Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf");
+      expect(candidates[0].model.costPerInputToken).toBe(0);
+      expect(candidates[0].model.costPerOutputToken).toBe(0);
+    }
+  });
+
+  it("configureQwenLocalOnly rejects non-loopback endpoints", () => {
+    process.env.QWEN_BASE_URL = "https://api.example.com/v1";
+    const registry = createRegistryFromDefaults();
+    expect(() => registry.configureQwenLocalOnly()).toThrow(/loopback HTTP/);
+  });
+
+  it("configureQwenLocalOnly rejects malformed endpoints", () => {
+    process.env.QWEN_BASE_URL = "not-a-url";
+    const registry = createRegistryFromDefaults();
+    expect(() => registry.configureQwenLocalOnly()).toThrow(/valid loopback HTTP URL/);
+  });
+
 });
