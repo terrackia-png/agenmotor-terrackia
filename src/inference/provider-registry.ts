@@ -290,7 +290,7 @@ export class ProviderRegistry {
       const qwenProvider: ProviderConfig = {
         id: "qwen",
         name: "Qwen (Kaggle T4)",
-        baseUrl: qwenBaseUrl.replace(/\\/v1\\/?$/, ""),
+        baseUrl: qwenBaseUrl.replace(/\/v1\/?$/, ""),
         apiKeyEnvVar: "QWEN_API_KEY",
         models: [qwenModel("reasoning"), qwenModel("fast"), qwenModel("cheap")],
         maxRequestsPerMinute: 60,
