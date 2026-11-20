@@ -30,3 +30,35 @@
 ## Protecciones
 
 No se modificaron permisos, credenciales, secretos, wallets, límites de gasto ni controles de aprobación. No se realizaron pagos, publicaciones ni acciones externas. Los cambios locales preexistentes se deben preservar.
+
+
+## 2026-11-20 — Revisión de evidencia GitHub (solo lectura)
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Confirmada la pila de integración y su ancestry: PR #16 (`fix/qwen-builder-windows-file-verification` → `feat/qwen-builder-runtime-boot-20261115`) y PR #17 (`fix/terry-approval-qwen-constructor-boundary` → rama de PR #16). El merge-base de cada comparación coincide con el SHA de la base correspondiente.
+- [VERIFICADO] Revisado el cableado estático del constructor: `src/index.ts` crea `QwenBuilderService`, `SqliteBuilderQueue` y `QwenBuilderExecutor` sobre la misma SQLite; el servicio se ejecuta en un loop independiente.
+- [VERIFICADO] Revisada la exclusividad de `local_write`: la cola Qwen consulta solo ese alcance; el orquestador filtra esas tareas y el worker rechaza el dispatch directo cuando el constructor está habilitado.
+- [VERIFICADO] Revisado el flujo de aprobación de TERRY: `local_write`, `external` y `financial` quedan en `awaiting_approval`; el token tiene hash, vencimiento de cinco minutos y comparación segura; aprobar consume el token y rechazar deja la tarea `blocked`.
+- [VERIFICADO] Confirmada la ruta común `AGENMOTOR_HOME/terry-secure-token` mediante `TERRY_TOKEN_FILE` para el script, el servidor TERRY y el puente local.
+- [VERIFICADO] Revisada la barrera Zero-Spend: lista de herramientas financieras denegadas, bloqueo de mutaciones HTTP del gateway en modo local-only y rechazo de checkout en el runtime.
+- [VERIFICADO] Revisado el workflow: define typecheck/build/tests/security audit en Node 22/24, validación PowerShell/SQLite en Windows y build del puente/UI.
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] Los dos PR siguen abiertos y en borrador. No se integraron.
+- [BLOQUEADO] Ninguno tiene CI verde: los cinco jobs de cada ejecución terminaron en failure con `runner_id=0`, cero pasos y sin logs. La evidencia apunta a falta de asignación de runners; no demuestra fallos de compilación ni pruebas.
+- [BLOQUEADO] El script local sigue sin superar el parser. El fragmento aportado no permite localizar la causa original; no se aplicó parche.
+- [BLOQUEADO] La configuración revisada apunta a Qwen loopback local y el runtime rechaza URLs no-loopback en modo local-only; la conexión a Kaggle/T4 no está implementada ni probada en esta rama.
+- [NO PROBADO] Ejecución real integral en PC, uso por agente principal/workers/orquestador, disponibilidad/persistencia de Kaggle, build de UI y pruebas de expiración/token cruzado.
+- [NO PROBADO] Los endpoints de borradores comerciales/marketing de TERRY son escrituras locales autenticadas fuera del flujo de aprobación de tareas; falta decidir si deben quedar exceptuadas o protegidas por aprobación humana.
+- [NO PROBADO] La prueba Zero-Spend nueva cubre tres de las seis herramientas listadas; `topup`, `create_payment` y `start_checkout` requieren casos negativos individuales para completar la cobertura.
+
+### Evidencia y referencias
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16 — `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`.
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17 — `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`.
+- Base correcta: `feat/qwen-builder-runtime-boot-20261115` — `b7b1a849892a14536f37d6f45526b8094cbbed16`.
+- CI PR #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977.
+- CI PR #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604.
+- Estado: revisión remota de código y documentación; no se ejecutaron tests, procesos locales, Kaggle, pagos, publicaciones ni operaciones externas.
