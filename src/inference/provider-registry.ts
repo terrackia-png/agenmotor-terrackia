@@ -270,6 +270,42 @@ export class ProviderRegistry {
   }
 
   static fromConfig(configPath: string): ProviderRegistry {
+    // When Kaggle Qwen credentials are present, route every tier exclusively
+    // to that OpenAI-compatible endpoint. No paid-provider fallback is enabled.
+    const qwenBaseUrl = process.env.QWEN_BASE_URL;
+    const qwenApiKey = process.env.QWEN_API_KEY;
+    if (qwenBaseUrl && qwenApiKey) {
+      const modelId = process.env.QWEN_MODEL || "qwen3-30b-a3b";
+      const qwenModel = (tier: ModelTier): ModelConfig => ({
+        id: modelId,
+        tier,
+        contextWindow: 8192,
+        maxOutputTokens: 2048,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsStreaming: true,
+      });
+      const qwenProvider: ProviderConfig = {
+        id: "qwen",
+        name: "Qwen (Kaggle T4)",
+        baseUrl: qwenBaseUrl.replace(/\\/v1\\/?$/, ""),
+        apiKeyEnvVar: "QWEN_API_KEY",
+        models: [qwenModel("reasoning"), qwenModel("fast"), qwenModel("cheap")],
+        maxRequestsPerMinute: 60,
+        maxTokensPerMinute: 100000,
+        priority: 1,
+        enabled: true,
+      };
+      const qwenDefaults: Record<ModelTier, TierDefault> = {
+        reasoning: { preferredProvider: "qwen", fallbackOrder: [] },
+        fast: { preferredProvider: "qwen", fallbackOrder: [] },
+        cheap: { preferredProvider: "qwen", fallbackOrder: [] },
+      };
+      return new ProviderRegistry([qwenProvider], qwenDefaults, DEFAULT_EMERGENCY_STOP_CREDITS);
+    }
+
     let providers = DEFAULT_PROVIDERS.map((provider) => deepCloneProvider(provider));
     let tierDefaults = DEFAULT_TIER_DEFAULTS;
     let emergencyStopCredits = DEFAULT_EMERGENCY_STOP_CREDITS;
