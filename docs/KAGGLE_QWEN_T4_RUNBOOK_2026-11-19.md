@@ -211,3 +211,18 @@ El fragmento `"chat_template_kwargs": ...` no es código Python. Es parte del JS
 ## 12. Próximo paso único recomendado
 
 Confirmar el dataset y guardar una versión limpia del notebook Kaggle con los inputs adjuntos y las tres celdas de arranque. Después, ejecutar una sesión nueva y capturar evidencia de servidor + inferencia + conexión Agenmotor. Mantener el criterio VERIFIED / BLOCKED / NOT TESTED y no declarar integración terminada sin pruebas de cada consumidor.
+
+
+## 13. Arranque de una sola ejecución (preferido)
+
+Se agregó `kaggle/qwen_autostart.py` en el repositorio. Es el flujo consolidado: verifica las dos T4, reutiliza el binario persistido, localiza el GGUF adjunto, lee el secreto, inicia llama-server, espera la carga del modelo, prueba una inferencia real, inicia Cloudflare y muestra la nueva base URL para Agenmotor.
+
+En Kaggle:
+1. Mantener adjuntos el dataset `llama-bin-t4` y el modelo Qwen 30B A3B.
+2. Seleccionar GPU T4 x2 e Internet habilitado.
+3. Abrir `kaggle/qwen_autostart.py` desde GitHub y copiarlo como una única celda (o usar el editor Script de Kaggle).
+4. Ejecutar esa celda. No ejecutar las tres celdas antiguas por separado.
+
+La celda informa errores en el punto exacto y no declara Qwen listo hasta completar una inferencia real. La primera ejecución de una sesión puede tardar por la carga del GGUF de 17,28 GB; no volver a descargar ni recompilar el modelo/binarios si los inputs están adjuntos.
+
+**Límite importante:** Kaggle no inicia una sesión GPU persistente solo por abrir la página del notebook. Se requiere iniciar la sesión y ejecutar el notebook/script. El arranque queda reducido a una única ejecución, pero la GPU y el túnel siguen sujetos al ciclo de vida y límites de Kaggle. La URL Quick Tunnel cambia en cada sesión.
