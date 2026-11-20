@@ -171,6 +171,8 @@ function resolveInferenceBackend(
     openaiApiKey?: string;
     anthropicApiKey?: string;
     ollamaBaseUrl?: string;
+    qwenBaseUrl?: string;
+    qwenApiKey?: string;
     getModelProvider?: (modelId: string) => string | undefined;
   },
 ): InferenceBackend {
@@ -184,6 +186,9 @@ function resolveInferenceBackend(
     if (provider === "conway") return "conway";
     // provider unknown or key not configured — fall through to heuristics
   }
+
+  // Explicit Qwen endpoint from Kaggle / llama.cpp (OpenAI-compatible).
+  if (keys.qwenBaseUrl && keys.qwenApiKey && /^qwen/i.test(model)) return "qwen";
 
   // Heuristic fallback (model not in registry yet)
   if (keys.anthropicApiKey && /^claude/i.test(model)) return "anthropic";
