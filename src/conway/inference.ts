@@ -176,6 +176,9 @@ function resolveInferenceBackend(
     getModelProvider?: (modelId: string) => string | undefined;
   },
 ): InferenceBackend {
+  // Prefer the explicitly configured Qwen endpoint for Qwen model IDs.
+  if (keys.qwenBaseUrl && keys.qwenApiKey && /^qwen/i.test(model)) return "qwen";
+
   // Registry-based routing: most accurate, no name guessing
   if (keys.getModelProvider) {
     const provider = keys.getModelProvider(model);
