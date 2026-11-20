@@ -57,6 +57,8 @@ export function createInferenceClient(
       openaiApiKey,
       anthropicApiKey,
       ollamaBaseUrl,
+      qwenBaseUrl,
+      qwenApiKey,
       getModelProvider,
     });
 
