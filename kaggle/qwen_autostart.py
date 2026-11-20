@@ -27,6 +27,10 @@ SERVER_LOG = ROOT / "server.log"
 TUNNEL_LOG = ROOT / "tunnel.log"
 PORT = 8080
 
+START_TIME = time.time()
+def mark(label):
+    print(f"[{time.time()-START_TIME:6.1f}s] {label}", flush=True)
+
 print("=== TERRACKIA | QWEN AUTO-START ===", flush=True)
 
 # 1) Confirm the two T4 GPUs before starting.
@@ -48,15 +52,18 @@ if not BIN.exists():
         archive.extractall(ROOT)
     assert BIN.exists(), f"No se encontró el binario esperado: {BIN}"
     BIN.chmod(BIN.stat().st_mode | stat.S_IXUSR)
-print("BINARIO: OK", flush=True)
+mark("BINARIO: OK")
 
 # 3) Locate the attached model without downloading it again.
-models = glob.glob(
-    "/kaggle/input/**/Qwen3-30B-A3B-Q4_K_M.gguf", recursive=True
-)
-assert models, "No está adjunto Qwen3-30B-A3B-Q4_K_M.gguf."
-MODEL = models[0]
-print("MODELO:", MODEL, flush=True)
+MODEL_CANDIDATES = [
+    "/kaggle/input/models/qwen-lm/qwen-3/gguf/30b-a3b/1/Qwen3-30B-A3B-Q4_K_M.gguf",
+]
+MODEL = next((p for p in MODEL_CANDIDATES if Path(p).is_file()), None)
+if MODEL is None:
+    models = glob.glob("/kaggle/input/**/Qwen3-30B-A3B-Q4_K_M.gguf", recursive=True)
+    MODEL = models[0] if models else None
+assert MODEL, "No está adjunto Qwen3-30B-A3B-Q4_K_M.gguf."
+mark("MODELO LOCALIZADO")
 
 # 4) Read the API key from Kaggle Secrets; never print it.
 from kaggle_secrets import UserSecretsClient
@@ -90,7 +97,7 @@ def request_json(url, payload=None, auth=True, timeout=30):
         raw = response.read().decode("utf-8", errors="replace")
         return response.status, json.loads(raw) if raw else {}
 
-# 6) Wait for server readiness and verify model listing.
+# 7) Wait for server readiness and verify model listing.
 ready = False
 for _ in range(180):
     try:
@@ -104,9 +111,9 @@ assert ready, f"llama-server no inició. Revisá {SERVER_LOG}"
 
 status, model_data = request_json(f"http://127.0.0.1:{PORT}/v1/models")
 assert status == 200, "No responde /v1/models."
-print("SERVIDOR: READY | MODELOS:", len(model_data.get("data", [])), flush=True)
+mark(f"SERVIDOR READY | MODELOS: {len(model_data.get('data', []))}")
 
-# 7) Verify an actual short inference, not only /health.
+# 8) Verify one short real inference, not only /health.
 chat_payload = {
     "model": model_data.get("data", [{}])[0].get("id", "qwen"),
     "messages": [
@@ -121,38 +128,75 @@ status, chat_data = request_json(
     payload=chat_payload, timeout=180
 )
 answer = chat_data["choices"][0]["message"]["content"]
-print("INFERENCIA:", answer, flush=True)
+mark("INFERENCIA: " + answer)
 assert status == 200 and answer.strip(), "Falló la inferencia de prueba."
 
-# 8) Reuse/download cloudflared, then create a fresh Quick Tunnel.
-if not CF.exists():
+# 6) Start the tunnel while Qwen loads, so both startup tasks overlap.
+# Download cloudflared only when it is not already cached in /kaggle/working.
+if not CF.is_file():
     download_url = (
         "https://github.com/cloudflare/cloudflared/releases/latest/"
         "download/cloudflared-linux-amd64"
     )
     urllib.request.urlretrieve(download_url, str(CF))
     CF.chmod(CF.stat().st_mode | stat.S_IXUSR)
+mark("CLOUDFLARED: BINARIO OK")
 
 subprocess.run(["pkill", "-x", "cloudflared"], check=False)
-time.sleep(1)
 tunnel_log = open(TUNNEL_LOG, "w")
 subprocess.Popen(
     [str(CF), "tunnel", "--no-autoupdate", "--url",
      f"http://127.0.0.1:{PORT}"],
     stdout=tunnel_log, stderr=subprocess.STDOUT, start_new_session=True
 )
+mark("TUNEL: INICIANDO EN PARALELO")
 
+# 7) Wait for server readiness and verify model listing.
+ready = False
+for _ in range(180):
+    try:
+        status, _ = request_json(f"http://127.0.0.1:{PORT}/health", timeout=5)
+        if status == 200:
+            ready = True
+            break
+    except Exception:
+        time.sleep(5)
+assert ready, f"llama-server no inició. Revisá {SERVER_LOG}"
+
+status, model_data = request_json(f"http://127.0.0.1:{PORT}/v1/models")
+assert status == 200, "No responde /v1/models."
+mark(f"SERVIDOR READY | MODELOS: {len(model_data.get('data', []))}")
+
+# 8) Verify one short real inference.
+chat_payload = {
+    "model": model_data.get("data", [{}])[0].get("id", "qwen"),
+    "messages": [
+        {"role": "system", "content": "Respondé siempre en español. Sé breve."},
+        {"role": "user", "content": "Respondé únicamente: OK"}
+    ],
+    "max_tokens": 4,
+    "temperature": 0
+}
+status, chat_data = request_json(
+    f"http://127.0.0.1:{PORT}/v1/chat/completions",
+    payload=chat_payload, timeout=90
+)
+answer = chat_data["choices"][0]["message"]["content"]
+mark("INFERENCIA: " + answer)
+assert status == 200 and answer.strip(), "Falló la inferencia de prueba."
+
+# Resolve the tunnel URL after both processes have been starting concurrently.
 public_url = None
 for _ in range(60):
     if TUNNEL_LOG.exists():
         log_text = TUNNEL_LOG.read_text(errors="ignore")
-        match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", log_text)
+        match = re.search(r"https://[a-z0-9-]+\\.trycloudflare\\.com", log_text)
         if match:
             public_url = match.group(0)
             break
     time.sleep(2)
-
 assert public_url, f"No se detectó el túnel. Revisá {TUNNEL_LOG}."
+mark("TUNEL: READY")
 print("\n=== QWEN LISTO ===", flush=True)
 print("BASE URL PARA AGENMOTOR:", public_url + "/v1", flush=True)
 print("La URL cambia en cada sesión. No guardarla en GitHub.", flush=True)
