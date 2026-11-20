@@ -146,7 +146,7 @@ public_url = None
 for _ in range(60):
     if TUNNEL_LOG.exists():
         log_text = TUNNEL_LOG.read_text(errors="ignore")
-        match = re.search(r"https://[a-z0-9-]+\\.trycloudflare\\.com", log_text)
+        match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", log_text)
         if match:
             public_url = match.group(0)
             break
