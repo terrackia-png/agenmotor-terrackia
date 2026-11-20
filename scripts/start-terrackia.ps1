@@ -220,7 +220,7 @@ try {
         Write-PortDiagnostics "http://127.0.0.1:8788/health" "Agenmotor/Terry API antes del arranque"
         $SupervisorPath = Join-Path $RepoRoot "run-terrackia.cjs"
         if (-not (Test-Path $SupervisorPath)) { throw "No se encontró el supervisor local: $SupervisorPath" }
-        $AgenmotorPid = Start-ManagedProcess "Agenmotor-supervisor" $Node @("run-terrackia.cjs", "--run-local") $RepoRoot
+        $AgenmotorPid = Start-ManagedProcess "Agenmotor-supervisor" $Node @("run-terrackia.cjs", "--run") $RepoRoot
         # Do not block the approval console on a native SQLite startup failure.
         $AgenmotorReady = Wait-HttpEndpoint "http://127.0.0.1:8788/health" 90 "Agenmotor/Terry API"
         if (-not $AgenmotorReady) {
