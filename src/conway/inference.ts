@@ -102,10 +102,12 @@ export function createInferenceClient(
     const openAiLikeApiUrl =
       backend === "openai" ? "https://api.openai.com" :
       backend === "ollama" ? (ollamaBaseUrl as string).replace(/\/$/, "") :
+      backend === "qwen" ? (qwenBaseUrl as string).replace(/\/v1\/?$/, "") :
       apiUrl;
     const openAiLikeApiKey =
       backend === "openai" ? (openaiApiKey as string) :
       backend === "ollama" ? "ollama" :
+      backend === "qwen" ? (qwenApiKey as string) :
       apiKey;
 
     return chatViaOpenAiCompatible({
