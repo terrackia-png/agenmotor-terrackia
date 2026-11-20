@@ -36,7 +36,9 @@ type InferenceBackend = "conway" | "openai" | "anthropic" | "ollama" | "qwen";
 export function createInferenceClient(
   options: InferenceClientOptions,
 ): InferenceClient {
-  const { apiUrl, apiKey, openaiApiKey, anthropicApiKey, ollamaBaseUrl, getModelProvider } = options;\n  const qwenBaseUrl = process.env.QWEN_BASE_URL;\n  const qwenApiKey = process.env.QWEN_API_KEY;
+  const { apiUrl, apiKey, openaiApiKey, anthropicApiKey, ollamaBaseUrl, getModelProvider } = options;
+  const qwenBaseUrl = process.env.QWEN_BASE_URL;
+  const qwenApiKey = process.env.QWEN_API_KEY;
   const httpClient = new ResilientHttpClient({
     baseTimeout: INFERENCE_TIMEOUT_MS,
     retryableStatuses: [429, 500, 502, 503, 504],
@@ -173,7 +175,8 @@ function resolveInferenceBackend(
   // Registry-based routing: most accurate, no name guessing
   if (keys.getModelProvider) {
     const provider = keys.getModelProvider(model);
-    if (provider === "qwen" && keys.qwenBaseUrl && keys.qwenApiKey) return "qwen";\n    if (provider === "ollama" && keys.ollamaBaseUrl) return "ollama";
+    if (provider === "qwen" && keys.qwenBaseUrl && keys.qwenApiKey) return "qwen";
+    if (provider === "ollama" && keys.ollamaBaseUrl) return "ollama";
     if (provider === "anthropic" && keys.anthropicApiKey) return "anthropic";
     if (provider === "openai" && keys.openaiApiKey) return "openai";
     if (provider === "conway") return "conway";
@@ -324,7 +327,8 @@ async function chatViaAnthropic(params: {
 
   const textContent = textBlocks
     .map((block: any) => String(block.text || ""))
-    .join("\n")
+    .join("
+")
     .trim();
 
   if (!textContent && !toolCalls?.length) {
@@ -369,7 +373,8 @@ function transformMessagesForAnthropic(
       // Merge consecutive user messages
       const last = transformed[transformed.length - 1];
       if (last && last.role === "user" && typeof last.content === "string") {
-        last.content = last.content + "\n" + msg.content;
+        last.content = last.content + "
+" + msg.content;
         continue;
       }
       transformed.push({
@@ -432,7 +437,9 @@ function transformMessagesForAnthropic(
   }
 
   return {
-    system: systemParts.length > 0 ? systemParts.join("\n\n") : undefined,
+    system: systemParts.length > 0 ? systemParts.join("
+
+") : undefined,
     messages: transformed,
   };
 }
