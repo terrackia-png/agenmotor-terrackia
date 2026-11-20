@@ -115,9 +115,11 @@ function redactApprovalValue(key: string, value: unknown): unknown {
     if (value.length > 50_000) {
       throw new Error("TOOL_APPROVAL_PREVIEW_TOO_LARGE: split this action into smaller reviewable operations.");
     }
+    const authAssignment = /(["']?(?:api.?key|access.?key|private.?key|credentials?|token|password|secret|authorization|cookie|session|signature)["']?\s*[=:]\s*)["']?(?:Bearer|Basic)\s+[^"'\s;&]+["']?/gi;
+    const valueAssignment = /(["']?(?:api.?key|access.?key|private.?key|credentials?|token|password|secret|authorization|cookie|session|signature)["']?\s*[=:]\s*)["']?[^"'\s;&]+["']?/gi;
     return value
-      .replace(/((?:api.?key|access.?key|token|password|secret|authorization|cookie|session|signature)\s*[=:]\s*)(?:Bearer|Basic)\s+[^\s;&]+/gi, "$1[REDACTED]")
-      .replace(/((?:api.?key|access.?key|token|password|secret|authorization|cookie|session|signature)\s*[=:]\s*)[^\s;&]+/gi, "$1[REDACTED]")
+      .replace(authAssignment, "$1[REDACTED]")
+      .replace(valueAssignment, "$1[REDACTED]")
       .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
       .replace(/Basic\s+[A-Za-z0-9+/=]+/gi, "Basic [REDACTED]")
       .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/gi, "$1[REDACTED]@");
