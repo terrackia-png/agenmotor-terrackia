@@ -1,0 +1,15 @@
+{
+  "id": "T010",
+  "created": "2026-11-21T10:00:00",
+  "priority": 4,
+  "status": "pending",
+  "prompt": "Diagnóstico: comandos reales para compilar, verificar tipos y correr pruebas, requisitos previos y limitaciones. No instales ni modifiques nada.",
+  "files": [
+    "package.json",
+    "tsconfig.json"
+  ],
+  "write_to": null,
+  "critical": false,
+  "approved": false,
+  "attempts": 0
+}
