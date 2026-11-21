@@ -1,6 +1,6 @@
 # Terrackia — Trabajo en proceso
 
-**Última actualización:** 2026-11-19  
+**Última actualización:** 2026-11-21  
 **Rama de seguimiento:** `seguimiento/terrackia-diario`  
 **Rama de código observada:** `fix/qwen-constructor-dev-api-windows-20261117`
 
@@ -74,3 +74,40 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 ### Seguridad
 
 - [VERIFICADO] En esta revisión no se tocaron secretos, credenciales, permisos, configuraciones administrativas, ramas de producto ni servicios externos. Solo se actualiza esta documentación de seguimiento.
+
+
+## 2026-11-21 — Revisión diaria de PR #16/#17 y evidencia nueva
+
+### TRABAJO EN PROCESO
+
+- [VERIFICADO] Las cuatro ramas de la pila y seguimiento existen en GitHub. PR #16 mantiene head `fix/qwen-builder-windows-file-verification` en `be3057ea5c3ea43c0f90e5189dcd3f181c99e406` y base `feat/qwen-builder-runtime-boot-20261115` en `b7b1a849892a14536f37d6f45526b8094cbbed16`. La comparación confirma 16 commits ahead, 0 behind y merge-base igual a la base.
+- [VERIFICADO] PR #17 mantiene head `fix/terry-approval-qwen-constructor-boundary` en `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4` y base `fix/qwen-builder-windows-file-verification` en `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`. La comparación confirma 17 commits ahead, 0 behind y merge-base igual a la base.
+- [BLOQUEADO] PR #16 y PR #17 continúan abiertos; no están integrados. Las comparaciones no muestran divergencia, pero la consulta actual no devolvió el campo `mergeable`; por tanto, no se certifica ausencia de conflictos.
+- [BLOQUEADO] CI de PR #16: run [43686378977](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977), cinco jobs terminados en `failure`; todos devuelven `steps=[]` y `logs_url=null`. CI de PR #17: run [43687670604](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604), cinco jobs también en `failure`, con `steps=[]` y `logs_url=null`. Los estados combinados de ambos commits no devolvieron checks verdes. No se considera CI ejecutada ni aprobada. La respuesta actual de jobs no expone `runner_id`; el registro anterior del 20-11 documenta `runner_id=0`.
+- [VERIFICADO] El script remoto de la rama PR #17 configura `TERRACKIA_QWEN_BUILDER_ENABLED=true`, workspace e instrucción; también activa `TERRACKIA_LOCAL_ONLY=true` y apunta a `http://127.0.0.1:8080/v1`.
+- [VERIFICADO] `src/index.ts` inicializa `QwenBuilderService` sobre la misma SQLite de Agenmotor y lanza su ciclo independiente de polling. La cola selecciona solo tareas `pending` con `execution_scope='local_write'` y dependencias completadas.
+- [VERIFICADO] El orquestador aplica `filterTasksOwnedByQwen` y el `LocalWorkerPool` rechaza dispatch directo de `local_write` cuando el constructor está habilitado.
+- [VERIFICADO] `TerryBridge` exige aprobación para scopes distintos de `local_analysis` y `local_read`; genera token aleatorio, almacena hash y vencimiento de cinco minutos, compara con `timingSafeEqual`, consume el token al aprobar y deja `blocked` al rechazar. El script, el servidor TERRY y el puente usan `AGENMOTOR_HOME/terry-secure-token` mediante `TERRY_TOKEN_FILE`.
+- [VERIFICADO] Zero-Spend incluye denegación de `transfer_credits`, `fund_child`, `x402_fetch`, `topup`, `create_payment` y `start_checkout`; el servidor HTTP bloquea métodos distintos de GET bajo `/v1/gateway/` en local-only y el runtime rechaza `startCheckout`.
+- [BLOQUEADO] La prueba de Zero-Spend de `financial.test.ts` ejercita explícitamente solo `transfer_credits`, `x402_fetch` y `fund_child`. No hay casos individuales en esa prueba para `topup`, `create_payment` ni `start_checkout`.
+- [BLOQUEADO] Se detectó una ruta de escritura fuera del flujo de aprobación: `terry-http-server.ts` expone POST autenticados para `/v1/research/flowkit-draft`, `/v1/commercial/product-drafts` y `/v1/commercial/campaign-drafts`; llaman directamente a los motores de producto/marketing. `createProductDraft` y `createCampaignDraft` persisten registros en SQLite. Estas rutas no pasan por `TerryBridge.submitTask` ni consumen token humano de un solo uso. La ruta de sales-page también genera contenido directamente. Debe protegerse este camino o definirse y documentarse una excepción explícita antes de afirmar que toda escritura local está aprobada.
+- [BLOQUEADO] La evidencia aportada en esta conversación confirma que el archivo local `scripts/start-terrackia.ps1` falla al parsear: línea 278, columna 27 (cadena sin terminar), con errores en cascada en línea 109 (llave) y línea 287 (Catch/Finally). La instrucción visible en la línea 278 parece bien formada; varias cadenas anteriores aparecen con mojibake. La causa raíz no está aislada y no se modificó el script.
+- [BLOQUEADO] El script remoto continúa configurado para `C:\\llama.cpp\\...`, loopback local y `-ngl 0`; el runtime local-only rechaza URLs Qwen no-loopback. Esta rama no demuestra conexión a Kaggle ni uso de dos Tesla T4.
+- [NO PROBADO] Parseo del script en el PC, arranque de servicios, build real de UI, tarea integral con un mismo task ID desde interfaz/orquestador/worker/Qwen, expiración y token cruzado, pruebas negativas de las tres herramientas financieras faltantes y cobertura de aprobación de los endpoints comerciales.
+- [VERIFICADO] También aparecen abiertos PR #18 (interfaz independiente Qwen Constructor, puente loopback en puerto 4179; su descripción declara tokens pendientes en memoria) y PR #19 (pool de proveedores de inferencia). Son líneas separadas, no forman parte de la pila #16/#17 y no se consideran integradas en el destino solicitado.
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Revisión de estado de PR #16/#17, ramas, commits, comparación de ancestry, archivos modificados, workflows, jobs y pasos de CI.
+- [VERIFICADO] Revisión estática de activación Qwen, propiedad de tareas, aprobación TERRY, ruta del token, reglas Zero-Spend, mutaciones del gateway y endpoints comerciales.
+- [VERIFICADO] Lectura de `docs/TRABAJO_EN_PROCESO.md`, `docs/TRABAJO_REALIZADO.md` y `docs/REVISION_DIARIA_TEMPLATE.md`; contraste con la salida del parser local aportada en esta conversación.
+- [VERIFICADO] No se hicieron merges, despliegues, cambios de código de producto, cambios en ramas de desarrollo, ejecución local, pruebas en Kaggle ni operaciones financieras/externas. Esta entrada documenta evidencia; no acredita ejecución.
+
+### Evidencia GitHub
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Comparación PR #16: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification
+- Comparación PR #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- CI PR #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI PR #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
