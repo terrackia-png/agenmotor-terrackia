@@ -2,11 +2,12 @@
   "id": "T001",
   "created": "2026-11-21T05:40:00",
   "priority": 5,
-  "status": "pending",
-  "prompt": "Explic\u00e1 en 3 l\u00edneas qu\u00e9 hace un archivo .gitignore.",
+  "status": "running",
+  "prompt": "Explicá en 3 líneas qué hace un archivo .gitignore.",
   "files": [],
   "write_to": null,
   "critical": false,
   "approved": false,
-  "attempts": 0
+  "attempts": 1,
+  "updated": "2026-11-21T05:34:05+00:00"
 }
