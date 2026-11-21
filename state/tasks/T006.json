@@ -1,0 +1,15 @@
+{
+  "id": "T006",
+  "created": "2026-11-21T10:00:00",
+  "priority": 2,
+  "status": "pending",
+  "prompt": "Diagnóstico: determiná si el agente principal, los workers y el orquestador usan el cliente local de Qwen o algún otro proveedor. Matriz con componente, función de inferencia, proveedor efectivo, evidencia y prueba pendiente. No modifiques código.",
+  "files": [
+    "src/index.ts",
+    "src/orchestration/local-worker.ts"
+  ],
+  "write_to": null,
+  "critical": false,
+  "approved": false,
+  "attempts": 0
+}
