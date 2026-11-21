@@ -2,7 +2,7 @@
   "id": "T009",
   "created": "2026-11-21T10:00:00",
   "priority": 3,
-  "status": "running",
+  "status": "done",
   "prompt": "Diagnóstico del worker local: que una tarea solo se marque completada si terminó, que los errores no se registren como éxitos y que los artefactos informados existan. Devolvé casos de prueba para éxito, error de herramienta, interrupción y fallo al persistir.",
   "files": [
     "src/orchestration/local-worker.ts",
@@ -12,5 +12,7 @@
   "critical": false,
   "approved": false,
   "attempts": 1,
-  "updated": "2026-11-21T05:55:44+00:00"
+  "updated": "2026-11-21T05:56:19+00:00",
+  "error": null,
+  "completed": "2026-11-21T05:56:19+00:00"
 }
