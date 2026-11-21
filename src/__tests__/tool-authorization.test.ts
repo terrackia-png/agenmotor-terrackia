@@ -82,6 +82,8 @@ describe("central one-use tool authorization", () => {
         "privateKey=inline-private-key-secret",
         "credential=inline-credential-secret",
         "credentials=inline-credentials-secret",
+        "password=\"inline-password-with spaces\"",
+        "'credentials': 'inline-credentials-with spaces'",
         "\"Authorization\": \"Bearer inline-json-bearer-secret\"",
         "\"privateKey\":\"inline-json-private-key-secret\"",
       ].join("; "),
@@ -101,10 +103,10 @@ describe("central one-use tool authorization", () => {
         { "x-api-key": "[REDACTED]" },
         { password: "[REDACTED]" },
       ],
-      note: "password=[REDACTED]; Authorization: [REDACTED]; privateKey=[REDACTED]; credential=[REDACTED]; credentials=[REDACTED]; \"Authorization\": [REDACTED]; \"privateKey\":[REDACTED]",
+      note: "password=[REDACTED]; Authorization: [REDACTED]; privateKey=[REDACTED]; credential=[REDACTED]; credentials=[REDACTED]; \"Authorization\": [REDACTED]; \"privateKey\":[REDACTED]; password=[REDACTED]; 'credentials': [REDACTED]",
     });
     const preview = JSON.stringify(approval.args);
-    for (const secret of ["api-secret-value", "nested-secret", "header-secret", "password-secret", "inline-secret", "inline-bearer-secret", "inline-private-key-secret", "inline-credential-secret", "inline-credentials-secret", "inline-json-bearer-secret", "inline-json-private-key-secret"]) {
+    for (const secret of ["api-secret-value", "nested-secret", "header-secret", "password-secret", "inline-secret", "inline-bearer-secret", "inline-private-key-secret", "inline-credential-secret", "inline-credentials-secret", "inline-json-bearer-secret", "inline-json-private-key-secret", "inline-password-with spaces", "inline-credentials-with spaces"]) {
       expect(preview).not.toContain(secret);
     }
   });
