@@ -2,7 +2,7 @@
   "id": "T007",
   "created": "2026-11-21T10:00:00",
   "priority": 2,
-  "status": "running",
+  "status": "done",
   "prompt": "Diagnóstico: matriz de herramienta, riesgo, control existente, evidencia y caso de prueba faltante, para operaciones que escriben archivos, ejecutan comandos, transfieren créditos, publican o modifican configuración protegida. No implementes cambios.",
   "files": [
     "src/agent/tools.ts",
@@ -12,5 +12,7 @@
   "critical": false,
   "approved": false,
   "attempts": 1,
-  "updated": "2026-11-21T05:54:32+00:00"
+  "updated": "2026-11-21T05:55:09+00:00",
+  "error": null,
+  "completed": "2026-11-21T05:55:09+00:00"
 }
