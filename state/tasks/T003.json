@@ -1,0 +1,15 @@
+{
+  "id": "T003",
+  "created": "2026-11-21T10:00:00",
+  "priority": 1,
+  "status": "pending",
+  "prompt": "Analizá el cliente HTTP del runner. Creá pruebas con respuestas simuladas: solo dirección local de Qwen, rechazo de destinos externos, manejo de errores de conexión y respuestas HTTP inválidas. Sin conexiones reales ni credenciales. No modifiques archivos existentes ni debilites reglas. Usá solo funciones y dependencias que realmente aparezcan en el código; si no podés confirmar algo, marcalo como no verificado.",
+  "files": [
+    "qwen_builder/runner.py",
+    "qwen_builder/policy.py"
+  ],
+  "write_to": "qwen_builder/tests/test_runner_http_safety.py",
+  "critical": false,
+  "approved": false,
+  "attempts": 0
+}
