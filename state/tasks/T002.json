@@ -2,7 +2,7 @@
   "id": "T002",
   "created": "2026-11-21T10:00:00",
   "priority": 1,
-  "status": "awaiting_approval",
+  "status": "running",
   "prompt": "Creá pruebas unitarias que verifiquen: rechazo de rutas fuera del repo, de enlaces simbólicos, de sobrescritura de archivos existentes y de rutas protegidas. No modifiques archivos existentes ni debilites reglas. Usá solo funciones y dependencias que realmente aparezcan en el código; si no podés confirmar algo, marcalo como no verificado.",
   "files": [
     "qwen_builder/policy.py",
@@ -11,6 +11,6 @@
   "write_to": "qwen_builder/tests/test_policy_boundaries.py",
   "critical": false,
   "approved": true,
-  "attempts": 0,
-  "updated": "2026-11-21T05:52:36+00:00"
+  "attempts": 1,
+  "updated": "2026-11-21T12:13:46+00:00"
 }
