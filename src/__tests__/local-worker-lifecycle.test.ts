@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LocalWorkerPool } from "../orchestration/local-worker.js";
+import { LocalWorkerPool, isProtectedWorkspaceWritePath } from "../orchestration/local-worker.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -16,6 +16,28 @@ function createTask(id: string): any {
     metadata: { timeoutMs: 30_000 },
   };
 }
+
+describe("LocalWorkerPool workspace write protection", () => {
+  it.each([
+    "src/orchestration/terry-bridge.ts",
+    "src/orchestration/jarvis-bridge.ts",
+    "src/agent/tool-authorization.ts",
+    ".github/workflows/ci.yml",
+    ".env.local",
+    "keys/private-key.pem",
+    "certs/client.key",
+    "keys/private-key",
+  ])("blocks protected path %s", (filePath) => {
+    expect(isProtectedWorkspaceWritePath(filePath)).toBe(true);
+  });
+
+  it.each(["src/features/report.ts", "docs/key-rotation.md"])(
+    "allows ordinary workspace path %s",
+    (filePath) => {
+      expect(isProtectedWorkspaceWritePath(filePath)).toBe(false);
+    },
+  );
+});
 
 describe("LocalWorkerPool lifecycle", () => {
   it("bounds concurrency, exposes worker state, and cancels an in-flight inference", async () => {

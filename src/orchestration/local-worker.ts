@@ -52,6 +52,30 @@ function localExec(command: string, timeoutMs: number, signal?: AbortSignal): Pr
   });
 }
 
+const PROTECTED_WORKSPACE_WRITE_NAMES = new Set([
+  ".env", ".npmrc", ".netrc", ".pypirc", "wallet.json", "automaton.json", "config.json",
+  "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json", "secrets.json", "state.db",
+  "constitution.md", "soul.md", "injection-defense.ts", "policy-engine.ts",
+  "tool-authorization.ts", "audit-log.ts", "tools.ts", "local-mode.ts",
+  "local-worker.ts", "gateway.ts", "types.ts", "package.json", "pnpm-lock.yaml",
+  "index.ts", "loop.ts", "task-graph.ts", "jarvis-bridge.ts", "terry-bridge.ts", "database.ts",
+]);
+const PROTECTED_WORKSPACE_WRITE_DIRECTORIES = new Set([
+  ".git", ".automaton", ".github", ".ssh", ".gnupg", "secrets", "credentials",
+  "policy-rules", "policy-engine", "injection-defense", "self-mod",
+]);
+
+export function isProtectedWorkspaceWritePath(relativePath: string): boolean {
+  const segments = relativePath.split(/[\\\\/]+/).filter(Boolean).map((part) => part.toLowerCase());
+  const basename = segments[segments.length - 1] || "";
+  return segments.some((part) =>
+    PROTECTED_WORKSPACE_WRITE_NAMES.has(part) || part === ".env" || part.startsWith(".env."),
+  ) || segments.some((part) => PROTECTED_WORKSPACE_WRITE_DIRECTORIES.has(part))
+    || basename.startsWith("private-key")
+    || basename.endsWith(".key")
+    || basename.endsWith(".pem");
+}
+
 async function localWriteFile(filePath: string, content: string): Promise<void> {
   const root = await fs.realpath(process.cwd());
   const candidate = path.resolve(root, filePath);
@@ -59,17 +83,7 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error("Blocked: write path is outside the workspace");
   }
-  const segments = relative.split(path.sep).map((part) => part.toLowerCase());
-  const protectedNames = new Set([
-    ".env", ".npmrc", ".netrc", ".pypirc", "wallet.json", "automaton.json", "config.json",
-    "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json", "secrets.json", "state.db",
-    "constitution.md", "soul.md", "injection-defense.ts", "policy-engine.ts",
-    "tool-authorization.ts", "audit-log.ts", "tools.ts", "local-mode.ts",
-    "local-worker.ts", "gateway.ts", "types.ts", "package.json", "pnpm-lock.yaml",
-    "index.ts", "loop.ts", "task-graph.ts", "jarvis-bridge.ts", "database.ts",
-  ]);
-  if (segments.some((part) => protectedNames.has(part) || part === ".env" || part.startsWith(".env."))
-    || segments.some((part) => [".git", ".automaton", ".github", ".ssh", ".gnupg", "secrets", "credentials", "policy-rules", "policy-engine", "injection-defense", "self-mod"].includes(part))) {
+  if (isProtectedWorkspaceWritePath(relative)) {
     throw new Error("Blocked: protected workspace path");
   }
 
