@@ -2,13 +2,13 @@
   "id": "T001",
   "created": "2026-11-21T05:40:00",
   "priority": 5,
-  "status": "running",
+  "status": "failed",
   "prompt": "Explicá en 3 líneas qué hace un archivo .gitignore.",
   "files": [],
   "write_to": null,
   "critical": false,
   "approved": false,
   "attempts": 3,
-  "updated": "2026-11-21T05:34:37+00:00",
+  "updated": "2026-11-21T05:34:38+00:00",
   "error": "RuntimeError: Qwen HTTP 401: {\"error\":{\"message\":\"Invalid API Key\",\"type\":\"authentication_error\",\"code\":401}}"
 }
