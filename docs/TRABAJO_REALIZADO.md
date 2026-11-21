@@ -62,3 +62,39 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 - CI PR #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977.
 - CI PR #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604.
 - Estado: revisión remota de código y documentación; no se ejecutaron tests, procesos locales, Kaggle, pagos, publicaciones ni operaciones externas.
+
+
+## 2026-11-21 — Revisión de evidencia GitHub y conversación
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Consultados PR #16 y #17: ambos continúan abiertos. PR #16 conserva head `be3057ea5c3ea43c0f90e5189dcd3f181c99e406` y base `b7b1a849892a14536f37d6f45526b8094cbbed16`; PR #17 conserva head `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4` y base `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`. Las comparaciones mantienen 16/17 commits ahead y cero behind.
+- [VERIFICADO] Inspeccionados los cinco jobs de cada ejecución de CI. Todos terminaron en failure y no tienen pasos ni logs disponibles; no se declara CI verde.
+- [VERIFICADO] Revisado el código de Qwen Builder, cola SQLite, orquestador, workers, TERRY Bridge/HTTP, puente Base44, reglas financieras, gateway, motores comerciales y workflow CI.
+- [VERIFICADO] Confirmado por código el cableado estático del constructor Qwen y la exclusión de `local_write` de los workers; también el circuito de token de un solo uso y rechazo bloqueado.
+- [VERIFICADO] Identificada una brecha de revisión: los endpoints HTTP comerciales/de research generan borradores directamente y algunos persisten en SQLite sin usar el flujo de aprobación de tareas. Se registra como bloqueo hasta protegerlos o documentar una excepción.
+- [VERIFICADO] Contrastada la nueva salida de PowerShell que aportó la usuaria: parser falla en línea 278 y reporta errores estructurales en 109 y 287; la causa raíz sigue sin determinarse.
+- [VERIFICADO] Leídos los tres documentos de seguimiento, incluida la plantilla diaria.
+- [VERIFICADO] Documentada esta revisión en la rama `seguimiento/terrackia-diario`, preservando las entradas anteriores.
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR #16 y #17 no están integrados; la CI remota no ejecutó pasos y sigue en failure.
+- [BLOQUEADO] El script local no pasa el parser; no se aplicó corrección porque el fragmento disponible no identifica la causa.
+- [BLOQUEADO] La conexión a Kaggle/T4 no está demostrada; el script remoto y el runtime revisados siguen limitados a Qwen loopback local.
+- [BLOQUEADO] Los endpoints de borradores comerciales/de research no pasan por la aprobación humana de un solo uso.
+- [BLOQUEADO] La cobertura de prueba Zero-Spend explícita no incluye `topup`, `create_payment` ni `start_checkout`.
+- [NO PROBADO] Prueba integral en PC, CI verde con pasos ejecutados, build real de UI, expiración/token cruzado y verificación de las rutas comerciales protegidas.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- PR #16 head: https://github.com/terrackia-png/agenmotor-terrackia/commit/be3057ea5c3ea43c0f90e5189dcd3f181c99e406
+- PR #17 head: https://github.com/terrackia-png/agenmotor-terrackia/commit/b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+### Seguridad
+
+- [VERIFICADO] No se modificaron código de producto, ramas de desarrollo, secretos, credenciales, permisos ni configuraciones administrativas. No hubo merge, despliegue, pago, publicación ni llamada externa.
