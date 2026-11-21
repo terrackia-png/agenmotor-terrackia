@@ -2,7 +2,7 @@
   "id": "T011",
   "created": "2026-11-21T10:00:00",
   "priority": 4,
-  "status": "pending",
+  "status": "awaiting_approval",
   "prompt": "Creá un script Python independiente que verifique el endpoint OpenAI-compatible local de Qwen: disponibilidad, consulta de modelos, respuesta a un mensaje breve y formato válido. Solo endpoint local, sin claves en el código, sin servicios externos, sin escribir en el repo. Debe fallar con códigos de salida claros.",
   "files": [
     "src/inference/provider-registry.ts",
@@ -11,5 +11,6 @@
   "write_to": "scripts/verify-qwen-local.py",
   "critical": false,
   "approved": false,
-  "attempts": 0
+  "attempts": 0,
+  "updated": "2026-11-21T05:56:44+00:00"
 }
