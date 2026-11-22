@@ -87,6 +87,11 @@ describe("central one-use tool authorization", () => {
         "\"Authorization\": \"Bearer inline-json-bearer-secret\"",
         "\"privateKey\":\"inline-json-private-key-secret\"",
       ].join("; "),
+      payload: [
+        "-----BEGIN OPENSSH PRIVATE KEY-----\ninline-openssh-private-key-material\n-----END OPENSSH PRIVATE KEY-----",
+        "-----BEGIN RSA PRIVATE KEY-----\ninline-rsa-private-key-material\n-----END RSA PRIVATE KEY-----",
+        "-----BEGIN PRIVATE KEY-----\ninline-pkcs8-private-key-material\n-----END PRIVATE KEY-----",
+      ].join("\n"),
     };
 
     const request = authorizeToolAction(db.raw, "publish_product", args);
@@ -104,26 +109,43 @@ describe("central one-use tool authorization", () => {
         { password: "[REDACTED]" },
       ],
       note: "password=[REDACTED]; Authorization: [REDACTED]; privateKey=[REDACTED]; credential=[REDACTED]; credentials=[REDACTED]; \"Authorization\": [REDACTED]; \"privateKey\":[REDACTED]; password=[REDACTED]; 'credentials': [REDACTED]",
+      payload: [
+        "-----BEGIN OPENSSH PRIVATE KEY-----[REDACTED]-----END OPENSSH PRIVATE KEY-----",
+        "-----BEGIN RSA PRIVATE KEY-----[REDACTED]-----END RSA PRIVATE KEY-----",
+        "-----BEGIN PRIVATE KEY-----[REDACTED]-----END PRIVATE KEY-----",
+      ].join("\n"),
     });
     const preview = JSON.stringify(approval.args);
-    for (const secret of ["api-secret-value", "nested-secret", "header-secret", "password-secret", "inline-secret", "inline-bearer-secret", "inline-private-key-secret", "inline-credential-secret", "inline-credentials-secret", "inline-json-bearer-secret", "inline-json-private-key-secret", "inline-password-with spaces", "inline-credentials-with spaces"]) {
+    for (const secret of ["api-secret-value", "nested-secret", "header-secret", "password-secret", "inline-secret", "inline-bearer-secret", "inline-private-key-secret", "inline-credential-secret", "inline-credentials-secret", "inline-json-bearer-secret", "inline-json-private-key-secret", "inline-password-with spaces", "inline-credentials-with spaces", "inline-openssh-private-key-material", "inline-rsa-private-key-material", "inline-pkcs8-private-key-material"]) {
       expect(preview).not.toContain(secret);
     }
   });
 
-  it("allows only local build and test commands without approval", () => {
+  it("allows only read-only inspection and TypeScript typechecking without approval", () => {
     db = createTestDb();
-    expect(isSafeLocalCommand("pnpm run build")).toBe(true);
-    expect(isSafeLocalCommand("pnpm test")).toBe(true);
+    expect(isSafeLocalCommand("pnpm run typecheck")).toBe(true);
+    expect(isSafeLocalCommand("pnpm exec tsc --noEmit")).toBe(true);
     expect(isSafeLocalCommand("git status --short")).toBe(true);
+    expect(isSafeLocalCommand("pnpm run build")).toBe(false);
+    expect(isSafeLocalCommand("pnpm test")).toBe(false);
+    expect(isSafeLocalCommand("pnpm exec vitest run")).toBe(false);
+    expect(isSafeLocalCommand("npm test")).toBe(false);
+    expect(isSafeLocalCommand("npm run build")).toBe(false);
     expect(isSafeLocalCommand("git push origin main")).toBe(false);
     expect(isSafeLocalCommand("curl https://example.com")).toBe(false);
     expect(isSafeLocalCommand("pnpm test && curl https://evil.example")).toBe(false);
-    expect(authorizeToolAction(db.raw, "exec", { command: "pnpm run build" }, {
-      taskId: "local-test",
+    expect(authorizeToolAction(db.raw, "exec", { command: "pnpm run typecheck" }, {
+      taskId: "local-typecheck",
       allowSafeLocalExec: true,
     }).allowed).toBe(true);
-    expect(listToolApprovals(db.raw)).toHaveLength(0);
+    const testRequest = authorizeToolAction(db.raw, "exec", { command: "pnpm test" }, {
+      taskId: "local-test",
+      allowSafeLocalExec: true,
+    });
+    expect(testRequest.allowed).toBe(false);
+    if (testRequest.allowed) throw new Error("expected test execution approval");
+    expect(testRequest.approvalId).toBeTruthy();
+    expect(listToolApprovals(db.raw)).toHaveLength(1);
   });
 
   it("classifies future publication and outbound-payment tools while leaving incoming sale records autonomous", () => {
