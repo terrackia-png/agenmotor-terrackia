@@ -98,3 +98,40 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 ### Seguridad
 
 - [VERIFICADO] No se modificaron código de producto, ramas de desarrollo, secretos, credenciales, permisos ni configuraciones administrativas. No hubo merge, despliegue, pago, publicación ni llamada externa.
+
+
+## 2026-11-22 — Revisión diaria de evidencias nuevas
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Revisión de solo lectura de PR #16 y #17: ambos siguen abiertos, en borrador y sin merge; se mantienen las bases apiladas correctas y los mismos heads/commits del 21-11.
+- [VERIFICADO] Consultados los dos workflow runs, sus diez jobs, los pasos individuales y los estados combinados. Todos los jobs devuelven lista de pasos vacía y logs nulos; no existe CI verde ni evidencia de ejecución de los checks.
+- [VERIFICADO] Revisado el workflow CI en el head del PR #17: contiene jobs para Node 22/24, Windows/SQLite/parseo PowerShell, security audit y build de UI/puente. Solo se verificó la configuración declarada.
+- [VERIFICADO] Identificado el commit [ac8d04c](https://github.com/terrackia-png/agenmotor-terrackia/commit/ac8d04c1b562ca79b85d66b1dff4d8cb583e81a5), que coincide con el HEAD actual de `main` y registra actividad del Qwen Runner. La comparación con la rama de integración muestra divergencia; este commit no es una integración de PR #16/#17.
+- [VERIFICADO] Revisados los estados de tareas T001–T011 y sus resultados relevantes en `main`. T001 falló por HTTP 401; T002 fue marcado done tras aprobación, pero el archivo generado es JSON cercado dentro de un `.py` y declara las pruebas no verificadas; T003/T005/T011 permanecen esperando aprobación; T010 es un informe, no una ejecución de pruebas.
+- [VERIFICADO] Confirmado que las rutas `qwen_builder/policy.py` y `qwen_builder/runner.py` no existen en el HEAD de `main` consultado, aunque T002 las enumera como insumos. No se atribuye a T002 cobertura ejecutable.
+- [VERIFICADO] Se conservaron las categorías separadas TRABAJO EN PROCESO y TRABAJO REALIZADO y se usó la plantilla diaria como estructura de revisión.
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR #16 y #17 no están integrados; la CI sigue en failure sin pasos ejecutados ni logs.
+- [BLOQUEADO] El Qwen Runner dejó actividad registrada en `main`, pero T002 no entregó un test Python ejecutable y T001 registró error 401. Esto no valida inferencia ni pruebas funcionales.
+- [BLOQUEADO] Continúan sin resolver el bypass de aprobación de los endpoints de borradores, la cobertura de las tres herramientas financieras restantes, el parser PowerShell local y la conexión real a Kaggle/T4.
+- [NO PROBADO] Ejecución real de Qwen en PC/Kaggle, build/test local, prueba integral con un mismo task ID y uso efectivo del modelo en agente principal/orquestador/workers.
+
+### Seguridad
+
+- [VERIFICADO] No se modificaron secretos, credenciales, permisos, configuración administrativa, código de producto ni ramas de desarrollo. No se realizó merge, despliegue, pago, publicación ni acción externa.
+- [VERIFICADO] No se aprobó ni ejecutó ninguna tarea que permaneciera en `awaiting_approval`.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Commit Runner: https://github.com/terrackia-png/agenmotor-terrackia/commit/ac8d04c1b562ca79b85d66b1dff4d8cb583e81a5
+- T002: https://github.com/terrackia-png/agenmotor-terrackia/blob/main/state/results/T002.md
+- T010: https://github.com/terrackia-png/agenmotor-terrackia/blob/main/state/results/T010.md
+- T001: https://github.com/terrackia-png/agenmotor-terrackia/blob/main/state/tasks/T001.json
+- T011: https://github.com/terrackia-png/agenmotor-terrackia/blob/main/state/tasks/T011.json
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
