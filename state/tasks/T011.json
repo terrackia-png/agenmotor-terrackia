@@ -5,8 +5,7 @@
   "status": "awaiting_approval",
   "prompt": "Creá un script Python independiente que verifique el endpoint OpenAI-compatible local de Qwen: disponibilidad, consulta de modelos, respuesta a un mensaje breve y formato válido. Solo endpoint local, sin claves en el código, sin servicios externos, sin escribir en el repo. Debe fallar con códigos de salida claros.",
   "files": [
-    "src/inference/provider-registry.ts",
-    "scripts/start-terrackia.ps1"
+    "src/inference/provider-registry.ts"
   ],
   "write_to": "scripts/verify-qwen-local.py",
   "critical": false,
