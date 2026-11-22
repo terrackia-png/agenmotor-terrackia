@@ -119,7 +119,7 @@ function redactApprovalValue(key: string, value: unknown): unknown {
     const authAssignment = /(["']?(?:api.?key|access.?key|private.?key|credentials?|token|password|secret|authorization|cookie|session|signature)["']?\s*[=:]\s*)["']?(?:Bearer|Basic)\s+[^"'\s;&]+["']?/gi;
     const valueAssignment = /(["']?(?:api.?key|access.?key|private.?key|credentials?|token|password|secret|authorization|cookie|session|signature)["']?\s*[=:]\s*)["']?[^"'\s;&]+["']?/gi;
     return value
-      .replace(/-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\\s\\S]*?-----END \\1-----/gi, "-----BEGIN $1-----[REDACTED]-----END $1-----")
+      .replace(/-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?-----END \1-----/gi, "-----BEGIN $1-----[REDACTED]-----END $1-----")
       .replace(quotedValueAssignment, "$1[REDACTED]")
       .replace(authAssignment, "$1[REDACTED]")
       .replace(valueAssignment, "$1[REDACTED]")
