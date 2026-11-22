@@ -27,6 +27,18 @@ describe("LocalWorkerPool workspace write protection", () => {
     "keys/private-key.pem",
     "certs/client.key",
     "keys/private-key",
+    "node_modules/vitest/index.js",
+    "node_modules/.bin/vitest",
+    ".pnpm/store/package/index.js",
+    "dist/index.js",
+    "build/runtime.js",
+    "vendor/dependency.js",
+    ".pnpmfile.cjs",
+    "pnpm-workspace.yaml",
+    "tsconfig.build.json",
+    "vitest.config.mts",
+    "vite.config.ts",
+    "jest.config.js",
   ])("blocks protected path %s", (filePath) => {
     expect(isProtectedWorkspaceWritePath(filePath)).toBe(true);
   });
