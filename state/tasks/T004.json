@@ -2,16 +2,16 @@
   "id": "T004",
   "created": "2026-11-21T10:00:00",
   "priority": 1,
-  "status": "done",
+  "status": "pending",
   "prompt": "Diagnóstico: identificá qué rutas requieren aprobación humana, cuáles están prohibidas y qué operaciones pasan sin autorización. Devolvé rutas, reglas, contradicciones y pruebas necesarias. No escribas código de ejecución. No modifiques archivos existentes ni debilites reglas. Usá solo funciones y dependencias que realmente aparezcan en el código; si no podés confirmar algo, marcalo como no verificado.",
   "files": [
-    "qwen_builder/policy.py",
-    "src/agent/tools.ts"
+    "src/agent/policy-engine.ts",
+    "src/agent/policy-rules/authority.ts"
   ],
   "write_to": null,
   "critical": false,
   "approved": false,
-  "attempts": 2,
+  "attempts": 0,
   "updated": "2026-11-21T05:53:59+00:00",
   "error": null,
   "completed": "2026-11-21T05:53:59+00:00"
