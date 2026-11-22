@@ -2,7 +2,7 @@
   "id": "T003",
   "created": "2026-11-21T10:00:00",
   "priority": 1,
-  "status": "awaiting_approval",
+  "status": "cancelled",
   "prompt": "Analizá el cliente HTTP del runner. Creá pruebas con respuestas simuladas: solo dirección local de Qwen, rechazo de destinos externos, manejo de errores de conexión y respuestas HTTP inválidas. Sin conexiones reales ni credenciales. No modifiques archivos existentes ni debilites reglas. Usá solo funciones y dependencias que realmente aparezcan en el código; si no podés confirmar algo, marcalo como no verificado.",
   "files": [
     "qwen_builder/runner.py",
@@ -12,5 +12,6 @@
   "critical": false,
   "approved": false,
   "attempts": 0,
-  "updated": "2026-11-21T05:52:38+00:00"
+  "updated": "2026-11-21T05:52:38+00:00",
+  "error": "qwen_builder/runner.py y policy.py no existen en el repo"
 }
