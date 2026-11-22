@@ -62,11 +62,11 @@ export function requiresHumanApproval(toolName: string): boolean {
   return externalEffect || HUMAN_APPROVAL_TOOLS.has(toolName) || DANGEROUS_TOOLS.has(toolName);
 }
 
-/** Commands limited to local inspection and validation; no network, writes, or shell composition. */
+/** Only read-only inspection and TypeScript typechecking run without approval. Tests and build scripts execute repository code and require human approval. */
 export function isSafeLocalCommand(command: string): boolean {
   const value = command.trim();
   if (!value || value.length > 500 || /[\r\n;|&><`$(){}]/.test(value)) return false;
-  return /^(?:pwd|ls|dir|git status(?: --short)?|git diff(?: --stat| --cached)?|git log(?: -[1-9][0-9]?)?(?: --oneline)?|git branch --show-current|pnpm test|pnpm run (?:build|typecheck|lint)|pnpm exec (?:vitest run|tsc --noEmit)|npm test|npm run (?:build|typecheck|lint)|tsc --noEmit)$/.test(value);
+  return /^(?:pwd|ls|dir|git status(?: --short)?|git diff(?: --stat| --cached)?|git log(?: -[1-9][0-9]?)?(?: --oneline)?|git branch --show-current|pnpm run typecheck|pnpm exec tsc --noEmit|npm run typecheck|tsc --noEmit)$/.test(value);
 }
 
 export function validateToolActionInput(toolName: string, args: Record<string, unknown>): string | null {
@@ -119,6 +119,7 @@ function redactApprovalValue(key: string, value: unknown): unknown {
     const authAssignment = /(["']?(?:api.?key|access.?key|private.?key|credentials?|token|password|secret|authorization|cookie|session|signature)["']?\s*[=:]\s*)["']?(?:Bearer|Basic)\s+[^"'\s;&]+["']?/gi;
     const valueAssignment = /(["']?(?:api.?key|access.?key|private.?key|credentials?|token|password|secret|authorization|cookie|session|signature)["']?\s*[=:]\s*)["']?[^"'\s;&]+["']?/gi;
     return value
+      .replace(/-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\\s\\S]*?-----END \\1-----/gi, "-----BEGIN $1-----[REDACTED]-----END $1-----")
       .replace(quotedValueAssignment, "$1[REDACTED]")
       .replace(authAssignment, "$1[REDACTED]")
       .replace(valueAssignment, "$1[REDACTED]")
