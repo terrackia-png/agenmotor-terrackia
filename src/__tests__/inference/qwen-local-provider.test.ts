@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { ProviderRegistry } from "../../inference/provider-registry.js";
-import { deepCloneProvider } from "../../inference/provider-registry.js";
 
 // Mock environment variables
 const originalEnv = process.env;
