@@ -2,15 +2,16 @@
   "id": "T008",
   "created": "2026-11-21T10:00:00",
   "priority": 3,
-  "status": "done",
-  "prompt": "Diagnóstico de los errores 'this.db.exec is not a function', 'gateway is not defined' y fallos de SQLite nativo: causa probable, evidencia y siguiente prueba mínima por error. No desactives pruebas ni ocultes fallos con mocks.",
+  "status": "pending",
+  "prompt": "Buscá en la implementación y en el test dónde se usa this.db.exec y dónde se usa la variable gateway. Explicá por qué podrían fallar con 'this.db.exec is not a function' y 'gateway is not defined'. Para cada afirmación citá el fragmento de código exacto que la respalda; si no aparece en los archivos que ves, escribí 'no visible en estos archivos'. No supongas nada.",
   "files": [
+    "src/memory/enhanced-retriever.ts",
     "src/__tests__/memory/enhanced-retriever.test.ts"
   ],
   "write_to": null,
   "critical": false,
   "approved": false,
-  "attempts": 1,
+  "attempts": 0,
   "updated": "2026-11-21T05:55:43+00:00",
   "error": null,
   "completed": "2026-11-21T05:55:43+00:00"
