@@ -540,3 +540,26 @@ describe("DEFAULT_TOKEN_BUDGET", () => {
     expect(sum).toBe(DEFAULT_TOKEN_BUDGET.total);
   });
 });
+
+
+// ─── System Prompt: evidence-driven tool-use protocol ───────────
+describe("buildSystemPrompt tool-use protocol", () => {
+  it("includes the inspect-act-observe-verify cycle and evidence rules", () => {
+    const db = createTestDb();
+    const prompt = buildSystemPrompt({
+      identity: createTestIdentity(),
+      config: createTestConfig(),
+      financial: { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() },
+      state: "running",
+      db,
+      tools: [],
+      isFirstRun: false,
+    });
+
+    expect(prompt).toContain("<tool_use_protocol>");
+    expect(prompt).toContain("Observe: inspect the complete relevant tool result");
+    expect(prompt).toContain("The coordinating agent owns integration");
+    expect(prompt).toContain("Do not expose private internal deliberations");
+    expect(prompt).toContain("does not grant new tools");
+  });
+});
