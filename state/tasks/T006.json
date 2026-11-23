@@ -2,7 +2,7 @@
   "id": "T006",
   "created": "2026-11-21T10:00:00",
   "priority": 2,
-  "status": "running",
+  "status": "done",
   "prompt": "Determiná si existe un proveedor de inferencia OpenAI-compatible con base URL configurable, apto para un llama-server local en http://127.0.0.1:8080/v1, y cómo se selecciona en src/index.ts. Devolvé una tabla con función, proveedor y cita. Para cada afirmación citá el fragmento de código exacto que la respalda; si no aparece en los archivos que ves, escribí 'no visible en estos archivos'. No supongas nada.",
   "files": [
     "src/inference/provider-registry.ts",
@@ -12,7 +12,9 @@
   "critical": false,
   "approved": false,
   "attempts": 1,
-  "updated": "2026-11-23T06:17:56+00:00",
+  "updated": "2026-11-23T06:18:05+00:00",
   "error": null,
-  "completed": "2026-11-21T05:54:31+00:00"
+  "completed": "2026-11-21T05:54:31+00:00",
+  "model": "Qwen3-30B-A3B-Q4_K_M.gguf",
+  "verification": "n/a (diagnóstico)"
 }
