@@ -2,7 +2,7 @@
   "id": "T013",
   "created": "2026-11-23T05:30:00",
   "priority": 1,
-  "status": "running",
+  "status": "done",
   "prompt": "Listá qué comportamientos cubren las pruebas existentes del motor de políticas y qué reglas o casos del motor no tienen prueba visible. No modifiques nada. Para cada afirmación citá el fragmento exacto del código; si no aparece en los archivos que ves, escribí 'no visible en estos archivos'. No supongas nada.",
   "files": [
     "src/agent/policy-engine.ts",
@@ -12,5 +12,8 @@
   "critical": false,
   "approved": false,
   "attempts": 1,
-  "updated": "2026-11-23T06:05:33+00:00"
+  "updated": "2026-11-23T06:06:28+00:00",
+  "model": "Qwen3-30B-A3B-Q4_K_M.gguf",
+  "verification": "n/a (diagnóstico)",
+  "error": null
 }
