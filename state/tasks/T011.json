@@ -2,7 +2,7 @@
   "id": "T011",
   "created": "2026-11-21T10:00:00",
   "priority": 4,
-  "status": "running",
+  "status": "done",
   "prompt": "Creá un script Python independiente (solo biblioteca estándar) que verifique un llama-server local: leé la URL base de la variable de entorno QWEN_BASE_URL (por defecto http://127.0.0.1:8080/v1) y la clave de QWEN_API_KEY, sin escribirlas en el código. Comprobá GET /models, un POST /chat/completions con un mensaje breve y que la respuesta tenga choices[0].message.content. Salí con código 0 si todo está bien y con códigos distintos de 0 y mensaje claro para cada fallo. No uses servicios externos ni escribas archivos.",
   "files": [
     "src/inference/provider-registry.ts"
@@ -11,5 +11,10 @@
   "critical": false,
   "approved": true,
   "attempts": 1,
-  "updated": "2026-11-23T06:18:26+00:00"
+  "updated": "2026-11-23T06:18:39+00:00",
+  "model": "Qwen3-30B-A3B-Q4_K_M.gguf",
+  "artifact": "scripts/verify-qwen-local.py",
+  "verification": "verificado",
+  "verification_detail": "sintaxis Python válida (no se ejecutaron pruebas)",
+  "error": null
 }
