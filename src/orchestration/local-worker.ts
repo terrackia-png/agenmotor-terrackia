@@ -67,6 +67,55 @@ const PROTECTED_WORKSPACE_WRITE_DIRECTORIES = new Set([
   "node_modules", ".pnpm", "dist", "build", "vendor",
 ]);
 
+/** Reject existing links and non-regular entries before a worker reads or overwrites a workspace file. */
+export function isSafeWorkspaceFileMetadata(stats: {
+  isFile(): boolean;
+  isSymbolicLink(): boolean;
+  nlink: number;
+}): boolean {
+  return stats.isFile() && !stats.isSymbolicLink() && stats.nlink === 1;
+}
+
+/**
+ * Create missing parent directories one component at a time.
+ * Recursive mkdir can follow a symlink and create directories outside the workspace
+ * before a later realpath check notices the escape.
+ */
+export async function ensureWorkspaceParentDirectories(root: string, parent: string): Promise<void> {
+  const relative = path.relative(root, parent);
+  if (relative === "") return;
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("Blocked: write parent is outside the workspace");
+  }
+
+  let current = root;
+  for (const segment of relative.split(path.sep).filter(Boolean)) {
+    const next = path.join(current, segment);
+    let metadata: Awaited<ReturnType<typeof fs.lstat>>;
+    try {
+      metadata = await fs.lstat(next);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      try {
+        await fs.mkdir(next);
+      } catch (mkdirError) {
+        if ((mkdirError as NodeJS.ErrnoException).code !== "EEXIST") throw mkdirError;
+      }
+      metadata = await fs.lstat(next);
+    }
+
+    if (metadata.isSymbolicLink() || !metadata.isDirectory()) {
+      throw new Error("Blocked: symbolic-link or non-directory workspace parent");
+    }
+    const resolved = await fs.realpath(next);
+    const resolvedRelative = path.relative(root, resolved);
+    if (resolvedRelative.startsWith("..") || path.isAbsolute(resolvedRelative)) {
+      throw new Error("Blocked: write parent resolves outside the workspace");
+    }
+    current = resolved;
+  }
+}
+
 export function isProtectedWorkspaceWritePath(relativePath: string): boolean {
   const segments = relativePath.split(/[\\\\/]+/).filter(Boolean).map((part) => part.toLowerCase());
   const basename = segments[segments.length - 1] || "";
@@ -94,7 +143,7 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
   }
 
   const parent = path.dirname(candidate);
-  await fs.mkdir(parent, { recursive: true });
+  await ensureWorkspaceParentDirectories(root, parent);
   const resolvedParent = await fs.realpath(parent);
   const parentRelative = path.relative(root, resolvedParent);
   if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) {
@@ -102,7 +151,9 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
   }
   try {
     const existing = await fs.lstat(candidate);
-    if (existing.isSymbolicLink()) throw new Error("Blocked: symbolic-link writes are not allowed");
+    if (!isSafeWorkspaceFileMetadata(existing)) {
+      throw new Error("Blocked: writes require a regular, non-hard-linked workspace file");
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
@@ -117,6 +168,10 @@ async function localReadFile(filePath: string): Promise<string> {
   const relative = path.relative(root, resolved);
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error("Blocked: read path is outside the workspace");
+  }
+  const metadata = await fs.lstat(resolved);
+  if (!isSafeWorkspaceFileMetadata(metadata)) {
+    throw new Error("Blocked: reads require a regular, non-hard-linked workspace file");
   }
   const segments = relative.split(path.sep).map((part) => part.toLowerCase());
   const basename = segments[segments.length - 1] || "";

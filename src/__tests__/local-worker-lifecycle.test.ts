@@ -1,5 +1,13 @@
+import { access, link, lstat, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LocalWorkerPool, isProtectedWorkspaceWritePath } from "../orchestration/local-worker.js";
+import {
+  LocalWorkerPool,
+  ensureWorkspaceParentDirectories,
+  isProtectedWorkspaceWritePath,
+  isSafeWorkspaceFileMetadata,
+} from "../orchestration/local-worker.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -49,6 +57,40 @@ describe("LocalWorkerPool workspace write protection", () => {
       expect(isProtectedWorkspaceWritePath(filePath)).toBe(false);
     },
   );
+});
+
+describe("LocalWorkerPool filesystem confinement", () => {
+  it("rejects hard-linked files before worker reads or writes", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "agenmotor-hardlink-"));
+    try {
+      const original = join(directory, "original.txt");
+      const alias = join(directory, "workspace-alias.txt");
+      await writeFile(original, "private data", { encoding: "utf8", mode: 0o600 });
+      expect(isSafeWorkspaceFileMetadata(await lstat(original))).toBe(true);
+
+      await link(original, alias);
+      const linkedMetadata = await lstat(alias);
+      expect(linkedMetadata.nlink).toBeGreaterThan(1);
+      expect(isSafeWorkspaceFileMetadata(linkedMetadata)).toBe(false);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("does not create directories through a symlinked workspace parent", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-workspace-"));
+    const outside = await mkdtemp(join(tmpdir(), "agenmotor-outside-"));
+    try {
+      await symlink(outside, join(root, "escape"), "dir");
+      await expect(
+        ensureWorkspaceParentDirectories(root, join(root, "escape", "created")),
+      ).rejects.toThrow(/symbolic-link or non-directory workspace parent/i);
+      await expect(access(join(outside, "created"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("LocalWorkerPool lifecycle", () => {
