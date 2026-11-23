@@ -2,7 +2,7 @@
   "id": "T004",
   "created": "2026-11-21T10:00:00",
   "priority": 1,
-  "status": "running",
+  "status": "done",
   "prompt": "Diagnóstico: identificá qué rutas requieren aprobación humana, cuáles están prohibidas y qué operaciones pasan sin autorización. Devolvé rutas, reglas, contradicciones y pruebas necesarias. No escribas código de ejecución. No modifiques archivos existentes ni debilites reglas. Usá solo funciones y dependencias que realmente aparezcan en el código; si no podés confirmar algo, marcalo como no verificado.",
   "files": [
     "src/agent/policy-engine.ts",
@@ -12,7 +12,9 @@
   "critical": false,
   "approved": false,
   "attempts": 1,
-  "updated": "2026-11-23T05:08:34+00:00",
+  "updated": "2026-11-23T05:12:03+00:00",
   "error": null,
-  "completed": "2026-11-21T05:53:59+00:00"
+  "completed": "2026-11-21T05:53:59+00:00",
+  "model": "Qwen3-30B-A3B-Q4_K_M.gguf",
+  "verification": "n/a (diagnóstico)"
 }
