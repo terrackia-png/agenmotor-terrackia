@@ -2,7 +2,7 @@
   "id": "T005",
   "created": "2026-11-21T10:00:00",
   "priority": 2,
-  "status": "awaiting_approval",
+  "status": "running",
   "prompt": "Creá pruebas que verifiquen que la config local de Qwen se selecciona por el proveedor OpenAI-compatible y que no se activa Conway en silencio con modo local estricto. Sin llamadas de red ni proveedores pagos. No modifiques archivos existentes ni debilites reglas. Usá solo funciones y dependencias que realmente aparezcan en el código; si no podés confirmar algo, marcalo como no verificado.",
   "files": [
     "src/inference/provider-registry.ts",
@@ -11,6 +11,6 @@
   "write_to": "src/__tests__/inference/qwen-local-provider.test.ts",
   "critical": false,
   "approved": true,
-  "attempts": 0,
-  "updated": "2026-11-21T05:54:01+00:00"
+  "attempts": 1,
+  "updated": "2026-11-23T05:43:31+00:00"
 }
