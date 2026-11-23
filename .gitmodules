@@ -1,0 +1,12 @@
+[submodule "external/ponytail"]
+	path = external/ponytail
+	url = https://github.com/DietrichGebert/ponytail.git
+[submodule "external/omniroute"]
+	path = external/omniroute
+	url = https://github.com/cheaper-inference/OmniRoute.git
+[submodule "external/graphify"]
+	path = external/graphify
+	url = https://github.com/Graphify-Labs/graphify.git
+[submodule "external/agent-skills"]
+	path = external/agent-skills
+	url = https://github.com/addyosmani/agent-skills.git
