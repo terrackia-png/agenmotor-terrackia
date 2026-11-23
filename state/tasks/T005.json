@@ -2,7 +2,7 @@
   "id": "T005",
   "created": "2026-11-21T10:00:00",
   "priority": 2,
-  "status": "running",
+  "status": "review",
   "prompt": "Creá pruebas que verifiquen que la config local de Qwen se selecciona por el proveedor OpenAI-compatible y que no se activa Conway en silencio con modo local estricto. Sin llamadas de red ni proveedores pagos. No modifiques archivos existentes ni debilites reglas. Usá solo funciones y dependencias que realmente aparezcan en el código; si no podés confirmar algo, marcalo como no verificado.",
   "files": [
     "src/inference/provider-registry.ts",
@@ -12,7 +12,10 @@
   "critical": false,
   "approved": true,
   "attempts": 3,
-  "updated": "2026-11-23T06:17:41+00:00",
+  "updated": "2026-11-23T06:17:55+00:00",
   "model": "Qwen3-30B-A3B-Q4_K_M.gguf",
-  "error": "RuntimeError: no pasó la verificación tras 3 rondas: el archivo es una COPIA de un archivo de contexto (100% de sus líneas ya existen en el contexto). Escribí contenido NUEVO, no repitas el código mostrado"
+  "error": null,
+  "artifact": "src/__tests__/inference/qwen-local-provider.test.ts",
+  "verification": "SIN VERIFICAR",
+  "verification_detail": "sin verificador configurado para este tipo de archivo"
 }
