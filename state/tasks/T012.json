@@ -1,0 +1,14 @@
+{
+  "id": "T012",
+  "created": "2026-11-23T05:30:00",
+  "priority": 1,
+  "status": "pending",
+  "prompt": "Describí cómo funciona el motor de políticas: cómo se registran las reglas, en qué orden se evalúan, cómo se combinan sus decisiones (permitir, bloquear u otras) y qué ocurre si una regla lanza un error. No modifiques nada. Para cada afirmación citá el fragmento exacto del código; si no aparece en los archivos que ves, escribí 'no visible en estos archivos'. No supongas nada.",
+  "files": [
+    "src/agent/policy-engine.ts"
+  ],
+  "write_to": null,
+  "critical": false,
+  "approved": false,
+  "attempts": 0
+}
