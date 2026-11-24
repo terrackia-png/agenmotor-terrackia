@@ -135,3 +135,38 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 - T011: https://github.com/terrackia-png/agenmotor-terrackia/blob/main/state/tasks/T011.json
 - CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
 - CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+
+## 2026-11-24 — Evidencia revisada en GitHub
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Consultados metadatos actuales de PR #16 y #17, incluyendo estado, draft, mergeability, head/base SHA, y comparaciones de ancestry. Ambos siguen abiertos/en borrador/sin merge; la cadena conserva 16/17 commits ahead, cero behind y merge-base correcto.
+- [VERIFICADO] Consultados los workflows, jobs, pasos y estados combinados de PR #16/#17. Los runs 43686378977 y 43687670604 están en failure; cada uno tiene cinco jobs. Los listados no exponen pasos ni logs y una consulta individual de pasos en un job de cada run devuelve lista vacía. No se declara CI aprobada.
+- [VERIFICADO] Inspeccionados en el head #17 el script de arranque, propiedad de tareas Qwen, guardas del worker, prompt de TERRY, TerryBridge, servidor HTTP, puente local, política financiera, runtime de gateway y pruebas de aprobación/Zero-Spend.
+- [VERIFICADO] Confirmado por código: exclusión de `local_write` del orquestador y rechazo de dispatch directo por workers; aprobación con token hasheado, expiración, consumo único y rechazo que deja `blocked`; ruta compartida `AGENMOTOR_HOME/terry-secure-token`; denegación de seis herramientas financieras y bloqueo de mutaciones del gateway en local-only.
+- [VERIFICADO] Identificadas dos coberturas pendientes en el código revisado: la prueba Zero-Spend cubre tres de seis herramientas y las rutas autenticadas de borradores research/commercial escriben sin pasar por el flujo de aprobación de tareas.
+- [VERIFICADO] Comparado el script remoto de la base #16 y el head #17: sus blob SHA son distintos; el texto remoto del head muestra la línea 278 correctamente formada y un cierre `finally`. Esto no ejecuta PowerShell y no resuelve el error del archivo local informado por la usuaria.
+- [VERIFICADO] Consultados PR #23 y #25 como líneas nuevas fuera de la pila solicitada. PR #23 propone Qwen remoto en Kaggle y declara explícitamente que el agente principal/workers/orquestador no quedan integrados por esa PR; PR #25 añade protocolo observe–act–verify al prompt de TERRY.
+- [VERIFICADO] Consultados CI de PR #23/#25: runs 44753258487 y 45124321885, seis jobs cada uno en failure, sin pasos ni logs expuestos. No se atribuye inferencia real a Kaggle ni ejecución de pruebas.
+- [VERIFICADO] Confirmado que PR #24 está cerrada sin merge y descrita como obsoleta/sustituida por PR #23.
+- [VERIFICADO] Leídos nuevamente `docs/TRABAJO_EN_PROCESO.md`, `docs/TRABAJO_REALIZADO.md` y `docs/REVISION_DIARIA_TEMPLATE.md`; comparado el registro anterior con PR, ramas, commits y CI actuales.
+- [VERIFICADO] Añadida esta entrada fechada a ambos documentos de seguimiento, conservando las entradas anteriores y manteniendo separadas las categorías TRABAJO EN PROCESO y TRABAJO REALIZADO.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Comparación #16: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification
+- Comparación #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+- PR #23 (Kaggle remoto): https://github.com/terrackia-png/agenmotor-terrackia/pull/23
+- CI #23: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/44753258487
+- PR #25 (protocolo TERRY): https://github.com/terrackia-png/agenmotor-terrackia/pull/25
+- CI #25: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/45124321885
+- PR #24 cerrada: https://github.com/terrackia-png/agenmotor-terrackia/pull/24
+
+### Seguridad
+
+- [VERIFICADO] No se modificó código de producto, ramas de desarrollo, secretos, permisos ni configuración administrativa. No hubo merge, despliegue, ejecución local, sesión Kaggle, pago, publicación ni acción externa.
