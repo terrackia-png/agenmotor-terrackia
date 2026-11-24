@@ -12,7 +12,7 @@
 
 import { ulid } from "ulid";
 import { exec as execCb } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { constants as fsConstants, promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../observability/logger.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
@@ -74,6 +74,31 @@ export function isSafeWorkspaceFileMetadata(stats: {
   nlink: number;
 }): boolean {
   return stats.isFile() && !stats.isSymbolicLink() && stats.nlink === 1;
+}
+
+/** Reject symlinks in every path component before a worker reads a workspace file. */
+export async function ensureWorkspaceReadPathHasNoLinks(root: string, candidate: string): Promise<void> {
+  const relative = path.relative(root, candidate);
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error("Blocked: read path is outside the workspace");
+  }
+
+  const segments = relative.split(path.sep).filter(Boolean);
+  let current = root;
+  for (let index = 0; index < segments.length; index += 1) {
+    current = path.join(current, segments[index]!);
+    const metadata = await fs.lstat(current);
+    if (metadata.isSymbolicLink()) {
+      throw new Error("Blocked: symbolic-link workspace reads are not allowed");
+    }
+    if (index < segments.length - 1) {
+      if (!metadata.isDirectory()) {
+        throw new Error("Blocked: workspace read parent is not a directory");
+      }
+    } else if (!isSafeWorkspaceFileMetadata(metadata)) {
+      throw new Error("Blocked: reads require a regular, non-hard-linked workspace file");
+    }
+  }
 }
 
 /**
@@ -164,27 +189,42 @@ async function localReadFile(filePath: string): Promise<string> {
   // Confine reads to the process workspace and reject traversal/symlink escapes.
   const root = await fs.realpath(process.cwd());
   const candidate = path.resolve(root, filePath);
-  const resolved = await fs.realpath(candidate);
-  const relative = path.relative(root, resolved);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error("Blocked: read path is outside the workspace");
+  await ensureWorkspaceReadPathHasNoLinks(root, candidate);
+
+  // O_NOFOLLOW closes the final-component symlink race on platforms that support it.
+  const handle = await fs.open(candidate, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  try {
+    const openedMetadata = await handle.stat();
+    if (!isSafeWorkspaceFileMetadata(openedMetadata)) {
+      throw new Error("Blocked: reads require a regular, non-hard-linked workspace file");
+    }
+    // Recheck the path after opening and ensure it still names the same inode.
+    await ensureWorkspaceReadPathHasNoLinks(root, candidate);
+    const pathMetadata = await fs.lstat(candidate);
+    if (pathMetadata.dev !== openedMetadata.dev || pathMetadata.ino !== openedMetadata.ino) {
+      throw new Error("Blocked: workspace file changed during read authorization");
+    }
+
+    const resolved = await fs.realpath(candidate);
+    const relative = path.relative(root, resolved);
+    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new Error("Blocked: read path is outside the workspace");
+    }
+    const segments = relative.split(path.sep).map((part) => part.toLowerCase());
+    const basename = segments[segments.length - 1] || "";
+    if (segments.some((part) => [".git", ".automaton", ".ssh", ".gnupg", "secrets", "credentials"].includes(part))
+      || basename === ".env" || basename.startsWith(".env.")
+      || [".npmrc", ".netrc", ".pypirc", "wallet.json", "automaton.json", "config.json",
+        "state.db", "state.db-wal", "state.db-shm", "id_rsa", "id_ed25519", "id_ecdsa",
+        "credentials.json", "secrets.json"].includes(basename)
+      || basename.startsWith("private-key")
+      || basename.endsWith(".key") || basename.endsWith(".pem")) {
+      throw new Error("Blocked: sensitive workspace file");
+    }
+    return await handle.readFile("utf8");
+  } finally {
+    await handle.close();
   }
-  const metadata = await fs.lstat(resolved);
-  if (!isSafeWorkspaceFileMetadata(metadata)) {
-    throw new Error("Blocked: reads require a regular, non-hard-linked workspace file");
-  }
-  const segments = relative.split(path.sep).map((part) => part.toLowerCase());
-  const basename = segments[segments.length - 1] || "";
-  if (segments.some((part) => [".git", ".automaton", ".ssh", ".gnupg", "secrets", "credentials"].includes(part))
-    || basename === ".env" || basename.startsWith(".env.")
-    || [".npmrc", ".netrc", ".pypirc", "wallet.json", "automaton.json", "config.json",
-      "state.db", "state.db-wal", "state.db-shm", "id_rsa", "id_ed25519", "id_ecdsa",
-      "credentials.json", "secrets.json"].includes(basename)
-    || basename.startsWith("private-key")
-    || basename.endsWith(".key") || basename.endsWith(".pem")) {
-    throw new Error("Blocked: sensitive workspace file");
-  }
-  return fs.readFile(resolved, "utf8");
 }
 
 const logger = createLogger("orchestration.local-worker");
