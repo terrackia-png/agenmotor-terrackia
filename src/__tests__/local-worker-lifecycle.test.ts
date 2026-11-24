@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LocalWorkerPool,
   ensureWorkspaceParentDirectories,
+  ensureWorkspaceReadPathHasNoLinks,
   isProtectedWorkspaceWritePath,
   isSafeWorkspaceFileMetadata,
 } from "../orchestration/local-worker.js";
@@ -72,6 +73,7 @@ describe("LocalWorkerPool filesystem confinement", () => {
       const linkedMetadata = await lstat(alias);
       expect(linkedMetadata.nlink).toBeGreaterThan(1);
       expect(isSafeWorkspaceFileMetadata(linkedMetadata)).toBe(false);
+      await expect(ensureWorkspaceReadPathHasNoLinks(directory, alias)).rejects.toThrow(/non-hard-linked workspace file/i);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -92,6 +94,27 @@ describe("LocalWorkerPool filesystem confinement", () => {
     }
   });
 });
+
+  it.skipIf(process.platform === "win32")("rejects symlinked files and parent directories before worker reads", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-read-links-"));
+    try {
+      const targetDirectory = await mkdtemp(join(root, "target-"));
+      const target = join(targetDirectory, "safe.txt");
+      await writeFile(target, "safe workspace content", { encoding: "utf8" });
+      const fileAlias = join(root, "file-alias.txt");
+      const directoryAlias = join(root, "directory-alias");
+      await symlink(target, fileAlias);
+      await symlink(targetDirectory, directoryAlias, "dir");
+
+      await expect(ensureWorkspaceReadPathHasNoLinks(root, target)).resolves.toBeUndefined();
+      await expect(ensureWorkspaceReadPathHasNoLinks(root, fileAlias)).rejects.toThrow(/symbolic-link workspace reads/i);
+      await expect(
+        ensureWorkspaceReadPathHasNoLinks(root, join(directoryAlias, "safe.txt")),
+      ).rejects.toThrow(/symbolic-link workspace reads/i);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 
 describe("LocalWorkerPool lifecycle", () => {
   it("bounds concurrency, exposes worker state, and cancels an in-flight inference", async () => {
