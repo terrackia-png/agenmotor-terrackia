@@ -11,7 +11,6 @@
  */
 
 import { ulid } from "ulid";
-import { exec as execCb } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../observability/logger.js";
@@ -19,28 +18,23 @@ import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
-import type { ConwayClient } from "../types.js";
+
+export function isPathWithinWorkspace(
+  workspaceRoot: string,
+  requestedPath: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const windows = platform === "win32";
+  const normalize = (value: string) => windows ? value.toLowerCase() : value;
+  const separator = windows ? path.win32.sep : path.posix.sep;
+  const root = normalize(workspaceRoot);
+  const target = normalize(requestedPath);
+  return target === root || target.startsWith(root.endsWith(separator) ? root : root + separator);
+}
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
-}
-
-function localExec(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const proc = execCb(command, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error && !stdout && !stderr) {
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
-    });
-  });
-}
-
-async function localWriteFile(filePath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, content, "utf8");
 }
 
 async function localReadFile(filePath: string): Promise<string> {
@@ -69,7 +63,6 @@ interface WorkerInferenceClient {
 interface LocalWorkerConfig {
   db: Database;
   inference: WorkerInferenceClient;
-  conway: ConwayClient;
   workerId: string;
   maxTurns?: number;
 }
@@ -288,14 +281,12 @@ complete this task using the tools available to you and then provide your final 
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- Use exec to run shell commands (install packages, run scripts, etc.)
-- Use write_file to create or modify files.
-- Use read_file to inspect existing files.
-- When done, provide a clear summary of what you accomplished as your final message.
-- If you cannot complete the task, explain why in your final message.
-- Do NOT call tools after you are done. Just give your final text response.
-- Be efficient. Minimize unnecessary tool calls.
-- You have a limited number of turns. Do not waste them.`;
+- Available tools are read_file (read-only, restricted to the configured workspace) and task_done.
+- Shell execution (exec) and file writes (write_file) are disabled. Never claim to have run commands, changed files, or completed a code modification.
+- If the task requires editing or execution, inspect only what is needed, then report the exact proposed changes and state that human approval/authorized execution is still required.
+- Use task_done only when you have a truthful summary of the work completed or the blocker found.
+- Do NOT call tools after you are done.
+- Be efficient. Minimize unnecessary tool calls.`;
   }
 
   private buildTaskPrompt(task: TaskNode): string {
@@ -319,56 +310,28 @@ RULES:
   private buildWorkerTools(): WorkerTool[] {
     return [
       {
-        name: "exec",
-        description: "Execute a shell command and return stdout/stderr. Use for installing packages, running scripts, building code, etc.",
-        parameters: {
-          type: "object",
-          properties: {
-            command: { type: "string", description: "The shell command to execute" },
-            timeout_ms: { type: "number", description: "Timeout in milliseconds (default: 30000)" },
-          },
-          required: ["command"],
-        },
-        execute: async (_args) => {
-          return "Blocked: ejecución deshabilitada hasta implementar autorización central.";
-        },
-      },
-      {
-        name: "write_file",
-        description: "Write content to a file. Creates parent directories if needed.",
-        parameters: {
-          type: "object",
-          properties: {
-            path: { type: "string", description: "File path to write to" },
-            content: { type: "string", description: "File content" },
-          },
-          required: ["path", "content"],
-        },
-        execute: async (_args) => {
-          return "Blocked: escritura deshabilitada hasta implementar autorización central.";
-        },
-      },
-      {
         name: "read_file",
-        description: "Read the contents of a file.",
+        description: "Read a file within the configured workspace. Read-only; paths outside the workspace are blocked.",
         parameters: {
           type: "object",
           properties: {
-            path: { type: "string", description: "File path to read" },
+            path: { type: "string", description: "Workspace-relative file path to read" },
           },
           required: ["path"],
         },
         execute: async (args) => {
           try {
-            const content = await this.config.conway.readFile(args.path as string);
-            return content.slice(0, 10_000) || "(empty file)";
-          } catch {
-            try {
-              const content = await localReadFile(args.path as string);
-              return content.slice(0, 10_000) || "(empty file)";
-            } catch (error) {
-              return `read error: ${error instanceof Error ? error.message : String(error)}`;
+            const workspaceRoot = await fs.realpath(
+              path.resolve(process.env.AGENMOTOR_WORKSPACE || process.cwd()),
+            );
+            const requestedPath = await fs.realpath(path.resolve(workspaceRoot, args.path as string));
+            if (!isPathWithinWorkspace(workspaceRoot, requestedPath)) {
+              return "Blocked: read_file path is outside the configured workspace.";
             }
+            const content = await localReadFile(requestedPath);
+            return content.slice(0, 10_000) || "(empty file)";
+          } catch (error) {
+            return `read error: ${error instanceof Error ? error.message : String(error)}`;
           }
         },
       },

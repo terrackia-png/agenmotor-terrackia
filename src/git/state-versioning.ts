@@ -8,13 +8,15 @@
 
 import type { ConwayClient, AutomatonDatabase } from "../types.js";
 import { gitInit, gitCommit, gitStatus, gitLog } from "./tools.js";
+import os from "node:os";
+import path from "node:path";
 
 const AUTOMATON_DIR = "~/.automaton";
 
 function resolveHome(p: string): string {
-  const home = process.env.HOME || "/root";
+  const home = os.homedir();
   if (p.startsWith("~")) {
-    return `${home}${p.slice(1)}`;
+    return path.join(home, p.slice(1).replace(/^[/\\]+/, ""));
   }
   return p;
 }

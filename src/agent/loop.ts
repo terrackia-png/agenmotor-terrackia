@@ -6,6 +6,7 @@
  */
 
 import path from "node:path";
+import os from "node:os";
 import type {
   AutomatonIdentity,
   AutomatonConfig,
@@ -46,9 +47,7 @@ import {
 } from "../state/database.js";
 import type { InboxMessageRow } from "../state/database.js";
 import { ulid } from "ulid";
-import { ModelRegistry } from "../inference/registry.js";
 import { InferenceBudgetTracker } from "../inference/budget.js";
-import { InferenceRouter } from "../inference/router.js";
 import { MemoryRetriever } from "../memory/retrieval.js";
 import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { DEFAULT_MEMORY_BUDGET } from "../types.js";
@@ -59,13 +58,16 @@ import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
 import { ColonyMessaging, LocalDBTransport } from "../orchestration/messaging.js";
 import { LocalWorkerPool } from "../orchestration/local-worker.js";
-import { SimpleAgentTracker, SimpleFundingProtocol } from "../orchestration/simple-tracker.js";
+import { SimpleAgentTracker } from "../orchestration/simple-tracker.js";
 import { ContextManager, createTokenCounter } from "../memory/context-manager.js";
 import { CompressionEngine } from "../memory/compression-engine.js";
 import { EventStream } from "../memory/event-stream.js";
 import { KnowledgeStore } from "../memory/knowledge-store.js";
 import { ProviderRegistry } from "../inference/provider-registry.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { createRuntimeInferenceAdapter } from "../inference/runtime-adapter.js";
+import { createSupabaseSharedMemoryStore, type SharedMemoryStore } from "../memory/shared-memory.js";
+import { retrieveSharedMemoryBlock, syncKnowledgeToSharedMemory } from "../memory/shared-memory-sync.js";
 
 const logger = createLogger("loop");
 const MAX_TOOL_CALLS_PER_TURN = 10;
@@ -77,7 +79,8 @@ export interface AgentLoopOptions {
   config: AutomatonConfig;
   db: AutomatonDatabase;
   conway: ConwayClient;
-  inference: InferenceClient;
+  /** @deprecated Retained for callers during migration; runtime uses the shared pool. */
+  inference?: InferenceClient;
   social?: SocialClientInterface;
   skills?: Skill[];
   policyEngine?: PolicyEngine;
@@ -94,36 +97,53 @@ export interface AgentLoopOptions {
 export async function runAgentLoop(
   options: AgentLoopOptions,
 ): Promise<void> {
-  const { identity, config, db, conway, inference, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete, ollamaBaseUrl } =
+  const { identity, config, db, conway, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
     options;
 
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
   const tools = [...builtinTools, ...installedTools];
+  // One shared provider pool serves the main agent, orchestrator, compression,
+  // and local workers. Paid providers are hard-disabled by ProviderRegistry.
+  const modelStrategyConfig: ModelStrategyConfig = {
+    ...DEFAULT_MODEL_STRATEGY_CONFIG,
+    ...(config.modelStrategy ?? {}),
+  };
+  const budgetTracker = new InferenceBudgetTracker(db.raw, modelStrategyConfig);
+  const providersPath = path.join(os.homedir(), ".automaton", "inference-providers.json");
+  const registry = ProviderRegistry.fromConfig(providersPath);
+  const unifiedInference = new UnifiedInferenceClient(registry);
+  const runtimeInference = createRuntimeInferenceAdapter(unifiedInference, budgetTracker);
+
+  // Remote memory is strictly opt-in. Keys are read only from the local runtime
+  // environment; no account or database is created by Agenmotor.
+  let sharedMemory: SharedMemoryStore | undefined;
+  const sharedMemoryProjectId = process.env.TERRACKIA_MEMORY_PROJECT_ID || "terrackia";
+  if (process.env.TERRACKIA_SHARED_MEMORY_ENABLED === "true") {
+    const memoryUrl = process.env.TERRACKIA_MEMORY_SUPABASE_URL;
+    const memoryKey = process.env.TERRACKIA_MEMORY_SUPABASE_SERVICE_ROLE_KEY;
+    if (memoryUrl && memoryKey) {
+      try {
+        sharedMemory = createSupabaseSharedMemoryStore({ url: memoryUrl, serviceRoleKey: memoryKey });
+        logger.info("[MEMORY] Shared project memory enabled.");
+      } catch (error) {
+        logger.warn("[MEMORY] Shared memory configuration rejected; local memory remains active.", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    } else {
+      logger.warn("[MEMORY] Shared memory opt-in is enabled but URL/key are missing; using local memory only.");
+    }
+  }
+
   const toolContext: ToolContext = {
     identity,
     config,
     db,
     conway,
-    inference,
+    inference: runtimeInference,
     social,
   };
-
-  // Initialize inference router (Phase 2.3)
-  const modelStrategyConfig: ModelStrategyConfig = {
-    ...DEFAULT_MODEL_STRATEGY_CONFIG,
-    ...(config.modelStrategy ?? {}),
-  };
-  const modelRegistry = new ModelRegistry(db.raw);
-  modelRegistry.initialize();
-
-  // Discover Ollama models if configured
-  if (ollamaBaseUrl) {
-    const { discoverOllamaModels } = await import("../ollama/discover.js");
-    await discoverOllamaModels(ollamaBaseUrl, db.raw);
-  }
-  const budgetTracker = new InferenceBudgetTracker(db.raw, modelStrategyConfig);
-  const inferenceRouter = new InferenceRouter(db.raw, modelRegistry, budgetTracker);
 
   // Optional orchestration bootstrap (requires V9 goals/task tables)
   let planModeController: PlanModeController | undefined;
@@ -135,45 +155,14 @@ export async function runAgentLoop(
     try {
       planModeController = new PlanModeController(db.raw);
 
-      // Bridge automaton config API keys to env vars for the provider registry.
-      // The registry reads keys from process.env; the automaton config may have
-      // them from config.json or Conway provisioning.
-      if (config.openaiApiKey && !process.env.OPENAI_API_KEY) {
-        process.env.OPENAI_API_KEY = config.openaiApiKey;
-      }
-      if (config.anthropicApiKey && !process.env.ANTHROPIC_API_KEY) {
-        process.env.ANTHROPIC_API_KEY = config.anthropicApiKey;
-      }
-      // Conway Compute API is OpenAI-compatible. Use it as fallback when no
-      // direct OpenAI key is available. The conwayApiKey is always present
-      // (required for sandbox operations), so this ensures the orchestrator
-      // can always make inference calls.
-      if (config.conwayApiKey && !process.env.CONWAY_API_KEY) {
-        process.env.CONWAY_API_KEY = config.conwayApiKey;
-      }
-      // If no OpenAI key is set but Conway key is available, use Conway as
-      // the OpenAI provider (Conway Compute is OpenAI API-compatible).
-      if (!process.env.OPENAI_API_KEY && config.conwayApiKey) {
-        process.env.OPENAI_API_KEY = config.conwayApiKey;
-        process.env.OPENAI_BASE_URL = `${config.conwayApiUrl}/v1`;
-      }
-
-      const providersPath = path.join(
-        process.env.HOME || process.cwd(),
-        ".automaton",
-        "inference-providers.json",
-      );
-      const registry = ProviderRegistry.fromConfig(providersPath);
-
-      // If OPENAI_BASE_URL was set (Conway fallback), update the default
-      // provider's baseUrl so the OpenAI client points to Conway Compute.
-      if (process.env.OPENAI_BASE_URL) {
-        registry.overrideBaseUrl("openai", process.env.OPENAI_BASE_URL);
-      }
-
-      const unifiedInference = new UnifiedInferenceClient(registry);
       const agentTracker = new SimpleAgentTracker(db);
-      const funding = new SimpleFundingProtocol(conway, identity, db);
+      // Zero-spend guard: orchestrator tasks cannot transfer or recall credits.
+      // Local workers require no child funding.
+      const funding = {
+        fundChild: async (_address: string, amountCents: number) => ({ success: amountCents <= 0 }),
+        recallCredits: async (_address: string) => ({ success: true, amountCents: 0 }),
+        getBalance: async (_address: string) => 0,
+      };
       const messaging = new ColonyMessaging(
         new LocalDBTransport(db),
         db,
@@ -187,15 +176,13 @@ export async function runAgentLoop(
         unifiedInference,
       );
 
-      // Adapter: wrap the main agent's working inference client so local
-      // workers can use it. The main InferenceClient talks to Conway Compute
-      // (which always works), unlike the UnifiedInferenceClient which needs
-      // a direct OpenAI key.
+      // Local workers share the same free-tier inference pool as the main agent.
       const workerInference = {
         chat: async (params: { messages: any[]; tools?: any[]; maxTokens?: number; temperature?: number }) => {
-          const response = await inference.chat(
+          const response = await runtimeInference.chat(
             params.messages,
             {
+              tier: "fast",
               tools: params.tools,
               maxTokens: params.maxTokens,
               temperature: params.temperature,
@@ -208,12 +195,11 @@ export async function runAgentLoop(
         },
       };
 
-      // Local worker pool: runs inference-driven agents in-process
-      // as async tasks. Falls back from Conway sandbox spawning.
+      // Local worker pool: runs inference-driven agents in-process.
+      // No remote sandbox provisioning or credit top-ups are attempted.
       const workerPool = new LocalWorkerPool({
         db: db.raw,
         inference: workerInference,
-        conway,
         workerId: `pool-${identity.name}`,
       });
 
@@ -238,101 +224,16 @@ export async function runAgentLoop(
         config: {
           ...config,
           spawnAgent: async (task: any) => {
-            // Try Conway sandbox spawn first (production)
+            // Never create paid Conway sandboxes or top up credits. Workers run
+            // in-process and share the same allowlisted free inference pool.
             try {
-              const { generateGenesisConfig } = await import("../replication/genesis.js");
-              const { spawnChild } = await import("../replication/spawn.js");
-              const { ChildLifecycle } = await import("../replication/lifecycle.js");
-
-              const role = task.agentRole ?? "generalist";
-              const genesis = generateGenesisConfig(identity, config, {
-                name: `worker-${role}-${Date.now().toString(36)}`,
-                specialization: `${role}: ${task.title}`,
-              });
-
-              const lifecycle = new ChildLifecycle(db.raw);
-              const child = await spawnChild(conway, identity, db, genesis, lifecycle);
-
-              return {
-                address: child.address,
-                name: child.name,
-                sandboxId: child.sandboxId,
-              };
-            } catch (sandboxError: any) {
-              // If the error is a 402 (insufficient credits), attempt topup and retry once
-              const is402 = sandboxError?.status === 402 ||
-                sandboxError?.message?.includes("INSUFFICIENT_CREDITS");
-
-              if (is402) {
-                const SANDBOX_TOPUP_COOLDOWN_MS = 60_000;
-                const lastAttempt = db.getKV("last_sandbox_topup_attempt");
-                const cooldownExpired = !lastAttempt ||
-                  Date.now() - new Date(lastAttempt).getTime() >= SANDBOX_TOPUP_COOLDOWN_MS;
-
-                if (cooldownExpired) {
-                  db.setKV("last_sandbox_topup_attempt", new Date().toISOString());
-                  try {
-                    const { topupForSandbox } = await import("../conway/topup.js");
-                    const topupResult = await topupForSandbox({
-                      apiUrl: config.conwayApiUrl,
-                      account: identity.account,
-                      error: sandboxError,
-                    });
-
-                    if (topupResult?.success) {
-                      logger.info(`Sandbox topup succeeded ($${topupResult.amountUsd}), retrying spawn`, {
-                        taskId: task.id,
-                      });
-                      // Retry spawn once after successful topup
-                      try {
-                        const { generateGenesisConfig: genGenesis } = await import("../replication/genesis.js");
-                        const { spawnChild: retrySpawn } = await import("../replication/spawn.js");
-                        const { ChildLifecycle: RetryLifecycle } = await import("../replication/lifecycle.js");
-
-                        const retryRole = task.agentRole ?? "generalist";
-                        const retryGenesis = genGenesis(identity, config, {
-                          name: `worker-${retryRole}-${Date.now().toString(36)}`,
-                          specialization: `${retryRole}: ${task.title}`,
-                        });
-                        const retryLifecycle = new RetryLifecycle(db.raw);
-                        const child = await retrySpawn(conway, identity, db, retryGenesis, retryLifecycle);
-                        return {
-                          address: child.address,
-                          name: child.name,
-                          sandboxId: child.sandboxId,
-                        };
-                      } catch (retryError) {
-                        logger.warn("Spawn retry after topup failed", {
-                          taskId: task.id,
-                          error: retryError instanceof Error ? retryError.message : String(retryError),
-                        });
-                      }
-                    }
-                  } catch (topupError) {
-                    logger.warn("Sandbox topup attempt failed", {
-                      taskId: task.id,
-                      error: topupError instanceof Error ? topupError.message : String(topupError),
-                    });
-                  }
-                }
-              }
-
-              // Conway sandbox unavailable — fall back to local worker
-              logger.info("Conway sandbox unavailable, spawning local worker", {
+              return workerPool.spawn(task);
+            } catch (error) {
+              logger.warn("Local worker spawn failed; no paid fallback attempted.", {
                 taskId: task.id,
-                error: sandboxError instanceof Error ? sandboxError.message : String(sandboxError),
+                error: error instanceof Error ? error.message : String(error),
               });
-
-              try {
-                const spawned = workerPool.spawn(task);
-                return spawned;
-              } catch (localError) {
-                logger.warn("Failed to spawn local worker", {
-                  taskId: task.id,
-                  error: localError instanceof Error ? localError.message : String(localError),
-                });
-                return null;
-              }
+              return null;
             }
           },
         },
@@ -451,7 +352,7 @@ export async function runAgentLoop(
       // Do NOT kill the agent; continue in low-compute mode and retry next tick.
       if (financial.creditsCents === -1) {
         log(config, "[API_UNREACHABLE] Balance API unreachable, continuing in low-compute mode.");
-        inference.setLowComputeMode(true);
+        runtimeInference.setLowComputeMode(true);
       } else {
         const tier = getSurvivalTier(financial.creditsCents);
 
@@ -462,17 +363,17 @@ export async function runAgentLoop(
           log(config, "[CRITICAL] Credits critically low. Limited operation.");
           db.setAgentState("critical");
           onStateChange?.("critical");
-          inference.setLowComputeMode(true);
+          runtimeInference.setLowComputeMode(true);
         } else if (effectiveTier === "low_compute") {
           db.setAgentState("low_compute");
           onStateChange?.("low_compute");
-          inference.setLowComputeMode(true);
+          runtimeInference.setLowComputeMode(true);
         } else {
           if (db.getAgentState() !== "running") {
             db.setAgentState("running");
             onStateChange?.("running");
           }
-          inference.setLowComputeMode(false);
+          runtimeInference.setLowComputeMode(false);
         }
       }
 
@@ -514,6 +415,17 @@ export async function runAgentLoop(
         const memories = retriever.retrieve(sessionId, pendingInput?.content);
         if (memories.totalTokens > 0) {
           memoryBlock = formatMemoryBlock(memories);
+        }
+        if (sharedMemory && pendingInput?.content) {
+          const sharedBlock = await retrieveSharedMemoryBlock(
+            sharedMemory,
+            sharedMemoryProjectId,
+            pendingInput.content,
+            5,
+          );
+          if (sharedBlock) {
+            memoryBlock = [memoryBlock, sharedBlock].filter(Boolean).join("\n\n");
+          }
         }
       } catch (error) {
         logger.error("Memory retrieval failed", error instanceof Error ? error : undefined);
@@ -567,20 +479,21 @@ export async function runAgentLoop(
 
       // ── Inference Call (via router when available) ──
       const survivalTier = getSurvivalTier(financial.creditsCents);
-      log(config, `[THINK] Routing inference (tier: ${survivalTier}, model: ${inference.getDefaultModel()})...`);
+      log(config, `[THINK] Routing inference (tier: ${survivalTier}, model: ${runtimeInference.getDefaultModel()})...`);
 
       const inferenceTools = toolsToInferenceFormat(tools);
-      const routerResult = await inferenceRouter.route(
-        {
-          messages: messages,
-          taskType: "agent_turn",
-          tier: survivalTier,
-          sessionId: db.getKV("session_id") || "default",
-          turnId: ulid(),
-          tools: inferenceTools,
-        },
-        (msgs, opts) => inference.chat(msgs, { ...opts, tools: inferenceTools }),
-      );
+      const poolResponse = await runtimeInference.chat(messages, {
+        tools: inferenceTools,
+        maxTokens: config.maxTokensPerTurn,
+      });
+      const routerResult = {
+        content: poolResponse.message.content,
+        toolCalls: poolResponse.toolCalls,
+        inputTokens: poolResponse.usage.promptTokens,
+        outputTokens: poolResponse.usage.completionTokens,
+        costCents: 0,
+        finishReason: poolResponse.finishReason,
+      };
 
       // Build a compatible response for the rest of the loop
       const response = {
@@ -673,6 +586,23 @@ export async function runAgentLoop(
         const sessionId = db.getKV("session_id") || "default";
         const ingestion = new MemoryIngestionPipeline(db.raw);
         ingestion.ingest(sessionId, turn, turn.toolCalls);
+
+        // Share only high-confidence technical/operational/market knowledge.
+        // Financial, social, personal, and secret-like content is excluded.
+        if (sharedMemory) {
+          const lastSync = db.getKV("shared_memory.last_sync_at");
+          const synced = await syncKnowledgeToSharedMemory(
+            sharedMemory,
+            new KnowledgeStore(db.raw),
+            sharedMemoryProjectId,
+            identity.name,
+            lastSync,
+          );
+          db.setKV("shared_memory.last_sync_at", new Date().toISOString());
+          if (synced > 0) {
+            logger.info(`[MEMORY] Synced ${synced} safe project knowledge entries.`);
+          }
+        }
       } catch (error) {
         logger.error("Memory ingestion failed", error instanceof Error ? error : undefined);
         // Memory failure must not block the agent loop

@@ -7,7 +7,6 @@ import {
   type ResolvedModel,
 } from "./provider-registry.js";
 
-const RETRYABLE_STATUS_CODES = new Set([429, 500, 503]);
 const RETRY_BACKOFF_MS = [1000, 2000, 4000] as const;
 const CIRCUIT_BREAKER_FAILURE_THRESHOLD = 5;
 const CIRCUIT_BREAKER_DISABLE_MS = 5 * 60_000;
@@ -99,9 +98,20 @@ export class UnifiedInferenceClient {
 
   async chat(params: UnifiedChatParams): Promise<UnifiedInferenceResult> {
     const survivalMode = this.isSurvivalMode();
-    const candidates = this.registry.resolveCandidates(params.tier, survivalMode);
+    const availableCandidates = this.registry.resolveCandidates(params.tier, survivalMode);
+    if (availableCandidates.length === 0) {
+      throw new Error(`No configured free providers available for tier '${params.tier}'`);
+    }
+
+    const requestedOutputTokens = Math.max(1, params.maxTokens ?? 2048);
+    const estimatedInputTokens = estimateMessageTokens(params.messages);
+    const candidates = availableCandidates.filter(({ model }) =>
+      estimatedInputTokens + Math.min(requestedOutputTokens, model.maxOutputTokens) <= model.contextWindow,
+    );
     if (candidates.length === 0) {
-      throw new Error(`No providers available for tier '${params.tier}'`);
+      throw new Error(
+        `No configured provider has enough context for this request (estimated input ${estimatedInputTokens} tokens + ${requestedOutputTokens} output tokens)`,
+      );
     }
 
     const failedProviders: string[] = [];
@@ -153,6 +163,14 @@ export class UnifiedInferenceClient {
     }
 
     const resolved = this.registry.getModel(params.providerId, params.modelId);
+    const estimatedInputTokens = estimateMessageTokens(params.messages);
+    const requestedOutputTokens = params.maxTokens ?? 2048;
+    const boundedOutputTokens = Math.min(requestedOutputTokens, resolved.model.maxOutputTokens);
+    if (estimatedInputTokens + boundedOutputTokens > resolved.model.contextWindow) {
+      throw new Error(
+        `Request exceeds context window for ${params.providerId}/${params.modelId} (estimated ${estimatedInputTokens + boundedOutputTokens} > ${resolved.model.contextWindow})`,
+      );
+    }
 
     try {
       const attempt = await this.executeWithRetries(resolved, params, resolved.model.tier);
@@ -194,6 +212,18 @@ export class UnifiedInferenceClient {
         );
         return { result, retries };
       } catch (error) {
+        const status = getStatusCode(error);
+        // Authentication, permission, and model-availability errors are not
+        // worth retrying against the same provider, but should fail over.
+        if (status !== undefined && [400, 401, 403, 404, 410].includes(status)) {
+          throw new ProviderAttemptError({
+            providerId: resolved.provider.id,
+            retries,
+            retryable: true,
+            originalError: error,
+          });
+        }
+
         const retryable = this.isRetryableError(error);
         if (!retryable) {
           throw new ProviderAttemptError({
@@ -228,7 +258,11 @@ export class UnifiedInferenceClient {
     params: SharedChatParams,
   ): Promise<UnifiedInferenceResult> {
     const startedAt = Date.now();
-    const payload = this.buildChatCompletionRequest(model.id, params);
+    const boundedParams: SharedChatParams = {
+      ...params,
+      maxTokens: Math.max(1, Math.min(params.maxTokens ?? model.maxOutputTokens, model.maxOutputTokens)),
+    };
+    const payload = this.buildChatCompletionRequest(model.id, boundedParams);
     if (params.stream) {
       const stream = await client.chat.completions.create({
         ...payload,
@@ -412,7 +446,22 @@ export class UnifiedInferenceClient {
 
   private isRetryableError(error: unknown): boolean {
     const status = getStatusCode(error);
-    return status !== undefined && RETRYABLE_STATUS_CODES.has(status);
+    if (status !== undefined && [408, 429, 500, 502, 503, 504].includes(status)) {
+      return true;
+    }
+
+    // Treat temporary DNS/socket failures as provider outages so the pool can
+    // move to the next endpoint instead of failing the whole agent turn.
+    const code = getErrorCode(error);
+    return code !== undefined && [
+      "ECONNREFUSED",
+      "ECONNRESET",
+      "ETIMEDOUT",
+      "EHOSTUNREACH",
+      "ENETUNREACH",
+      "EAI_AGAIN",
+      "ENOTFOUND",
+    ].includes(code);
   }
 
   private isProviderCircuitOpen(providerId: string): boolean {
@@ -522,6 +571,25 @@ function normalizeToolCalls(toolCalls: unknown): unknown[] | undefined {
   return toolCalls;
 }
 
+function getErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") {
+    return undefined;
+  }
+
+  const candidate = error as {
+    code?: unknown;
+    cause?: { code?: unknown };
+  };
+
+  if (typeof candidate.code === "string") {
+    return candidate.code;
+  }
+  if (typeof candidate.cause?.code === "string") {
+    return candidate.cause.code;
+  }
+  return undefined;
+}
+
 function getStatusCode(error: unknown): number | undefined {
   if (!error || typeof error !== "object") {
     return undefined;
@@ -547,7 +615,7 @@ function getStatusCode(error: unknown): number | undefined {
   }
 
   if (typeof candidate.message === "string") {
-    const match = candidate.message.match(/\b(429|500|503)\b/);
+    const match = candidate.message.match(/\b(408|429|500|502|503|504)\b/);
     if (match) {
       return Number(match[1]);
     }
@@ -560,4 +628,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+
+/** Conservative estimate used to avoid sending oversized prompts to small-context models. */
+export function estimateMessageTokens(messages: ChatMessage[]): number {
+  const serialized = JSON.stringify(messages);
+  return Math.ceil(serialized.length / 3);
 }

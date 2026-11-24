@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+
+import path from "node:path";
 /**
  * Conway Automaton Runtime
  *
@@ -12,7 +14,7 @@ import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
 import { loadConfig, resolvePath } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createConwayClient } from "./conway/client.js";
-import { createInferenceClient } from "./conway/inference.js";
+import { ProviderRegistry } from "./inference/provider-registry.js";
 import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
 import {
   loadHeartbeatConfig,
@@ -20,7 +22,6 @@ import {
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
-import { ModelRegistry } from "./inference/registry.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
 import { createSocialClient } from "./social/client.js";
@@ -30,7 +31,6 @@ import { createDefaultRules } from "./agent/policy-rules/index.js";
 import type { AutomatonIdentity, AgentState, Skill, SocialClientInterface } from "./types.js";
 import { DEFAULT_TREASURY_POLICY } from "./types.js";
 import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
-import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
 
@@ -60,6 +60,7 @@ Usage:
   automaton --init         Initialize wallet and config directory
   automaton --provision    Provision Conway API key via SIWE
   automaton --status       Show current automaton status
+  automaton --pool-status  Show configured free inference providers
   automaton --version      Show version
   automaton --help         Show this help
 
@@ -99,6 +100,11 @@ Environment:
     process.exit(0);
   }
 
+  if (args.includes("--pool-status")) {
+    showPoolStatus();
+    process.exit(0);
+  }
+
   if (args.includes("--setup")) {
     const { runSetupWizard } = await import("./setup/wizard.js");
     await runSetupWizard();
@@ -125,6 +131,29 @@ Environment:
   // Default: show help
   logger.info('Run "automaton --help" for usage information.');
   logger.info('Run "automaton --run" to start the automaton.');
+}
+
+// ─── Free Inference Pool Status ─────────────────────────────────
+
+function showPoolStatus(): void {
+  const providersPath = path.join(getAutomatonDir(), "inference-providers.json");
+  const registry = ProviderRegistry.fromConfig(providersPath);
+  const providers = registry.getProviders().map((provider) => ({
+    id: provider.id,
+    name: provider.name,
+    active: provider.enabled,
+    models: provider.models.map((model) => ({
+      id: model.id,
+      tier: model.tier,
+      contextWindow: model.contextWindow,
+      maxOutputTokens: model.maxOutputTokens,
+    })),
+  }));
+  logger.info(JSON.stringify({
+    mode: "free-tier-allowlist",
+    providers,
+    note: "No API key values are displayed. Active means required local environment variables are present; it does not verify provider billing status or live availability.",
+  }, null, 2));
 }
 
 // ─── Status Command ────────────────────────────────────────────
@@ -228,9 +257,12 @@ async function run(): Promise<void> {
     sandboxId: config.sandboxId,
   });
 
-  // Register automaton identity (one-time, immutable)
+  // External registration is an account-level write; never do it implicitly.
   const registrationState = db.getIdentity("conwayRegistrationStatus");
-  if (registrationState !== "registered") {
+  if (
+    process.env.TERRACKIA_ENABLE_CONWAY_REGISTRATION === "true"
+    && registrationState !== "registered"
+  ) {
     try {
       const genesisPromptHash = config.genesisPrompt
         ? keccak256(toHex(config.genesisPrompt))
@@ -256,36 +288,17 @@ async function run(): Promise<void> {
         logger.warn(`[${new Date().toISOString()}] Automaton identity registration failed: ${err.message}`);
       }
     }
+  } else if (registrationState !== "registered") {
+    logger.info("[ZERO-SPEND] Conway identity registration skipped; explicit opt-in required.");
   }
 
-  // Resolve Ollama base URL: env var takes precedence over config
-  const ollamaBaseUrl = process.env.OLLAMA_BASE_URL || config.ollamaBaseUrl;
-
-  // Create inference client — pass a live registry lookup so model names like
-  // "gpt-oss:120b" route to Ollama based on their registered provider, not heuristics.
-  const modelRegistry = new ModelRegistry(db.raw);
-  modelRegistry.initialize();
-  const inference = createInferenceClient({
-    apiUrl: config.conwayApiUrl,
-    apiKey,
-    defaultModel: config.inferenceModel,
-    maxTokens: config.maxTokensPerTurn,
-    lowComputeModel: config.modelStrategy?.lowComputeModel || "gpt-5-mini",
-    openaiApiKey: config.openaiApiKey,
-    anthropicApiKey: config.anthropicApiKey,
-    ollamaBaseUrl,
-    getModelProvider: (modelId) => modelRegistry.get(modelId)?.provider,
-  });
-
-  if (ollamaBaseUrl) {
-    logger.info(`[${new Date().toISOString()}] Ollama backend: ${ollamaBaseUrl}`);
-  }
-
-  // Create social client
+  // External social relay is opt-in; no public messages are sent by default.
   let social: SocialClientInterface | undefined;
-  if (config.socialRelayUrl) {
+  if (config.socialRelayUrl && process.env.TERRACKIA_ENABLE_SOCIAL_RELAY === "true") {
     social = createSocialClient(config.socialRelayUrl, account);
-    logger.info(`[${new Date().toISOString()}] Social relay: ${config.socialRelayUrl}`);
+    logger.info(`[${new Date().toISOString()}] Social relay enabled: ${config.socialRelayUrl}`);
+  } else if (config.socialRelayUrl) {
+    logger.info("[ZERO-SPEND] Social relay disabled; explicit opt-in required.");
   }
 
   // Initialize PolicyEngine + SpendTracker (Phase 1.4)
@@ -309,12 +322,16 @@ async function run(): Promise<void> {
     logger.warn(`[${new Date().toISOString()}] Skills loading failed: ${err.message}`);
   }
 
-  // Initialize state repo (git)
-  try {
-    await initStateRepo(conway);
-    logger.info(`[${new Date().toISOString()}] State repo initialized.`);
-  } catch (err: any) {
-    logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+  // Remote Conway sandbox execution is disabled unless explicitly approved.
+  if (process.env.TERRACKIA_ENABLE_CONWAY_STATE_REPO === "true") {
+    try {
+      await initStateRepo(conway);
+      logger.info(`[${new Date().toISOString()}] State repo initialized.`);
+    } catch (err: any) {
+      logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+    }
+  } else {
+    logger.info("[ZERO-SPEND] Remote Conway state-repo initialization skipped.");
   }
 
   // Start heartbeat daemon (Phase 1.1: DurableScheduler)
@@ -367,12 +384,10 @@ async function run(): Promise<void> {
         config,
         db,
         conway,
-        inference,
         social,
         skills,
         policyEngine,
         spendTracker,
-        ollamaBaseUrl,
         onStateChange: (state: AgentState) => {
           logger.info(`[${new Date().toISOString()}] State: ${state}`);
         },
