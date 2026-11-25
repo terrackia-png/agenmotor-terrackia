@@ -106,7 +106,7 @@ export async function runAgentLoop(
   const providerRegistry = ProviderRegistry.fromConfig(providersPath);
   providerRegistry.configureQwenRemote();
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
-  const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+  const qwenModelId = process.env.QWEN_MODEL || "qwen3-30b-a3b";
   const qwenToolInference: InferenceClient = {
     chat: async (messages, options) => {
       const result = await unifiedInference.chat({
