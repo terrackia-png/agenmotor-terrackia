@@ -1,0 +1,56 @@
+(comentario) src/agent/policy-rules/financial.ts:271: * requireConfirmationAboveCents. This is a soft limit requiring confirmation.
+src/agent/policy-rules/financial.ts:273: function createRequireConfirmationRule(policy: TreasuryPolicy): PolicyRule {
+src/agent/policy-rules/financial.ts:275: id: "financial.require_confirmation",
+src/agent/policy-rules/financial.ts:276: description: `Quarantine transfers above ${policy.requireConfirmationAboveCents} cents for confirmation`,
+src/agent/policy-rules/financial.ts:283: if (amount > policy.requireConfirmationAboveCents) {
+src/agent/policy-rules/financial.ts:285: rule: "financial.require_confirmation",
+src/agent/policy-rules/financial.ts:287: reasonCode: "CONFIRMATION_REQUIRED",
+src/agent/policy-rules/financial.ts:288: humanMessage: `Transfer of ${amount} cents ($${(amount / 100).toFixed(2)}) exceeds confirmation threshold of ${policy.requireConfirmationAboveCents} c
+src/agent/policy-rules/financial.ts:312: createRequireConfirmationRule(treasuryPolicy),
+src/agent/system-prompt.ts:176: 4. PLAN_REVIEW: Validate and approve the plan before execution.
+src/agent/system-prompt.ts:177: - Auto mode: approve if cost within budget threshold
+src/agent/system-prompt.ts:178: - Supervised mode: await human approval (stay in PLAN_REVIEW until approved)
+src/agent/system-prompt.ts:181: → Trigger: approved → EXECUTING
+src/agent/system-prompt.ts:368: 2. Confirm credit budget covers the task's estimated cost
+src/agent/system-prompt.ts:448: 4. Next tick: plan auto-approved, tasks assigned to child agents
+(comentario) src/conway/credits.ts:36: * Only negative balance (API-confirmed debt) = "dead".
+src/memory/compression-engine.ts:699: .filter((line) => /decision|decide|chose|selected|approved/i.test(line))
+src/memory/ingestion.ts:281: const confirmed: ExtractedFact[] = [];
+src/memory/ingestion.ts:294: confirmed.push(fact);
+src/memory/ingestion.ts:297: this.updateKnowledgeStore(this.knowledgeStore, confirmed);
+src/orchestration/orchestrator.ts:493: if (result.approved) {
+src/orchestration/orchestrator.ts:504: if (err.message === "awaiting human approval") {
+src/orchestration/plan-mode.ts:35: export type PlanApprovalMode = "auto" | "supervised" | "consensus";
+src/orchestration/plan-mode.ts:37: export interface PlanApprovalConfig {
+src/orchestration/plan-mode.ts:38: mode: PlanApprovalMode;
+src/orchestration/plan-mode.ts:243: config: PlanApprovalConfig,
+src/orchestration/plan-mode.ts:244: ): Promise<{ approved: boolean; feedback?: string }> {
+src/orchestration/plan-mode.ts:245: const normalized = normalizeApprovalConfig(config);
+src/orchestration/plan-mode.ts:251: approved: true,
+src/orchestration/plan-mode.ts:252: feedback: `Auto-approved above threshold (${plan.estimatedTotalCostCents} > ${normalized.autoBudgetThreshold}).`,
+src/orchestration/plan-mode.ts:255: return { approved: true };
+src/orchestration/plan-mode.ts:259: throw new Error("awaiting human approval");
+src/orchestration/plan-mode.ts:264: approved: true,
+src/orchestration/plan-mode.ts:270: return { approved: false, feedback: "Unsupported review mode." };
+src/orchestration/plan-mode.ts:446: function normalizeApprovalConfig(config: PlanApprovalConfig): PlanApprovalConfig {
+src/orchestration/plan-mode.ts:447: const mode: PlanApprovalMode =
+src/registry/erc8004.ts:147: status: "pending" | "confirmed" | "failed",
+src/registry/erc8004.ts:178: status: "pending" | "confirmed" | "failed",
+src/registry/erc8004.ts:259: receipt.status === "success" ? "confirmed" : "failed",
+src/setup/configure.ts:284: t.requireConfirmationAboveCents = await askNumber(
+src/setup/configure.ts:285: "Require confirmation above",
+src/setup/configure.ts:286: t.requireConfirmationAboveCents,
+src/setup/wizard.ts:131: requireConfirmationAboveCents: await promptWithDefault(
+src/setup/wizard.ts:132: "Require confirmation above (cents)", DEFAULT_TREASURY_POLICY.requireConfirmationAboveCents),
+src/soul/tools.ts:102: approvedBy: null,
+src/state/database.ts:1685: `INSERT INTO soul_history (id, version, content, content_hash, change_source, change_reason, previous_version_id, approved_by, created_at)
+src/state/database.ts:1695: row.approvedBy,
+src/state/database.ts:1737: approvedBy: row.approved_by ?? null,
+src/state/schema.ts:380: approved_by TEXT,
+src/state/schema.ts:561: status TEXT NOT NULL CHECK(status IN ('pending','confirmed','failed')),
+src/types.ts:565: requireConfirmationAboveCents: number;
+src/types.ts:578: requireConfirmationAboveCents: 1000,
+src/types.ts:976: approvedBy: string | null;
+src/types.ts:992: requireCreatorApprovalForPurposeChange: boolean; // default: false
+src/types.ts:998: requireCreatorApprovalForPurposeChange: false,
+src/types.ts:1370: status: "pending" | "confirmed" | "failed";
