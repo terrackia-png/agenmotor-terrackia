@@ -169,17 +169,17 @@ try {
         }
         $remoteHeaders = @{ Authorization = "Bearer $RemoteApiKey" }
         $models = Invoke-RestMethod -Uri "$RemoteBaseUrl/v1/models" -Headers $remoteHeaders -TimeoutSec 20
-        if (-not $models.data -or $models.data.Count -lt 1) {
-            throw "El endpoint remoto respondió, pero no anunció ningún modelo."
+        if (-not $models.data -or $models.data.Count -lt 1 -or [string]::IsNullOrWhiteSpace([string]$models.data[0].id)) {
+            throw "El endpoint remoto respondió, pero no anunció un identificador de modelo válido."
         }
         $env:QWEN_REMOTE_BASE_URL = $RemoteBaseUrl
         $env:QWEN_REMOTE_API_KEY = $RemoteApiKey
-        $env:QWEN_MODEL = "qwen3-30b-a3b"
+        $env:QWEN_MODEL = [string]$models.data[0].id
         $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
         $script:QwenRemoteReady = $true
         Write-Host "[QWEN] Endpoint remoto Kaggle validado; modelos anunciados: $($models.data.Count). No se inicia inferencia local."
     }
-    Remove-Item Env:TERRACKIA_LOCAL_ONLY -ErrorAction SilentlyContinue
+    $env:TERRACKIA_LOCAL_ONLY = "true"
     Remove-Item Env:QWEN_BASE_URL -ErrorAction SilentlyContinue
 
     # Native V8/better-sqlite3 cleanup hooks cannot be safely disabled by an env flag.
