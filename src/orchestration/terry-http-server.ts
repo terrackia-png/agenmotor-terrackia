@@ -113,11 +113,11 @@ export function startTerryHttpServer(config: {
   const bridge = new TerryBridge({ db: config.db, secureTokenEnvVar: "TERRY_SECURE_TOKEN" });
   const multimodal = config.multimodal ?? new TerryMultimodal();
   initializeMarketResearch(config.db);
-  // Commercial drafting uses the same loopback-only Qwen provider as the agent workers.
+  // Commercial drafting uses the same authenticated Kaggle Qwen provider as the agent workers.
   // It deliberately has no cloud fallback and creates reviewable drafts only.
   const inferenceProvidersPath = join(process.env.HOME || process.cwd(), ".automaton", "inference-providers.json");
   const commercialProviders = ProviderRegistry.fromConfig(inferenceProvidersPath);
-  commercialProviders.configureQwenLocalOnly();
+  commercialProviders.configureQwenRemote();
   const commercialInference = new UnifiedInferenceClient(commercialProviders);
   const commercial = new TerrackiaCommercialEngine(config.db as any, {
     chat: async (input) => {
