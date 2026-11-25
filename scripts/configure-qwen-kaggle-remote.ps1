@@ -43,14 +43,14 @@ try {
     [Environment]::SetEnvironmentVariable("QWEN_REMOTE_API_KEY", $null, "User")
     [Environment]::SetEnvironmentVariable("QWEN_MODEL", "$modelId", "User")
     [Environment]::SetEnvironmentVariable("TERRACKIA_QWEN_BUILDER_ENABLED", "true", "User")
-    [Environment]::SetEnvironmentVariable("TERRACKIA_LOCAL_ONLY", $null, "User")
+    [Environment]::SetEnvironmentVariable("TERRACKIA_LOCAL_ONLY", "true", "User")
     [Environment]::SetEnvironmentVariable("QWEN_BASE_URL", $null, "User")
 
     $env:QWEN_REMOTE_BASE_URL = $baseUrl
     $env:QWEN_REMOTE_API_KEY = $apiKey
     $env:QWEN_MODEL = $modelId
     $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
-    Remove-Item Env:TERRACKIA_LOCAL_ONLY -ErrorAction SilentlyContinue
+    $env:TERRACKIA_LOCAL_ONLY = "true"
     Remove-Item Env:QWEN_BASE_URL -ErrorAction SilentlyContinue
 
     Write-Host ""
