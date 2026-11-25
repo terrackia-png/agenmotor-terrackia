@@ -117,18 +117,26 @@ export function startTerryHttpServer(config: {
   // It deliberately has no cloud fallback and creates reviewable drafts only.
   const inferenceProvidersPath = join(process.env.HOME || process.cwd(), ".automaton", "inference-providers.json");
   const commercialProviders = ProviderRegistry.fromConfig(inferenceProvidersPath);
+  let commercialQwenReady = false;
   try {
     commercialProviders.configureQwenRemote();
+    commercialQwenReady = true;
   } catch (error) {
     // Keep TERRY's approval/task API available even when Kaggle is offline.
-    // Commercial drafting remains unavailable; no paid-provider fallback is enabled.
+    // Commercial drafting must fail closed; never use a configured paid provider.
     logger.warn("TERRY commercial drafting disabled until Kaggle Qwen is configured", {
       error: error instanceof Error ? error.message : String(error),
     });
   }
   const commercialInference = new UnifiedInferenceClient(commercialProviders);
+  const requireCommercialQwen = () => {
+    if (!commercialQwenReady) {
+      throw new Error("TERRY commercial drafting is unavailable: authenticated Kaggle Qwen is not configured.");
+    }
+  };
   const commercial = new TerrackiaCommercialEngine(config.db as any, {
     chat: async (input) => {
+      requireCommercialQwen();
       const result = await commercialInference.chat({
         tier: input.tier || "reasoning",
         messages: input.messages,
@@ -140,6 +148,7 @@ export function startTerryHttpServer(config: {
   });
   const marketing = new TerrackiaMarketingStudio(config.db as any, {
     chat: async (input) => {
+      requireCommercialQwen();
       const result = await commercialInference.chat({
         tier: input.tier || "reasoning",
         messages: input.messages,
