@@ -55,7 +55,7 @@ const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
-    preferredProvider: "openai",
+    preferredProvider: "qwen-kaggle",
     fallbackOrder: [],
   },
   fast: {
@@ -227,6 +227,71 @@ export class ProviderRegistry {
       cheap: normalizeTierDefault(tierDefaults.cheap, DEFAULT_TIER_DEFAULTS.cheap),
     };
     this.emergencyStopCredits = emergencyStopCredits;
+  }
+
+  /** Configure the single authenticated Kaggle Qwen endpoint for every inference tier. */
+  configureQwenRemote(): void {
+    const configuredBaseUrl = process.env.QWEN_REMOTE_BASE_URL?.trim();
+    const apiKey = process.env.QWEN_REMOTE_API_KEY?.trim();
+    if (!configuredBaseUrl) throw new Error("QWEN_REMOTE_BASE_URL is required for remote Kaggle Qwen.");
+    if (!apiKey) throw new Error("QWEN_REMOTE_API_KEY is required; refusing unauthenticated Qwen access.");
+
+    let parsed: URL;
+    try { parsed = new URL(configuredBaseUrl); }
+    catch { throw new Error("QWEN_REMOTE_BASE_URL must be a valid HTTPS URL."); }
+    const host = parsed.hostname.toLowerCase();
+    const ipLiteral = /^[0-9.]+$/.test(host) || host.includes(":");
+    if (
+      parsed.protocol !== "https:" || ipLiteral || !host.includes(".") ||
+      ["localhost", "127.0.0.1", "[::1]"].includes(host) || host.endsWith(".local") ||
+      parsed.username || parsed.password || parsed.search || parsed.hash ||
+      (parsed.port !== "" && parsed.port !== "443")
+    ) {
+      throw new Error("QWEN_REMOTE_BASE_URL must be a public HTTPS hostname without credentials, query, or nonstandard port.");
+    }
+
+    const path = parsed.pathname.replace(/\\/+$/, "").replace(/\\/v1$/i, "");
+    const baseUrl = parsed.origin + path + "/v1";
+    const modelId = process.env.QWEN_MODEL?.trim() || "qwen3-30b-a3b";
+    let qwen = this.providers.find((provider) => provider.id === "qwen-kaggle");
+    if (!qwen) {
+      qwen = {
+        id: "qwen-kaggle",
+        name: "Qwen Kaggle (remote)",
+        baseUrl,
+        apiKeyEnvVar: "QWEN_REMOTE_API_KEY",
+        models: [],
+        maxRequestsPerMinute: 100,
+        maxTokensPerMinute: 200000,
+        priority: 0,
+        enabled: true,
+      };
+      this.providers.push(qwen);
+    }
+
+    qwen.name = "Qwen Kaggle (remote)";
+    qwen.baseUrl = baseUrl;
+    qwen.apiKeyEnvVar = "QWEN_REMOTE_API_KEY";
+    qwen.priority = 0;
+    qwen.enabled = true;
+    qwen.models = (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+      id: modelId,
+      tier,
+      contextWindow: 4096,
+      maxOutputTokens: 4096,
+      costPerInputToken: 0,
+      costPerOutputToken: 0,
+      supportsTools: true,
+      supportsVision: false,
+      supportsStreaming: true,
+    }));
+
+    for (const provider of this.providers) {
+      if (provider.id !== "qwen-kaggle") provider.enabled = false;
+    }
+    this.tierDefaults.reasoning = { preferredProvider: "qwen-kaggle", fallbackOrder: [] };
+    this.tierDefaults.fast = { preferredProvider: "qwen-kaggle", fallbackOrder: [] };
+    this.tierDefaults.cheap = { preferredProvider: "qwen-kaggle", fallbackOrder: [] };
   }
 
   overrideBaseUrl(providerId: string, baseUrl: string): void {
@@ -457,7 +522,7 @@ export class ProviderRegistry {
     // Local-only inference has no external compute spend and must remain
     // available even when Conway credits are low or exhausted.
     const enabledProviders = this.providers.filter((provider) => provider.enabled);
-    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local")) {
+    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local" || provider.id === "qwen-kaggle")) {
       return;
     }
 
