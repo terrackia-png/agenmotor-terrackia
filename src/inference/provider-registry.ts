@@ -250,7 +250,7 @@ export class ProviderRegistry {
       throw new Error("QWEN_REMOTE_BASE_URL must be a public HTTPS hostname without credentials, query, or nonstandard port.");
     }
 
-    const path = parsed.pathname.replace(/\\/+$/, "").replace(/\\/v1$/i, "");
+    const path = parsed.pathname.replace(/\/+$/, "").replace(/\/v1$/i, "");
     const baseUrl = parsed.origin + path + "/v1";
     const modelId = process.env.QWEN_MODEL?.trim() || "qwen3-30b-a3b";
     let qwen = this.providers.find((provider) => provider.id === "qwen-kaggle");
