@@ -117,7 +117,15 @@ export function startTerryHttpServer(config: {
   // It deliberately has no cloud fallback and creates reviewable drafts only.
   const inferenceProvidersPath = join(process.env.HOME || process.cwd(), ".automaton", "inference-providers.json");
   const commercialProviders = ProviderRegistry.fromConfig(inferenceProvidersPath);
-  commercialProviders.configureQwenRemote();
+  try {
+    commercialProviders.configureQwenRemote();
+  } catch (error) {
+    // Keep TERRY's approval/task API available even when Kaggle is offline.
+    // Commercial drafting remains unavailable; no paid-provider fallback is enabled.
+    logger.warn("TERRY commercial drafting disabled until Kaggle Qwen is configured", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
   const commercialInference = new UnifiedInferenceClient(commercialProviders);
   const commercial = new TerrackiaCommercialEngine(config.db as any, {
     chat: async (input) => {
