@@ -9,9 +9,11 @@ describe("shared Kaggle Qwen provider", () => {
     vi.stubEnv("QWEN_REMOTE_API_KEY", "test-secret");
     vi.stubEnv("QWEN_MODEL", "qwen3-30b-a3b");
     vi.stubEnv("AUTOMATON_CREDITS_BALANCE", "0");
+    vi.stubEnv("TERRACKIA_LOCAL_ONLY", "true");
 
     const registry = ProviderRegistry.fromConfig("/tmp/terrackia-qwen-provider-does-not-exist.json");
     registry.configureQwenRemote();
+    expect(process.env.TERRACKIA_LOCAL_ONLY).toBe("true");
 
     const enabled = registry.getProviders().filter((provider) => provider.enabled);
     expect(enabled).toHaveLength(1);
