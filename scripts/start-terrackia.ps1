@@ -174,7 +174,7 @@ try {
         }
         $env:QWEN_REMOTE_BASE_URL = $RemoteBaseUrl
         $env:QWEN_REMOTE_API_KEY = $RemoteApiKey
-        $env:QWEN_MODEL = "Qwen3-Coder-30B-A3B-Instruct"
+        $env:QWEN_MODEL = "qwen3-30b-a3b"
         $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
         $script:QwenRemoteReady = $true
         Write-Host "[QWEN] Endpoint remoto Kaggle validado; modelos anunciados: $($models.data.Count). No se inicia inferencia local."
