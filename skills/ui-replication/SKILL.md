@@ -1,0 +1,43 @@
+# Qwen Skill: UI Replication, App Reconstruction & Rebranding
+
+## Mission
+Build an original, maintainable application that reproduces the observable UX and user-authorized functionality of a reference product, then adapt it to a new brand, name, content, and screen system. This is a product-engineering workflow, not a screenshot-only exercise.
+
+## Inputs
+Accept one or more of:
+- URL(s) of a site/app the user owns or is authorized to reproduce.
+- Screenshots, screen recordings, exported design files, or source code supplied by the user.
+- A written specification of screens, roles, workflows, and required integrations.
+
+Before work, identify the reference scope and record the requested new product name, brand assets, target platforms, viewports, and required workflows. If ownership/authorization is unclear for a private app, authenticated area, or proprietary source, ask before accessing or reproducing it. Never bypass login, paywalls, CAPTCHAs, rate limits, or access controls.
+
+## Pipeline
+1. **Inventory** — map routes, navigation, page states, forms, dialogs, menus, responsive breakpoints, loading/empty/error states, and visible interactions. Use sitemap/navigation discovery and browser automation where available.
+2. **Measure** — capture desktop/tablet/mobile viewports (default 1440, 768, 390 px), screenshots, DOM structure, computed styles, typography, spacing, colors, assets, and interaction-state differences. Prefer measured values over visual guesses.
+3. **Specify** — create a route/screen inventory and concise component specs. Separate observed facts from assumptions. Mark inaccessible or unverified behavior explicitly.
+4. **Architecture** — inspect the existing Terrackia app before editing. Reuse its framework, components, routing, auth, data layer, and conventions. Do not replace the product with a toy demo or a standalone clone unless the task explicitly requests a separate app.
+5. **Build** — implement reusable, responsive components and real interactions. Keep content/data separate from presentation so the app can be rebranded without breaking layout. Preserve keyboard accessibility and semantic controls.
+6. **Rebrand** — apply the user-provided new name, logo, colors, typography, copy, icons, and domain placeholders. Remove reference branding only where the user is entitled to do so. Do not impersonate the original service or create deceptive login/payment pages.
+7. **Functionality** — reproduce only documented or user-authorized workflows. Treat backend features as separate work: identify data entities, roles/permissions, APIs, validation, persistence, notifications, and integrations. Never claim backend parity from a frontend screenshot.
+8. **Verify** — run available lint, typecheck, tests, and build. Use Playwright or an existing browser tool to compare reference and local clone at each viewport. Generate screenshot diffs and fix the largest mismatches first. Target >=95% visual similarity per screen/viewport only when a valid reference capture and pixel-diff tool are available; otherwise report that the score was not measured.
+9. **Handoff** — report routes built, interactions tested, backend implemented, missing/assumed behavior, commands/results, screenshots/diff artifacts, and exact next step. Save a resumable checkpoint.
+
+## Quality gates
+- No invented pages, styles, assets, or business rules presented as observed facts.
+- No dead buttons, fake forms, placeholder data presented as live data, or simulated backend presented as production.
+- No copied credentials, private user data, tokens, cookies, or secrets.
+- Do not copy trademarks, logos, proprietary illustrations, paid assets, or protected source code without permission. Prefer user-owned assets, licensed assets, or original replacements.
+- Do not reproduce a third party's brand in a way that causes confusion, phishing, credential collection, or impersonation.
+- Respect site terms, robots/access restrictions, privacy, and applicable licenses. The AI Site Cloner reference project is MIT-licensed; review its current license and dependencies before incorporating code. Prefer learning from its workflow (Playwright measurement, spec gates, resumable manifests, pixel-diff QA, rebrand separation) over blindly importing its repository.
+- Do not install dependencies, launch paid services, publish, deploy, create accounts, or expose a public endpoint without the required human approval.
+- No changes to production data, payment flows, wallet settings, or external integrations without human approval.
+
+## Tool adaptation
+Use the tools actually available in the Qwen/Agenmotor session. The AI Site Cloner project demonstrates a useful pipeline: crawl -> measured recon -> component specs -> build -> responsive pixel-diff QA -> restyle. Its README says it supports URL crawling, interaction-state capture, responsive measurements, resumable runs, and a separate /restyle step. Do not assume its Claude-specific slash commands run under Qwen. Translate the method into this skill and the existing Agenmotor tools. If Playwright/browser tooling or screenshot-diff tooling is absent, report the blocker and do not claim pixel-perfect verification.
+
+## Deliverables
+For each task, create/update:
+- `replication/REFERENCE_INVENTORY.md` — observed routes, screens, states, viewports, and evidence.
+- `replication/IMPLEMENTATION_PLAN.md` — components, data/backend scope, assumptions, and acceptance criteria.
+- `replication/QA_REPORT.md` — commands, pass/fail results, viewport comparison, and known gaps.
+- A checkpoint in the existing task system; follow the repository's actual checkpoint format.
