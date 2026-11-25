@@ -48,7 +48,7 @@ try {
 
     $env:QWEN_REMOTE_BASE_URL = $baseUrl
     $env:QWEN_REMOTE_API_KEY = $apiKey
-    $env:QWEN_MODEL = "Qwen3-Coder-30B-A3B-Instruct"
+    $env:QWEN_MODEL = $modelId
     $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
     Remove-Item Env:TERRACKIA_LOCAL_ONLY -ErrorAction SilentlyContinue
     Remove-Item Env:QWEN_BASE_URL -ErrorAction SilentlyContinue
