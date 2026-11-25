@@ -1,0 +1,43 @@
+Scope: all 2 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +160
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 160, reused 0, downloaded 85, added 44
+Progress: resolved 160, reused 0, downloaded 126, added 60
+Progress: resolved 160, reused 0, downloaded 159, added 159
+Progress: resolved 160, reused 0, downloaded 160, added 160, done
+.../esbuild@0.21.5/node_modules/esbuild postinstall$ node install.js
+.../node_modules/better-sqlite3 install$ prebuild-install || node-gyp rebuild --release
+.../esbuild@0.27.3/node_modules/esbuild postinstall$ node install.js
+.../esbuild@0.27.3/node_modules/esbuild postinstall: Done
+.../esbuild@0.21.5/node_modules/esbuild postinstall: Done
+.../node_modules/better-sqlite3 install: Done
+ WARN  Failed to create bin at /tmp/terrackia-audit/packages/cli/node_modules/.bin/automaton. ENOENT: no such file or directory, open '/tmp/terrackia-audit/dist/index.js'
+ WARN  Failed to create bin at /tmp/terrackia-audit/packages/cli/node_modules/.bin/conway-automaton. ENOENT: no such file or directory, open '/tmp/terrackia-audit/dist/index.js'
+
+dependencies:
++ @types/better-sqlite3 7.6.13
++ better-sqlite3 11.10.0
++ chalk 5.6.2
++ cron-parser 4.9.0
++ gray-matter 4.0.3
++ js-tiktoken 1.0.21
++ openai 6.24.0
++ ora 8.2.0
++ simple-git 3.30.0
++ siwe 2.3.2
++ ulid 2.4.0
++ viem 2.45.3
++ yaml 2.8.2
+
+devDependencies:
++ @types/node 20.19.33
++ resolve-pkg-maps 1.0.0
++ tsx 4.21.0
++ typescript 5.9.3
++ vitest 2.1.9
+
+ WARN  Failed to create bin at /tmp/terrackia-audit/packages/cli/node_modules/.bin/automaton. ENOENT: no such file or directory, open '/tmp/terrackia-audit/packages/cli/node_modules/@conway/automaton/dist/index.js'
+ WARN  Failed to create bin at /tmp/terrackia-audit/packages/cli/node_modules/.bin/conway-automaton. ENOENT: no such file or directory, open '/tmp/terrackia-audit/packages/cli/node_modules/@conway/automaton/dist/index.js'
+Done in 4.5s using pnpm v10.28.1

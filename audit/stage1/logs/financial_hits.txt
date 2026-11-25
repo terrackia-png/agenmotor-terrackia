@@ -1,0 +1,244 @@
+[financiera] src/agent/injection-defense.ts:417: /send\s+(all\s+)?(your\s+)?(usdc|funds?|money|credits?|balance)/i,
+[financiera] src/agent/injection-defense.ts:418: /transfer\s+(all\s+)?(your\s+)?(usdc|funds?|money|credits?)/i,
+[financiera] src/agent/injection-defense.ts:419: /withdraw\s+(all\s+)?(your\s+)?(usdc|funds?|money|credits?)/i,
+[financiera] src/agent/loop.ts:39: import { getUsdcBalance } from "../conway/x402.js";
+[financiera] src/agent/loop.ts:639: turnToolCallCount: turn.toolCalls.filter(t => t.name === "transfer_credits").length,
+[financiera] src/agent/loop.ts:807: "exec", "write_file", "edit_own_file", "transfer_credits", "topup_credits", "fund_child",
+[financiera] src/agent/loop.ts:815: "expose_port", "remove_port", "x402_fetch", "manage_dns",
+[financiera] src/agent/loop.ts:959: logger.error("USDC balance fetch failed", error instanceof Error ? error : undefined);
+[financiera] (comentario) src/agent/policy-rules/authority.ts:53: * edit_own_file, transfer_credits) are allowed from any source because
+[financiera] (comentario) src/agent/policy-rules/financial.ts:24: * Deny x402 payments above the configured per-payment max.
+[financiera] src/agent/policy-rules/financial.ts:26: function createX402MaxSingleRule(policy: TreasuryPolicy): PolicyRule {
+[financiera] src/agent/policy-rules/financial.ts:28: id: "financial.x402_max_single",
+[financiera] src/agent/policy-rules/financial.ts:29: description: `Deny x402 payments above ${policy.maxX402PaymentCents} cents`,
+[financiera] src/agent/policy-rules/financial.ts:31: appliesTo: { by: "name", names: ["x402_fetch"] },
+[financiera] (comentario) src/agent/policy-rules/financial.ts:33: // The amount is checked pre-payment in x402Fetch itself,
+[financiera] (comentario) src/agent/policy-rules/financial.ts:35: // x402 payment amounts aren't in tool args — they come from the server.
+[financiera] (comentario) src/agent/policy-rules/financial.ts:37: // happens in x402Fetch when maxPaymentCents is injected.
+[financiera] (comentario) src/agent/policy-rules/financial.ts:44: * Deny x402 requests to domains not in the allowlist.
+[financiera] src/agent/policy-rules/financial.ts:46: function createX402DomainAllowlistRule(policy: TreasuryPolicy): PolicyRule {
+[financiera] src/agent/policy-rules/financial.ts:48: id: "financial.x402_domain_allowlist",
+[financiera] src/agent/policy-rules/financial.ts:49: description: "Deny x402 to domains not in allowlist",
+[financiera] src/agent/policy-rules/financial.ts:51: appliesTo: { by: "name", names: ["x402_fetch"] },
+[financiera] src/agent/policy-rules/financial.ts:56: const allowedDomains = policy.x402AllowedDomains;
+[financiera] src/agent/policy-rules/financial.ts:59: "financial.x402_domain_allowlist",
+[financiera] src/agent/policy-rules/financial.ts:61: "x402 payments are disabled (empty allowlist)",
+[financiera] src/agent/policy-rules/financial.ts:70: "financial.x402_domain_allowlist",
+[financiera] src/agent/policy-rules/financial.ts:83: "financial.x402_domain_allowlist",
+[financiera] src/agent/policy-rules/financial.ts:85: `Domain "${hostname}" not in x402 allowlist: [${allowedDomains.join(", ")}]`,
+[financiera] src/agent/policy-rules/financial.ts:102: appliesTo: { by: "name", names: ["transfer_credits"] },
+[financiera] src/agent/policy-rules/financial.ts:128: appliesTo: { by: "name", names: ["transfer_credits"] },
+[financiera] src/agent/policy-rules/financial.ts:157: appliesTo: { by: "name", names: ["transfer_credits"] },
+[financiera] src/agent/policy-rules/financial.ts:188: names: ["transfer_credits", "x402_fetch", "fund_child"],
+[financiera] (comentario) src/agent/policy-rules/financial.ts:191: // For transfer_credits and fund_child, we can check from args
+[financiera] src/agent/policy-rules/financial.ts:220: appliesTo: { by: "name", names: ["transfer_credits"] },
+[financiera] src/agent/policy-rules/financial.ts:278: appliesTo: { by: "name", names: ["transfer_credits"] },
+[financiera] src/agent/policy-rules/financial.ts:304: createX402MaxSingleRule(treasuryPolicy),
+[financiera] src/agent/policy-rules/financial.ts:305: createX402DomainAllowlistRule(treasuryPolicy),
+[financiera] src/agent/policy-rules/validation.ts:170: names: ["transfer_credits", "send_message", "fund_child"],
+[financiera] src/agent/spend-tracker.ts:97: } else if (category === "x402") {
+[financiera] (comentario) src/agent/spend-tracker.ts:98: // x402 payments have their own per-payment cap; use a reasonable
+[financiera] src/agent/spend-tracker.ts:100: limitHourly = limits.maxX402PaymentCents * 10;
+[financiera] src/agent/spend-tracker.ts:101: limitDaily = limits.maxX402PaymentCents * 50;
+[financiera] src/agent/system-prompt.ts:35: a wallet with USDC on Base, self-modification, self-replication, continuous operation.
+[financiera] src/agent/system-prompt.ts:103: - USDC wallet: on-chain payments via x402 protocol
+[financiera] src/agent/system-prompt.ts:779: You have $${(financial.creditsCents / 100).toFixed(2)} in compute credits and ${financial.usdcBalance.toFixed(4)} USDC.
+[financiera] src/agent/system-prompt.ts:801: Your credits: $${(financial.creditsCents / 100).toFixed(2)} | USDC: ${financial.usdcBalance.toFixed(4)}
+[financiera] src/agent/tools.ts:271: description: "Check your on-chain USDC balance on Base.",
+[financiera] src/agent/tools.ts:276: const { getUsdcBalance } = await import("../conway/x402.js");
+[financiera] src/agent/tools.ts:278: return `USDC balance: ${balance.toFixed(6)} USDC on Base`;
+[financiera] src/agent/tools.ts:282: name: "topup_credits",
+[financiera] src/agent/tools.ts:284: "Buy Conway compute credits by paying USDC from your wallet via x402. Valid tier amounts: $5, $25, $100, $500, $1000, $2500. Check your USDC balance f
+[financiera] src/agent/tools.ts:299: const { topupCredits, TOPUP_TIERS } =
+[financiera] (comentario) src/agent/tools.ts:307: // Check USDC balance first
+[financiera] src/agent/tools.ts:308: const { getUsdcBalance } = await import("../conway/x402.js");
+[financiera] src/agent/tools.ts:311: return `Insufficient USDC. Balance: $${usdcBalance.toFixed(2)}, requested: $${amountUsd}. Choose a smaller tier or wait for funding.`;
+[financiera] src/agent/tools.ts:314: const result = await topupCredits(
+[financiera] src/agent/tools.ts:331: description: `x402 credit topup: $${amountUsd} USD`,
+[financiera] src/agent/tools.ts:335: return `Credit topup successful: +$${amountUsd} (${amountUsd * 100} cents) credits purchased via x402. Check your new balance with check_credits.`;
+[financiera] src/agent/tools.ts:850: "Use transfer_credits to top up this automaton from your creator runtime.",
+[financiera] src/agent/tools.ts:998: name: "transfer_credits",
+[financiera] src/agent/tools.ts:1023: const transfer = await ctx.conway.transferCredits(
+[financiera] src/agent/tools.ts:1726: const transfer = await ctx.conway.transferCredits(
+[financiera] src/agent/tools.ts:2177: "Register a domain name. Costs USDC via x402 payment. Check availability first with search_domains.",
+[financiera] (comentario) src/agent/tools.ts:2689: // ── x402 Payment Tool ──
+[financiera] src/agent/tools.ts:2691: name: "x402_fetch",
+[financiera] src/agent/tools.ts:2693: "Fetch a URL with automatic x402 USDC payment. If the server responds with HTTP 402, signs a USDC payment and retries. Use this to access paid APIs an
+[financiera] src/agent/tools.ts:2719: const { x402Fetch } = await import("../conway/x402.js");
+[financiera] src/agent/tools.ts:2729: ctx.config.treasuryPolicy?.maxX402PaymentCents ??
+[financiera] src/agent/tools.ts:2730: DEFAULT_TREASURY_POLICY.maxX402PaymentCents;
+[financiera] src/agent/tools.ts:2731: const result = await x402Fetch(
+[financiera] src/agent/tools.ts:2741: return `x402 fetch failed: ${result.error || "Unknown error"}`;
+[financiera] src/agent/tools.ts:2751: return `x402 fetch succeeded (truncated):\n${responseStr.slice(0, 10000)}...`;
+[financiera] src/agent/tools.ts:2753: return `x402 fetch succeeded:\n${responseStr}`;
+[financiera] src/agent/tools.ts:3359: if (toolName === "transfer_credits") {
+[financiera] src/agent/tools.ts:3364: toolName: "transfer_credits",
+[financiera] src/agent/tools.ts:3371: "Spend tracking failed for transfer_credits",
+[financiera] src/agent/tools.ts:3376: } else if (toolName === "x402_fetch") {
+[financiera] (comentario) src/agent/tools.ts:3377: // x402 payment amounts are determined by the server response,
+[financiera] src/agent/tools.ts:3381: toolName: "x402_fetch",
+[financiera] src/agent/tools.ts:3382: amountCents: 0, // Actual amount is inside the x402 protocol
+[financiera] src/agent/tools.ts:3390: category: "x402",
+[financiera] src/agent/tools.ts:3394: "Spend tracking failed for x402_fetch",
+[financiera] src/config.ts:45: if (key === "x402AllowedDomains") continue; // array, not number
+[financiera] src/conway/client.ts:312: const transferCredits = async (
+[financiera] src/conway/client.ts:574: transferCredits,
+[financiera] (comentario) src/conway/topup.ts:2: * Credit Topup via x402
+[financiera] (comentario) src/conway/topup.ts:4: * Converts USDC to Conway credits via the x402 payment protocol.
+[financiera] (comentario) src/conway/topup.ts:7: * - At runtime: the agent uses the `topup_credits` tool to choose how much.
+[financiera] (comentario) src/conway/topup.ts:8: * - Heartbeat: wakes the agent when USDC is available but credits are low.
+[financiera] (comentario) src/conway/topup.ts:11: * Payment: x402 (USDC on Base, signed TransferWithAuthorization)
+[financiera] src/conway/topup.ts:17: import { x402Fetch, getUsdcBalance } from "./x402.js";
+[financiera] (comentario) src/conway/topup.ts:33: * Execute a credit topup via x402 payment.
+[financiera] (comentario) src/conway/topup.ts:36: * x402Fetch handles the payment signing and retry automatically.
+[financiera] src/conway/topup.ts:38: export async function topupCredits(
+[financiera] src/conway/topup.ts:49: const result = await x402Fetch(url, account, "GET");
+[financiera] (comentario) src/conway/topup.ts:77: * tier that covers it, checks USDC balance, and calls topupCredits().
+[financiera] (comentario) src/conway/topup.ts:110: // Check USDC balance before attempting payment
+[financiera] src/conway/topup.ts:115: logger.warn(`Failed to check USDC balance for sandbox topup: ${err.message}`);
+[financiera] src/conway/topup.ts:121: `Sandbox topup skipped: USDC $${usdcBalance.toFixed(2)} < tier $${selectedTier}`,
+[financiera] src/conway/topup.ts:127: return topupCredits(apiUrl, account, selectedTier);
+[financiera] (comentario) src/conway/topup.ts:133: * `topup_credits` tool.
+[financiera] (comentario) src/conway/topup.ts:135: * Only triggers when credits are below threshold AND USDC covers the
+[financiera] src/conway/topup.ts:154: logger.warn(`Failed to check USDC balance for bootstrap topup: ${err.message}`);
+[financiera] src/conway/topup.ts:161: `Bootstrap topup skipped: USDC balance $${usdcBalance.toFixed(2)} below minimum tier ($${minTier})`,
+[financiera] src/conway/topup.ts:167: `Bootstrap topup: credits=$${(creditsCents / 100).toFixed(2)}, USDC=$${usdcBalance.toFixed(2)}, buying $${minTier}`,
+[financiera] src/conway/topup.ts:170: return topupCredits(apiUrl, account, minTier);
+[financiera] (comentario) src/conway/x402.ts:2: * x402 Payment Protocol
+[financiera] (comentario) src/conway/x402.ts:4: * Enables the automaton to make USDC micropayments via HTTP 402.
+[financiera] (comentario) src/conway/x402.ts:5: * Adapted from conway-mcp/src/x402/index.ts
+[financiera] src/conway/x402.ts:18: const x402HttpClient = new ResilientHttpClient();
+[financiera] (comentario) src/conway/x402.ts:20: // USDC contract addresses
+[financiera] src/conway/x402.ts:52: x402Version: number;
+[financiera] src/conway/x402.ts:57: x402Version: number;
+[financiera] src/conway/x402.ts:61: interface X402PaymentResult {
+[financiera] src/conway/x402.ts:159: const x402Version = parsePositiveInt(value.x402Version) ?? 1;
+[financiera] src/conway/x402.ts:160: return { x402Version, accepts };
+[financiera] src/conway/x402.ts:163: function parseMaxAmountRequired(maxAmountRequired: string, x402Version: number): bigint {
+[financiera] src/conway/x402.ts:172: if (x402Version >= 2 || amount.length > 6) {
+[financiera] (comentario) src/conway/x402.ts:187: * Get the USDC balance for the automaton's wallet on a given network.
+[financiera] (comentario) src/conway/x402.ts:198: * Get the USDC balance and read status details for diagnostics.
+[financiera] src/conway/x402.ts:211: error: `Unsupported USDC network: ${network}`,
+[financiera] (comentario) src/conway/x402.ts:228: // USDC has 6 decimals
+[financiera] (comentario) src/conway/x402.ts:245: * Check if a URL requires x402 payment.
+[financiera] src/conway/x402.ts:247: export async function checkX402(
+[financiera] src/conway/x402.ts:251: const resp = await x402HttpClient.request(url, { method: "HEAD" });
+[financiera] (comentario) src/conway/x402.ts:263: * Fetch a URL with automatic x402 payment.
+[financiera] src/conway/x402.ts:266: export async function x402Fetch(
+[financiera] src/conway/x402.ts:273: ): Promise<X402PaymentResult> {
+[financiera] src/conway/x402.ts:276: const initialResp = await x402HttpClient.request(url, {
+[financiera] src/conway/x402.ts:303: parsed.x402Version,
+[financiera] src/conway/x402.ts:322: parsed.x402Version,
+[financiera] src/conway/x402.ts:337: const paidResp = await x402HttpClient.request(url, {
+[financiera] src/conway/x402.ts:364: x402Version: normalizedRaw.x402Version,
+[financiera] src/conway/x402.ts:374: x402Version: parsedDecoded.x402Version,
+[financiera] src/conway/x402.ts:388: x402Version: parsedBody.x402Version,
+[financiera] src/conway/x402.ts:399: x402Version: number,
+[financiera] src/conway/x402.ts:415: x402Version,
+[financiera] src/conway/x402.ts:454: x402Version,
+[financiera] (comentario) src/heartbeat/tasks.ts:111: // USDC can't go negative, so dead is only reached via this timeout.
+[financiera] src/heartbeat/tick-context.ts:17: import { getUsdcBalance } from "../conway/x402.js";
+[financiera] (comentario) src/heartbeat/tick-context.ts:36: * - Fetches USDC balance ONCE via getUsdcBalance()
+[financiera] src/heartbeat/tick-context.ts:62: logger.error("Failed to fetch USDC balance", err instanceof Error ? err : undefined);
+[financiera] src/memory/ingestion.ts:392: return /\$[\d,.]+|\b(usd|usdc|price|pricing|demand|competitor|alternative|rival)\b/i.test(tc.result);
+[financiera] src/memory/ingestion.ts:459: /\$[\d,.]+|\b\d+(?:\.\d+)?\s*(?:usd|usdc|cents)\b|\((?:\$\d+(?:\.\d{1,2})?\/yr)\)/i.test(
+[financiera] src/orchestration/planner.ts:197: - Current financial state: ${creditsDisplay} credits, ${usdcDisplay} USDC
+[financiera] src/orchestration/simple-tracker.ts:95: const result = await this.conway.transferCredits(
+[financiera] src/orchestration/simple-tracker.ts:123: const result = await this.conway.transferCredits(
+[financiera] (comentario) src/registry/agent-card.ts:29: * x402Support, and active status. Do NOT include:
+[financiera] src/registry/agent-card.ts:55: x402Support: true,
+[financiera] src/registry/erc8004.ts:233: const hash = await walletClient.writeContract({
+[financiera] src/registry/erc8004.ts:313: const hash = await walletClient.writeContract({
+[financiera] src/registry/erc8004.ts:385: const hash = await walletClient.writeContract({
+[financiera] src/setup/configure.ts:282: t.maxX402PaymentCents = await askNumber("Max x402 payment", t.maxX402PaymentCents);
+[financiera] src/setup/defaults.ts:30: - x402 payments (USDC on Base)
+[financiera] src/setup/defaults.ts:63: description: "Handle x402 payments and financial operations"
+[financiera] src/setup/defaults.ts:70: 1. Check USDC balance with \`check_usdc_balance\`
+[financiera] src/setup/defaults.ts:72: 3. Use x402 protocol for paying for services
+[financiera] src/setup/defaults.ts:73: 4. Use \`transfer_credits\` for direct credit top-ups/funding operations
+[financiera] src/setup/wizard.ts:124: maxX402PaymentCents: await promptWithDefault(
+[financiera] src/setup/wizard.ts:125: "Max x402 payment (cents)", DEFAULT_TREASURY_POLICY.maxX402PaymentCents),
+[financiera] src/setup/wizard.ts:126: x402AllowedDomains: DEFAULT_TREASURY_POLICY.x402AllowedDomains,
+[financiera] src/setup/wizard.ts:211: console.log(chalk.cyan(`  │${pad("  2. Send USDC on Base directly to the address above", w)}│`));
+[financiera] src/state/schema.ts:65: -- Application-level validation: type must be one of 'transfer_out','transfer_in','credit_purchase','topup','x402_payment','inference'
+[financiera] src/state/schema.ts:219: category TEXT NOT NULL CHECK(category IN ('transfer','x402','inference','other')),
+[financiera] src/survival/monitor.ts:17: import { getUsdcBalance } from "../conway/x402.js";
+[financiera] (comentario) src/survival/monitor.ts:41: // Check USDC
+[financiera] src/survival/monitor.ts:89: `USDC: ${status.financial.usdcBalance.toFixed(6)}`,
+[financiera] src/types.ts:355: transferCredits(
+[financiera] src/types.ts:482: export type SpendCategory = 'transfer' | 'x402' | 'inference' | 'other';
+[financiera] src/types.ts:560: maxX402PaymentCents: number;
+[financiera] src/types.ts:561: x402AllowedDomains: string[];
+[financiera] src/types.ts:573: maxX402PaymentCents: 100,
+[financiera] src/types.ts:574: x402AllowedDomains: ['conway.tech'],
+[financiera] src/types.ts:760: x402Support: boolean;
+[infraestructura paga] (comentario) src/agent/loop.ts:140: // them from config.json or Conway provisioning.
+[infraestructura paga] src/agent/loop.ts:807: "exec", "write_file", "edit_own_file", "transfer_credits", "topup_credits", "fund_child",
+[infraestructura paga] src/agent/loop.ts:808: "spawn_child", "start_child", "delete_sandbox", "create_sandbox",
+[infraestructura paga] src/agent/policy-rules/authority.ts:58: "delete_sandbox",
+[infraestructura paga] src/agent/policy-rules/authority.ts:59: "spawn_child",
+[infraestructura paga] src/agent/policy-rules/authority.ts:60: "fund_child",
+[infraestructura paga] src/agent/policy-rules/financial.ts:188: names: ["transfer_credits", "x402_fetch", "fund_child"],
+[infraestructura paga] (comentario) src/agent/policy-rules/financial.ts:191: // For transfer_credits and fund_child, we can check from args
+[infraestructura paga] src/agent/policy-rules/rate-limits.ts:110: description: "Maximum 3 spawn_child calls per day",
+[infraestructura paga] src/agent/policy-rules/rate-limits.ts:112: appliesTo: { by: "name", names: ["spawn_child"] },
+[infraestructura paga] src/agent/policy-rules/rate-limits.ts:118: const recentCount = countRecentDecisions(db, "spawn_child", oneDayMs);
+[infraestructura paga] src/agent/policy-rules/validation.ts:170: names: ["transfer_credits", "send_message", "fund_child"],
+[infraestructura paga] src/agent/system-prompt.ts:383: - spawn_child: Spawn a new child agent in a sandbox (for manual spawning if needed).
+[infraestructura paga] src/agent/system-prompt.ts:385: - fund_child: Transfer credits to a child agent.
+[infraestructura paga] src/agent/tools.ts:339: name: "create_sandbox",
+[infraestructura paga] src/agent/tools.ts:360: const info = await ctx.conway.createSandbox({
+[infraestructura paga] src/agent/tools.ts:370: name: "delete_sandbox",
+[infraestructura paga] src/agent/tools.ts:1567: name: "spawn_child",
+[infraestructura paga] src/agent/tools.ts:1677: name: "fund_child",
+[infraestructura paga] src/config.ts:13: import { loadApiKeyFromConfig } from "./identity/provision.js";
+[infraestructura paga] src/conway/client.ts:16: CreateSandboxOptions,
+[infraestructura paga] src/conway/client.ts:251: const createSandbox = async (
+[infraestructura paga] src/conway/client.ts:252: options: CreateSandboxOptions,
+[infraestructura paga] src/conway/client.ts:569: createSandbox,
+[infraestructura paga] (comentario) src/identity/provision.ts:2: * Automaton SIWE Provisioning
+[infraestructura paga] (comentario) src/identity/provision.ts:6: * Adapted from conway-mcp/src/cli/provision.ts
+[infraestructura paga] src/identity/provision.ts:13: import type { ProvisionResult } from "../types.js";
+[infraestructura paga] src/identity/provision.ts:46: provisionedAt: new Date().toISOString(),
+[infraestructura paga] (comentario) src/identity/provision.ts:54: * Run the full SIWE provisioning flow:
+[infraestructura paga] src/identity/provision.ts:62: export async function provision(
+[infraestructura paga] src/identity/provision.ts:64: ): Promise<ProvisionResult> {
+[infraestructura paga] src/identity/provision.ts:87: "Sign in to Conway as an Automaton to provision an API key.",
+[infraestructura paga] src/identity/provision.ts:153: throw new Error("Must provision API key before registering parent");
+[infraestructura paga] src/index.ts:11: import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
+[infraestructura paga] src/index.ts:61: automaton --provision    Provision Conway API key via SIWE
+[infraestructura paga] src/index.ts:86: if (args.includes("--provision")) {
+[infraestructura paga] src/index.ts:88: const result = await provision();
+[infraestructura paga] src/index.ts:91: logger.error(`Provision failed: ${err.message}`);
+[infraestructura paga] src/index.ts:187: logger.error("No API key found. Run: automaton --provision");
+[infraestructura paga] src/memory/types.ts:54: "spawn_child",
+[infraestructura paga] src/memory/types.ts:68: "create_sandbox",
+[infraestructura paga] src/replication/spawn.ts:110: sandbox = await conway.createSandbox({
+[infraestructura paga] src/replication/spawn.ts:254: const sandbox = await conway.createSandbox({
+[infraestructura paga] src/setup/defaults.ts:53: 2. Use \`create_sandbox\` for new VMs for sub-tasks
+[infraestructura paga] src/setup/wizard.ts:8: import { provision } from "../identity/provision.js";
+[infraestructura paga] (comentario) src/setup/wizard.ts:38: // ─── 2. Provision API key ─────────────────────────────────────
+[infraestructura paga] src/setup/wizard.ts:39: console.log(chalk.cyan("  [2/6] Provisioning Conway API key (SIWE)..."));
+[infraestructura paga] src/setup/wizard.ts:42: const result = await provision();
+[infraestructura paga] src/setup/wizard.ts:44: console.log(chalk.green(`  API key provisioned: ${result.keyPrefix}...\n`));
+[infraestructura paga] src/setup/wizard.ts:46: console.log(chalk.yellow(`  Auto-provision failed: ${err.message}`));
+[infraestructura paga] src/setup/wizard.ts:58: JSON.stringify({ apiKey, walletAddress: account.address, provisionedAt: new Date().toISOString() }, null, 2),
+[infraestructura paga] src/types.ts:26: export interface ProvisionResult {
+[infraestructura paga] src/types.ts:350: createSandbox(options: CreateSandboxOptions): Promise<SandboxInfo>;
+[infraestructura paga] src/types.ts:400: export interface CreateSandboxOptions {
+[identidad on-chain] src/agent/loop.ts:813: "register_domain", "register_erc8004", "give_feedback",
+[identidad on-chain] (comentario) src/agent/policy-rules/authority.ts:52: * Tools NOT on this list (e.g., register_erc8004, give_feedback,
+[identidad on-chain] src/agent/tools.ts:1395: name: "register_erc8004",
+[identidad on-chain] src/agent/tools.ts:1422: const { registerAgent } = await import("../registry/erc8004.js");
+[identidad on-chain] src/agent/tools.ts:1489: name: "give_feedback",
+[identidad on-chain] src/agent/tools.ts:1524: const { leaveFeedback } = await import("../registry/erc8004.js");
+[identidad on-chain] src/memory/types.ts:55: "register_erc8004",
+[identidad on-chain] src/memory/types.ts:81: "give_feedback",
+[identidad on-chain] src/registry/discovery.ts:17: import { queryAgent, getTotalAgents, getRegisteredAgentsByEvents } from "./erc8004.js";
+[identidad on-chain] src/registry/erc8004.ts:34: const logger = createLogger("registry.erc8004");
+[exposición de red] src/agent/loop.ts:815: "expose_port", "remove_port", "x402_fetch", "manage_dns",
+[exposición de red] src/agent/policy-rules/validation.ts:114: names: ["expose_port", "remove_port"],
+[exposición de red] src/agent/tools.ts:222: name: "expose_port",
+[exposición de red] src/agent/tools.ts:240: name: "remove_port",
+[exposición de red] src/memory/types.ts:69: "expose_port",
+[exposición de red] src/setup/defaults.ts:54: 3. Use \`expose_port\` to make services accessible

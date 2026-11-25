@@ -1,0 +1,17 @@
+
+> @conway/automaton@0.2.1 typecheck /tmp/terrackia-audit
+> tsc --noEmit
+
+src/conway/inference.ts(342,12): error TS1002: Unterminated string literal.
+src/conway/inference.ts(343,1): error TS1005: ',' expected.
+src/conway/inference.ts(343,3): error TS1002: Unterminated string literal.
+src/conway/inference.ts(344,12): error TS1005: ')' expected.
+src/conway/inference.ts(388,40): error TS1002: Unterminated string literal.
+src/conway/inference.ts(389,17): error TS1002: Unterminated string literal.
+src/conway/inference.ts(452,56): error TS1002: Unterminated string literal.
+src/conway/inference.ts(454,1): error TS1005: ',' expected.
+src/conway/inference.ts(454,16): error TS1002: Unterminated string literal.
+src/conway/inference.ts(455,5): error TS1005: ',' expected.
+src/conway/inference.ts(455,13): error TS1005: ',' expected.
+src/conway/inference.ts(456,3): error TS1135: Argument expression expected.
+ ELIFECYCLE  Command failed with exit code 2.
