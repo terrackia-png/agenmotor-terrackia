@@ -55,7 +55,7 @@ const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
-    preferredProvider: "qwen-kaggle",
+    preferredProvider: "openai",
     fallbackOrder: [],
   },
   fast: {
