@@ -34,13 +34,14 @@ try {
 
     $headers = @{ Authorization = "Bearer $apiKey" }
     $models = Invoke-RestMethod -Uri "$baseUrl/v1/models" -Headers $headers -Method Get -TimeoutSec 20
-    if (-not $models.data -or $models.data.Count -lt 1) {
-        throw "El endpoint respondió, pero no anunció ningún modelo."
+    if (-not $models.data -or $models.data.Count -lt 1 -or [string]::IsNullOrWhiteSpace([string]$models.data[0].id)) {
+        throw "El endpoint respondió, pero no anunció un identificador de modelo válido."
     }
+    $modelId = [string]$models.data[0].id
 
     [Environment]::SetEnvironmentVariable("QWEN_REMOTE_BASE_URL", $baseUrl, "User")
     [Environment]::SetEnvironmentVariable("QWEN_REMOTE_API_KEY", $null, "User")
-    [Environment]::SetEnvironmentVariable("QWEN_MODEL", "Qwen3-Coder-30B-A3B-Instruct", "User")
+    [Environment]::SetEnvironmentVariable("QWEN_MODEL", "$modelId", "User")
     [Environment]::SetEnvironmentVariable("TERRACKIA_QWEN_BUILDER_ENABLED", "true", "User")
     [Environment]::SetEnvironmentVariable("TERRACKIA_LOCAL_ONLY", $null, "User")
     [Environment]::SetEnvironmentVariable("QWEN_BASE_URL", $null, "User")
@@ -53,7 +54,7 @@ try {
     Remove-Item Env:QWEN_BASE_URL -ErrorAction SilentlyContinue
 
     Write-Host ""
-    Write-Host "Conexión validada: $($models.data.Count) modelo(s) anunciado(s)."
+    Write-Host "Conexión validada: $($models.data.Count) modelo(s); modelo seleccionado: $modelId."
     Write-Host "URL guardada para el usuario actual. La clave está cifrada con DPAPI; reiniciá Agenmotor para aplicarla."
     Write-Host "Clave local descifrada en memoria y validada contra Kaggle; permanece cifrada con DPAPI en Windows."
 }
