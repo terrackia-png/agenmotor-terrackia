@@ -158,8 +158,7 @@ try {
     }
     $script:QwenRemoteReady = $false
     if ([string]::IsNullOrWhiteSpace($RemoteBaseUrl) -or [string]::IsNullOrWhiteSpace($RemoteApiKey)) {
-        Write-Warning "[QWEN] Falta configurar el endpoint HTTPS de Kaggle. El runtime puede iniciar, pero el constructor queda deshabilitado."
-        $env:TERRACKIA_QWEN_BUILDER_ENABLED = "false"
+        throw "[QWEN] Falta configurar el endpoint HTTPS autenticado de Kaggle. El agente principal y el constructor requieren Qwen remoto; no se iniciará con un proveedor alternativo."
     } else {
         $RemoteBaseUrl = $RemoteBaseUrl.TrimEnd("/")
         if ($RemoteBaseUrl.EndsWith("/v1")) { $RemoteBaseUrl = $RemoteBaseUrl.Substring(0, $RemoteBaseUrl.Length - 3) }
