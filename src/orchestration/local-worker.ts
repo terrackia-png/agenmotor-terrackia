@@ -156,9 +156,13 @@ export function isProtectedWorkspaceWritePath(relativePath: string): boolean {
     || basename.endsWith(".pem");
 }
 
-async function localWriteFile(filePath: string, content: string): Promise<void> {
-  const root = await fs.realpath(process.cwd());
-  const candidate = path.resolve(root, filePath);
+/**
+ * Write through a validated file descriptor instead of reopening the path with
+ * writeFile(). O_NOFOLLOW blocks a final-component symlink swap where supported;
+ * O_EXCL makes first creation atomic. Parent and inode metadata are rechecked
+ * after opening and before truncation to narrow path-replacement races.
+ */
+export async function writeWorkspaceFileSafely(root: string, candidate: string, content: string): Promise<void> {
   const relative = path.relative(root, candidate);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error("Blocked: write path is outside the workspace");
@@ -174,15 +178,61 @@ async function localWriteFile(filePath: string, content: string): Promise<void> 
   if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) {
     throw new Error("Blocked: write parent resolves outside the workspace");
   }
+
+  const noFollow = fsConstants.O_NOFOLLOW ?? 0;
+  let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
   try {
-    const existing = await fs.lstat(candidate);
-    if (!isSafeWorkspaceFileMetadata(existing)) {
+    try {
+      handle = await fs.open(candidate, fsConstants.O_WRONLY | noFollow);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      // Do not follow a file created between the missing-file check and open.
+      handle = await fs.open(
+        candidate,
+        fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | noFollow,
+        0o600,
+      );
+    }
+
+    const openedMetadata = await handle.stat();
+    if (!isSafeWorkspaceFileMetadata(openedMetadata)) {
       throw new Error("Blocked: writes require a regular, non-hard-linked workspace file");
     }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+
+    // Revalidate the parent and final path after opening. All content changes
+    // are made through this descriptor, never by resolving the pathname again.
+    const currentParent = await fs.realpath(parent);
+    if (currentParent !== resolvedParent) {
+      throw new Error("Blocked: workspace write parent changed during authorization");
+    }
+    const pathMetadata = await fs.lstat(candidate);
+    if (!isSafeWorkspaceFileMetadata(pathMetadata)
+      || pathMetadata.dev !== openedMetadata.dev
+      || pathMetadata.ino !== openedMetadata.ino) {
+      throw new Error("Blocked: workspace file changed during write authorization");
+    }
+    const resolvedCandidate = await fs.realpath(candidate);
+    const resolvedRelative = path.relative(root, resolvedCandidate);
+    if (resolvedRelative === "" || resolvedRelative.startsWith("..") || path.isAbsolute(resolvedRelative)) {
+      throw new Error("Blocked: write path resolves outside the workspace");
+    }
+
+    // Check link count again immediately before mutating the opened inode.
+    const finalMetadata = await handle.stat();
+    if (!isSafeWorkspaceFileMetadata(finalMetadata)) {
+      throw new Error("Blocked: writes require a regular, non-hard-linked workspace file");
+    }
+    await handle.truncate(0);
+    await handle.writeFile(content, { encoding: "utf8" });
+  } finally {
+    await handle?.close();
   }
-  await fs.writeFile(candidate, content, { encoding: "utf8", flag: "w" });
+}
+
+async function localWriteFile(filePath: string, content: string): Promise<void> {
+  const root = await fs.realpath(process.cwd());
+  const candidate = path.resolve(root, filePath);
+  await writeWorkspaceFileSafely(root, candidate, content);
 }
 
 async function localReadFile(filePath: string): Promise<string> {

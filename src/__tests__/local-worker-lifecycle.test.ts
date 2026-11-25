@@ -1,4 +1,4 @@
-import { access, link, lstat, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { access, link, lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import {
   ensureWorkspaceReadPathHasNoLinks,
   isProtectedWorkspaceWritePath,
   isSafeWorkspaceFileMetadata,
+  writeWorkspaceFileSafely,
 } from "../orchestration/local-worker.js";
 
 afterEach(() => {
@@ -115,6 +116,67 @@ describe("LocalWorkerPool filesystem confinement", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+describe("LocalWorkerPool safe workspace writes", () => {
+  it("writes existing regular files through the validated file handle", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-safe-write-"));
+    try {
+      const target = join(root, "report.txt");
+      await writeFile(target, "before", { encoding: "utf8" });
+      await writeWorkspaceFileSafely(root, target, "after");
+      expect(await readFile(target, "utf8")).toBe("after");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("does not overwrite a symlink target", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-write-symlink-"));
+    const outside = await mkdtemp(join(tmpdir(), "agenmotor-write-outside-"));
+    try {
+      const target = join(outside, "private.txt");
+      const alias = join(root, "alias.txt");
+      await writeFile(target, "private", { encoding: "utf8" });
+      await symlink(target, alias);
+      await expect(writeWorkspaceFileSafely(root, alias, "overwritten")).rejects.toThrow();
+      expect(await readFile(target, "utf8")).toBe("private");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("does not overwrite a hard-linked target", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-write-hardlink-"));
+    const outside = await mkdtemp(join(tmpdir(), "agenmotor-write-hardlink-outside-"));
+    try {
+      const target = join(outside, "private.txt");
+      const alias = join(root, "alias.txt");
+      await writeFile(target, "private", { encoding: "utf8" });
+      await link(target, alias);
+      await expect(writeWorkspaceFileSafely(root, alias, "overwritten")).rejects.toThrow(/non-hard-linked workspace file/i);
+      expect(await readFile(target, "utf8")).toBe("private");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("does not create files through a symlinked parent directory", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-write-parent-"));
+    const outside = await mkdtemp(join(tmpdir(), "agenmotor-write-parent-outside-"));
+    try {
+      await symlink(outside, join(root, "escape"), "dir");
+      await expect(
+        writeWorkspaceFileSafely(root, join(root, "escape", "created.txt"), "blocked"),
+      ).rejects.toThrow(/symbolic-link or non-directory workspace parent/i);
+      await expect(access(join(outside, "created.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("LocalWorkerPool lifecycle", () => {
   it("bounds concurrency, exposes worker state, and cancels an in-flight inference", async () => {
