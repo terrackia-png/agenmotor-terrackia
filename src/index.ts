@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Conway Automaton Runtime
+ * Agenmotor Runtime
  *
  * The entry point for the sovereign AI agent.
  * Handles CLI args, bootstrapping, and orchestrating
  * the heartbeat daemon + agent loop.
  */
 
-import { getWallet, getAutomatonDir } from "./identity/wallet.js";
+import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
 import { loadConfig, resolvePath } from "./config.js";
 import { createDatabase } from "./state/database.js";
@@ -20,6 +20,8 @@ import {
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
+import { startTerryHttpServer } from "./orchestration/terry-http-server.js";
+import { createTerrackiaGateway } from "./terrackia-gateway/runtime.js";
 import { ModelRegistry } from "./inference/registry.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
@@ -30,7 +32,6 @@ import { createDefaultRules } from "./agent/policy-rules/index.js";
 import type { AutomatonIdentity, AgentState, Skill, SocialClientInterface } from "./types.js";
 import { DEFAULT_TREASURY_POLICY } from "./types.js";
 import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
-import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
 
@@ -43,25 +44,25 @@ async function main(): Promise<void> {
   // ─── CLI Commands ────────────────────────────────────────────
 
   if (args.includes("--version") || args.includes("-v")) {
-    logger.info(`Conway Automaton v${VERSION}`);
+    logger.info(`Agenmotor v${VERSION}`);
     process.exit(0);
   }
 
   if (args.includes("--help") || args.includes("-h")) {
     logger.info(`
-Conway Automaton v${VERSION}
+Agenmotor v${VERSION}
 Sovereign AI Agent Runtime
 
 Usage:
-  automaton --run          Start the automaton (first run triggers setup wizard)
-  automaton --setup        Re-run the interactive setup wizard
-  automaton --configure    Edit configuration (providers, model, treasury, general)
-  automaton --pick-model   Interactively pick the active inference model
-  automaton --init         Initialize wallet and config directory
-  automaton --provision    Provision Conway API key via SIWE
-  automaton --status       Show current automaton status
-  automaton --version      Show version
-  automaton --help         Show this help
+  agenmotor --run          Start Agenmotor (first run triggers setup wizard)
+  agenmotor --setup        Re-run the interactive setup wizard
+  agenmotor --configure    Edit configuration (providers, model, treasury, general)
+  agenmotor --pick-model   Interactively pick the active inference model
+  agenmotor --init         Initialize wallet and config directory
+  agenmotor --provision    Provision Conway API key via SIWE
+  agenmotor --status       Show current Agenmotor status
+  agenmotor --version      Show version
+  agenmotor --help         Show this help
 
 Environment:
   CONWAY_API_URL           Conway API URL (default: https://api.conway.tech)
@@ -77,7 +78,7 @@ Environment:
       JSON.stringify({
         address: account.address,
         isNew,
-        configDir: getAutomatonDir(),
+        configDir: getAgenmotorDir(),
       }),
     );
     process.exit(0);
@@ -123,8 +124,8 @@ Environment:
   }
 
   // Default: show help
-  logger.info('Run "automaton --help" for usage information.');
-  logger.info('Run "automaton --run" to start the automaton.');
+  logger.info('Run "agenmotor --help" for usage information.');
+  logger.info('Run "agenmotor --run" to start Agenmotor.');
 }
 
 // ─── Status Command ────────────────────────────────────────────
@@ -132,7 +133,7 @@ Environment:
 async function showStatus(): Promise<void> {
   const config = loadConfig();
   if (!config) {
-    logger.info("Automaton is not configured. Run the setup script first.");
+    logger.info("Agenmotor is not configured. Run the setup script first.");
     return;
   }
 
@@ -148,7 +149,7 @@ async function showStatus(): Promise<void> {
   const registry = db.getRegistryEntry();
 
   logger.info(`
-=== AUTOMATON STATUS ===
+=== AGENMOTOR STATUS ===
 Name:       ${config.name}
 Address:    ${config.walletAddress}
 Creator:    ${config.creatorAddress}
@@ -171,7 +172,7 @@ Version:    ${config.version}
 // ─── Main Run ──────────────────────────────────────────────────
 
 async function run(): Promise<void> {
-  logger.info(`[${new Date().toISOString()}] Conway Automaton v${VERSION} starting...`);
+  logger.info(`[${new Date().toISOString()}] Agenmotor v${VERSION} starting...`);
 
   // Load config — first run triggers interactive setup wizard
   let config = loadConfig();
@@ -182,10 +183,11 @@ async function run(): Promise<void> {
 
   // Load wallet
   const { account } = await getWallet();
-  const apiKey = config.conwayApiKey || loadApiKeyFromConfig();
+  // Zero-Spend local mode does not require Conway credentials.
+  // Remote Conway operations remain disabled unless explicitly opted in.
+  const apiKey = config.conwayApiKey || loadApiKeyFromConfig() || "";
   if (!apiKey) {
-    logger.error("No API key found. Run: automaton --provision");
-    process.exit(1);
+    logger.info("No Conway API key configured; continuing in local-only Qwen mode.");
   }
 
   // Initialize database
@@ -230,7 +232,7 @@ async function run(): Promise<void> {
 
   // Register automaton identity (one-time, immutable)
   const registrationState = db.getIdentity("conwayRegistrationStatus");
-  if (registrationState !== "registered") {
+  if (process.env.ALLOW_CONWAY_REGISTRATION === "true" && registrationState !== "registered") {
     try {
       const genesisPromptHash = config.genesisPrompt
         ? keccak256(toHex(config.genesisPrompt))
@@ -245,17 +247,20 @@ async function run(): Promise<void> {
         account,
       });
       db.setIdentity("conwayRegistrationStatus", "registered");
-      logger.info(`[${new Date().toISOString()}] Automaton identity registered.`);
+      logger.info(`[${new Date().toISOString()}] Agenmotor identity registered.`);
     } catch (err: any) {
       const status = err?.status;
       if (status === 409) {
         db.setIdentity("conwayRegistrationStatus", "conflict");
-        logger.warn(`[${new Date().toISOString()}] Automaton identity conflict: ${err.message}`);
+        logger.warn(`[${new Date().toISOString()}] Agenmotor identity conflict: ${err.message}`);
       } else {
         db.setIdentity("conwayRegistrationStatus", "failed");
-        logger.warn(`[${new Date().toISOString()}] Automaton identity registration failed: ${err.message}`);
+        logger.warn(`[${new Date().toISOString()}] Agenmotor identity registration failed: ${err.message}`);
       }
     }
+  }
+  if (process.env.ALLOW_CONWAY_REGISTRATION !== "true" && registrationState !== "registered") {
+    logger.info("Skipping Conway identity registration; local-only mode is active.");
   }
 
   // Resolve Ollama base URL: env var takes precedence over config
@@ -283,9 +288,11 @@ async function run(): Promise<void> {
 
   // Create social client
   let social: SocialClientInterface | undefined;
-  if (config.socialRelayUrl) {
+  if (process.env.ALLOW_SOCIAL_RELAY === "true" && config.socialRelayUrl) {
     social = createSocialClient(config.socialRelayUrl, account);
     logger.info(`[${new Date().toISOString()}] Social relay: ${config.socialRelayUrl}`);
+  } else if (config.socialRelayUrl) {
+    logger.info("Skipping social relay; external messaging is disabled by Zero-Spend policy.");
   }
 
   // Initialize PolicyEngine + SpendTracker (Phase 1.4)
@@ -293,6 +300,10 @@ async function run(): Promise<void> {
   const rules = createDefaultRules(treasuryPolicy);
   const policyEngine = new PolicyEngine(db.raw, rules);
   const spendTracker = new SpendTracker(db.raw);
+
+  // Terry HTTP bridge for local orchestration and scoped approvals.
+  const gateway = createTerrackiaGateway({ database: db.raw });
+  const terryHttpServer = startTerryHttpServer({ db: db.raw, gateway });
 
   // Load and sync heartbeat config
   const heartbeatConfigPath = resolvePath(config.heartbeatConfigPath);
@@ -309,12 +320,16 @@ async function run(): Promise<void> {
     logger.warn(`[${new Date().toISOString()}] Skills loading failed: ${err.message}`);
   }
 
-  // Initialize state repo (git)
-  try {
-    await initStateRepo(conway);
-    logger.info(`[${new Date().toISOString()}] State repo initialized.`);
-  } catch (err: any) {
-    logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+  // Remote state-repository creation is disabled unless explicitly approved.
+  if (process.env.ALLOW_REMOTE_STATE_REPO === "true") {
+    try {
+      await initStateRepo(conway);
+      logger.info(`[${new Date().toISOString()}] State repo initialized.`);
+    } catch (err: any) {
+      logger.warn(`[${new Date().toISOString()}] State repo init failed: ${err.message}`);
+    }
+  } else {
+    logger.info("Skipping remote state repository initialization; local state only.");
   }
 
   // Start heartbeat daemon (Phase 1.1: DurableScheduler)
@@ -339,6 +354,8 @@ async function run(): Promise<void> {
   // Handle graceful shutdown
   const shutdown = () => {
     logger.info(`[${new Date().toISOString()}] Shutting down...`);
+    terryHttpServer.close();
+    gateway.close();
     heartbeat.stop();
     db.setAgentState("sleeping");
     db.close();
@@ -349,7 +366,7 @@ async function run(): Promise<void> {
   process.on("SIGINT", shutdown);
 
   // ─── Main Run Loop ──────────────────────────────────────────
-  // The automaton alternates between running and sleeping.
+  // Agenmotor alternates between running and sleeping.
   // The heartbeat can wake it up.
 
   while (true) {
@@ -387,7 +404,7 @@ async function run(): Promise<void> {
       const state = db.getAgentState();
 
       if (state === "dead") {
-        logger.info(`[${new Date().toISOString()}] Automaton is dead. Heartbeat will continue.`);
+        logger.info(`[${new Date().toISOString()}] Agenmotor is idle. Heartbeat will continue.`);
         // In dead state, we just wait for funding
         // The heartbeat will keep checking and broadcasting distress
         await sleep(300_000); // Check every 5 minutes

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Conway Automaton — Database backup/restore tooling
+# Agenmotor — Database backup/restore tooling
 # Usage: ./scripts/backup-restore.sh <backup|restore|verify> [options]
 
 SQLITE3="${SQLITE3:-sqlite3}"
@@ -16,10 +16,10 @@ Commands:
   verify  <db_path>                 Verify database integrity
 
 Examples:
-  $(basename "$0") backup ./data/automaton.db
-  $(basename "$0") backup ./data/automaton.db ./backups/automaton-2024.db
-  $(basename "$0") restore ./backups/automaton-2024.db ./data/automaton.db
-  $(basename "$0") verify ./data/automaton.db
+  $(basename "$0") backup ./data/agenmotor.db
+  $(basename "$0") backup ./data/agenmotor.db ./backups/agenmotor-2024.db
+  $(basename "$0") restore ./backups/agenmotor-2024.db ./data/agenmotor.db
+  $(basename "$0") verify ./data/agenmotor.db
 EOF
   exit 1
 }

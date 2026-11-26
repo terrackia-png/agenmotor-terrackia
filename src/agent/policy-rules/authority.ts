@@ -55,6 +55,8 @@ function isExternalSource(inputSource: string | undefined): boolean {
  * (financial limits, rate limits, path protection, etc.).
  */
 const EXTERNAL_BLOCKED_TOOLS = [
+  "exec",
+  "write_file",
   "delete_sandbox",
   "spawn_child",
   "fund_child",

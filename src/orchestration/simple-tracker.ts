@@ -85,59 +85,13 @@ export class SimpleFundingProtocol implements FundingProtocol {
     private readonly db: AutomatonDatabase,
   ) {}
 
-  async fundChild(childAddress: string, amountCents: number): Promise<{ success: boolean }> {
-    const transferAmount = Math.max(0, Math.floor(amountCents));
-    if (transferAmount === 0) {
-      return { success: true };
-    }
-
-    try {
-      const result = await this.conway.transferCredits(
-        childAddress,
-        transferAmount,
-        "Task funding from orchestrator",
-      );
-
-      const success = isTransferSuccessful(result.status);
-      if (success) {
-        this.db.raw.prepare(
-          "UPDATE children SET funded_amount_cents = funded_amount_cents + ? WHERE address = ?",
-        ).run(transferAmount, childAddress);
-      }
-
-      return { success };
-    } catch {
-      return { success: false };
-    }
+  async fundChild(_childAddress: string, _amountCents: number): Promise<{ success: boolean }> {
+    // Zero-Spend invariant: child funding is disabled until human approval exists.
+    return { success: false };
   }
-
-  async recallCredits(childAddress: string): Promise<{ success: boolean; amountCents: number }> {
-    const balance = await this.getBalance(childAddress);
-    const amountCents = Math.max(0, Math.floor(balance));
-
-    if (amountCents === 0) {
-      return { success: true, amountCents: 0 };
-    }
-
-    try {
-      const result = await this.conway.transferCredits(
-        this.identity.address,
-        amountCents,
-        `Recall credits from ${childAddress}`,
-      );
-
-      const success = isTransferSuccessful(result.status);
-      const recalled = result.amountCents ?? amountCents;
-      if (success) {
-        this.db.raw.prepare(
-          "UPDATE children SET funded_amount_cents = MAX(0, funded_amount_cents - ?) WHERE address = ?",
-        ).run(recalled, childAddress);
-      }
-
-      return { success, amountCents: recalled };
-    } catch {
-      return { success: false, amountCents: 0 };
-    }
+  async recallCredits(_childAddress: string): Promise<{ success: boolean; amountCents: number }> {
+    // Zero-Spend invariant: no automated credit transfers in either direction.
+    return { success: false, amountCents: 0 };
   }
 
   // TODO: The Conway API only exposes getCreditsBalance() for the calling agent's own

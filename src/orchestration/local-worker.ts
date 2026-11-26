@@ -11,40 +11,18 @@
  */
 
 import { ulid } from "ulid";
-import { exec as execCb } from "node:child_process";
-import { promises as fs } from "node:fs";
-import path from "node:path";
 import { createLogger } from "../observability/logger.js";
+import { createWorkspaceAuditStore, getLocalWorkerCapabilities, runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile, type LocalWorkerExecutionScope, type WorkspaceAuditStore } from "./local-workspace.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { completeTask, failTask } from "./task-graph.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
-import type { Database } from "better-sqlite3";
+import type Database from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
-  return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
-}
-
-function localExec(command: string, timeoutMs: number): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const proc = execCb(command, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error && !stdout && !stderr) {
-        reject(error);
-        return;
-      }
-      resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
-    });
-  });
-}
-
-async function localWriteFile(filePath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, content, "utf8");
-}
-
-async function localReadFile(filePath: string): Promise<string> {
-  return fs.readFile(filePath, "utf8");
+  return text.slice(0, maxLen) + `
+[TRUNCATED: ${text.length - maxLen} chars omitted]`;
 }
 
 const logger = createLogger("orchestration.local-worker");
@@ -67,7 +45,7 @@ interface WorkerInferenceClient {
 }
 
 interface LocalWorkerConfig {
-  db: Database;
+  db: Database.Database;
   inference: WorkerInferenceClient;
   conway: ConwayClient;
   workerId: string;
@@ -89,9 +67,12 @@ interface WorkerTool {
 }
 
 export class LocalWorkerPool {
+  private readonly workspaceAudit: WorkspaceAuditStore;
   private activeWorkers = new Map<string, { promise: Promise<void>; taskId: string; abortController: AbortController }>();
 
-  constructor(private readonly config: LocalWorkerConfig) {}
+  constructor(private readonly config: LocalWorkerConfig) {
+    this.workspaceAudit = createWorkspaceAuditStore(config.db);
+  }
 
   /**
    * Spawn a local worker for a task. Returns immediately — the worker
@@ -145,7 +126,7 @@ export class LocalWorkerPool {
 
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
     const maxTurns = this.config.maxTurns ?? MAX_TURNS;
-    const tools = this.buildWorkerTools();
+    const tools = this.buildWorkerTools(task.metadata.executionScope ?? "external");
     const toolDefs = tools.map((t) => ({
       type: "function" as const,
       function: {
@@ -281,16 +262,19 @@ export class LocalWorkerPool {
 
   private buildWorkerSystemPrompt(task: TaskNode): string {
     const role = task.agentRole ?? "generalist";
-    return `You are a worker agent with the role: ${role}.
+    const executionScope = task.metadata.executionScope ?? "external";
+    return `You are a worker agent with the role: ${role}.\nExecution scope: ${executionScope}.
 
 You have been assigned a specific task by the parent orchestrator. Your job is to
 complete this task using the tools available to you and then provide your final output.
 
 RULES:
 - Focus ONLY on the assigned task. Do not deviate.
-- Use exec to run shell commands (install packages, run scripts, etc.)
-- Use write_file to create or modify files.
-- Use read_file to inspect existing files.
+- You may read non-sensitive files in the configured project workspace. File writing is available only when the task scope is local_write.
+- write_file blocks protected files, credentials, sensitive directories, symlinks, path traversal and files larger than 100 KB.
+- exec is restricted to an explicit local development allowlist (typecheck, build, git status/diff and basic inspection). Arbitrary shell, package installation, network access and destructive commands are blocked.
+- Do not publish, send messages, move money, create payments, change permissions or perform other external actions.
+- Return proposed code or content in your final response only when it was not saved; accurately report files you changed.
 - When done, provide a clear summary of what you accomplished as your final message.
 - If you cannot complete the task, explain why in your final message.
 - Do NOT call tools after you are done. Just give your final text response.
@@ -316,11 +300,12 @@ RULES:
     return lines.join("\n");
   }
 
-  private buildWorkerTools(): WorkerTool[] {
+  private buildWorkerTools(executionScope: LocalWorkerExecutionScope): WorkerTool[] {
+    const capabilities = getLocalWorkerCapabilities(executionScope);
     return [
       {
         name: "exec",
-        description: "Execute a shell command and return stdout/stderr. Use for installing packages, running scripts, building code, etc.",
+        description: "Run a restricted local development command: typecheck, build, git status/diff, or basic inspection. Arbitrary shell and network commands are blocked.",
         parameters: {
           type: "object",
           properties: {
@@ -329,13 +314,18 @@ RULES:
           },
           required: ["command"],
         },
-        execute: async (_args) => {
-          return "Blocked: ejecución deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          try {
+            const result = await runSafeLocalCommand(String(args.command || ""), Number(args.timeout_ms) || 30_000);
+            return truncateOutput([result.stdout, result.stderr].filter(Boolean).join("\n"), 12_000) || "(command completed with no output)";
+          } catch (error) {
+            return "exec error: " + (error instanceof Error ? error.message : String(error));
+          }
         },
       },
       {
         name: "write_file",
-        description: "Write content to a file. Creates parent directories if needed.",
+        description: "Create or update a file inside the protected project workspace. Sensitive/protected files, symlink escapes and files over 100 KB are blocked.",
         parameters: {
           type: "object",
           properties: {
@@ -344,8 +334,13 @@ RULES:
           },
           required: ["path", "content"],
         },
-        execute: async (_args) => {
-          return "Blocked: escritura deshabilitada hasta implementar autorización central.";
+        execute: async (args) => {
+          try {
+            await writeWorkspaceFile(String(args.path || ""), String(args.content ?? ""), this.workspaceAudit, "Local worker workspace write");
+            return "Wrote file inside workspace: " + String(args.path);
+          } catch (error) {
+            return "write error: " + (error instanceof Error ? error.message : String(error));
+          }
         },
       },
       {
@@ -360,15 +355,10 @@ RULES:
         },
         execute: async (args) => {
           try {
-            const content = await this.config.conway.readFile(args.path as string);
+            const content = await readWorkspaceFile(args.path as string);
             return content.slice(0, 10_000) || "(empty file)";
-          } catch {
-            try {
-              const content = await localReadFile(args.path as string);
-              return content.slice(0, 10_000) || "(empty file)";
-            } catch (error) {
-              return `read error: ${error instanceof Error ? error.message : String(error)}`;
-            }
+          } catch (error) {
+            return `read error: ${error instanceof Error ? error.message : String(error)}`;
           }
         },
       },
@@ -386,6 +376,12 @@ RULES:
           return `TASK_COMPLETE: ${args.summary as string}`;
         },
       },
-    ];
+    ].filter((tool) => {
+      if (tool.name === "exec") {
+        return capabilities.canRunLocalCommands;
+      }
+      if (tool.name === "write_file") return capabilities.canWriteWorkspace;
+      return true;
+    });
   }
 }

@@ -1,7 +1,7 @@
 {
-  "name": "@conway/automaton",
+  "name": "@terrackia/agenmotor",
   "version": "0.2.1",
-  "description": "Conway Automaton - Sovereign AI Agent Runtime",
+  "description": "Agenmotor - Terrackia agent execution and orchestration runtime",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -17,15 +17,18 @@
     "./state/database.js": {
       "types": "./dist/state/database.d.ts",
       "default": "./dist/state/database.js"
+    },
+    "./multimodal": {
+      "types": "./dist/multimodal/index.d.ts",
+      "default": "./dist/multimodal/index.js"
     }
   },
   "bin": {
-    "automaton": "dist/index.js",
-    "conway-automaton": "dist/index.js"
+    "agenmotor": "dist/index.js"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Conway-Research/automaton.git"
+    "url": "https://github.com/terrackia-png/agenmotor-terrackia.git"
   },
   "homepage": "https://conway.tech",
   "keywords": [
@@ -43,10 +46,11 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:coverage": "vitest run --coverage",
-    "test:security": "vitest run --grep 'security|injection|policy'",
-    "test:financial": "vitest run --grep 'financial|spend|treasury'",
+    "test:security": "vitest run --testNamePattern='security|injection|policy|financial'",
+    "test:financial": "vitest run --testNamePattern='financial|spend|treasury'",
     "test:ci": "vitest run --reporter=verbose",
-    "clean": "rm -rf dist && pnpm -r clean"
+    "clean": "rm -rf dist && pnpm -r clean",
+    "research:seed": "tsx scripts/seed-market-research.ts"
   },
   "dependencies": {
     "@types/better-sqlite3": "^7.6.0",

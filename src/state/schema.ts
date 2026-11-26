@@ -5,7 +5,7 @@
  * The database IS the automaton's memory.
  */
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export const CREATE_TABLES = `
   -- Schema version tracking
@@ -670,4 +670,12 @@ export const MIGRATION_V10 = `
 
   CREATE INDEX idx_knowledge_category ON knowledge_store(category);
   CREATE INDEX idx_knowledge_key ON knowledge_store(key);
+`;
+
+
+export const MIGRATION_V11 = `
+  -- Persist task execution scope so local workers cannot infer permissions
+  -- from task text or untrusted prompts.
+  ALTER TABLE task_graph ADD COLUMN execution_scope TEXT NOT NULL DEFAULT 'external';
+  CREATE INDEX idx_task_graph_execution_scope ON task_graph(execution_scope);
 `;

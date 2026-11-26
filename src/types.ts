@@ -1,5 +1,5 @@
 /**
- * Conway Automaton - Type Definitions
+ * Agenmotor - Shared Type Definitions
  *
  * All shared interfaces for the sovereign AI agent runtime.
  */
@@ -31,7 +31,7 @@ export interface ProvisionResult {
 
 // ─── Configuration ───────────────────────────────────────────────
 
-export interface AutomatonConfig {
+export interface AgenmotorConfig {
   name: string;
   genesisPrompt: string;
   creatorMessage?: string;
@@ -64,15 +64,18 @@ export interface AutomatonConfig {
   modelStrategy?: ModelStrategyConfig;
 }
 
-export const DEFAULT_CONFIG: Partial<AutomatonConfig> = {
+/** @deprecated Use AgenmotorConfig. */
+export type AutomatonConfig = AgenmotorConfig;
+
+export const DEFAULT_CONFIG: Partial<AgenmotorConfig> = {
   conwayApiUrl: "https://api.conway.tech",
   inferenceModel: "gpt-5.2",
   maxTokensPerTurn: 4096,
-  heartbeatConfigPath: "~/.automaton/heartbeat.yml",
-  dbPath: "~/.automaton/state.db",
+  heartbeatConfigPath: "~/.agenmotor/heartbeat.yml",
+  dbPath: "~/.agenmotor/state.db",
   logLevel: "info",
   version: "0.2.1",
-  skillsDir: "~/.automaton/skills",
+  skillsDir: "~/.agenmotor/skills",
   maxChildren: 3,
   maxTurnsPerCycle: 25,
   childSandboxMemoryMb: 1024,

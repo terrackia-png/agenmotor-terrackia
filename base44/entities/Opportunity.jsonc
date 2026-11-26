@@ -1,0 +1,179 @@
+{
+  "name": "Opportunity",
+  "type": "object",
+  "properties": {
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    },
+    "title": {
+      "type": "string",
+      "title": "T\u00edtulo"
+    },
+    "description": {
+      "type": "string",
+      "title": "Descripci\u00f3n"
+    },
+    "business_model": {
+      "type": "string",
+      "title": "Modelo de negocio"
+    },
+    "target_market": {
+      "type": "string",
+      "title": "Mercado objetivo"
+    },
+    "recurring_revenue_potential": {
+      "type": "number",
+      "title": "Potencial ingresos recurrentes (1-10)"
+    },
+    "startup_cost": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "low",
+      "title": "Costo inicial"
+    },
+    "maintenance_cost": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "low",
+      "title": "Costo de mantenimiento"
+    },
+    "verified_demand": {
+      "type": "string",
+      "title": "Demanda verificable"
+    },
+    "competition_level": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "medium",
+      "title": "Nivel de competencia"
+    },
+    "differentiation": {
+      "type": "string",
+      "title": "Diferenciaci\u00f3n"
+    },
+    "development_time": {
+      "type": "string",
+      "title": "Tiempo de desarrollo"
+    },
+    "automation_level": {
+      "type": "number",
+      "title": "Grado de automatizaci\u00f3n (1-10)"
+    },
+    "customer_dependency": {
+      "type": "number",
+      "title": "Dependencia de clientes individuales (1-10, menor = mejor)"
+    },
+    "legal_risk": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "low",
+      "title": "Riesgo legal"
+    },
+    "tax_risk": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "low",
+      "title": "Riesgo tributario"
+    },
+    "tech_risk": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "default": "low",
+      "title": "Riesgo tecnol\u00f3gico"
+    },
+    "overall_score": {
+      "type": "number",
+      "title": "Puntaje general (0-100)"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "default": "medium",
+      "title": "Prioridad"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "discovered",
+        "evaluating",
+        "approved",
+        "rejected",
+        "archived"
+      ],
+      "default": "discovered",
+      "title": "Estado"
+    },
+    "source_urls": {
+      "type": "string",
+      "title": "URLs de origen"
+    },
+    "evidence": {
+      "type": "string",
+      "title": "Evidencia"
+    },
+    "consulted_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Fecha de consulta"
+    }
+  },
+  "required": [
+    "title",
+    "description"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

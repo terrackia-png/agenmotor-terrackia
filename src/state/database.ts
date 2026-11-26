@@ -45,6 +45,7 @@ import {
   MIGRATION_V9,
   MIGRATION_V9_ALTER_CHILDREN_ROLE,
   MIGRATION_V10,
+  MIGRATION_V11,
 } from "./schema.js";
 import type {
   RiskLevel,
@@ -617,6 +618,10 @@ function applyMigrations(db: DatabaseType): void {
       version: 10,
       apply: () => db.exec(MIGRATION_V10),
     },
+    {
+      version: 11,
+      apply: () => db.exec(MIGRATION_V11),
+    },
   ];
 
   for (const m of migrations) {
@@ -710,6 +715,7 @@ export interface TaskGraphRow {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  executionScope?: "local_analysis" | "local_read" | "local_write" | "external" | "financial";
 }
 
 export interface EventStreamRow {
@@ -919,6 +925,7 @@ export function insertTask(
     timeoutMs?: number;
     startedAt?: string | null;
     completedAt?: string | null;
+    executionScope?: TaskGraphRow["executionScope"];
   },
 ): string {
   const id = ulid();
@@ -927,8 +934,8 @@ export function insertTask(
     `INSERT INTO task_graph
      (id, parent_id, goal_id, title, description, status, assigned_to, agent_role, priority,
       dependencies, result, estimated_cost_cents, actual_cost_cents, max_retries, retry_count,
-      timeout_ms, created_at, started_at, completed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      timeout_ms, created_at, started_at, completed_at, execution_scope)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     row.parentId ?? null,
@@ -949,6 +956,7 @@ export function insertTask(
     now,
     row.startedAt ?? null,
     row.completedAt ?? null,
+    row.executionScope ?? "external",
   );
   return id;
 }
@@ -2272,6 +2280,7 @@ function deserializeTaskGraphRow(row: any): TaskGraphRow {
     createdAt: row.created_at,
     startedAt: row.started_at ?? null,
     completedAt: row.completed_at ?? null,
+    executionScope: ["local_analysis", "local_read", "local_write", "external", "financial"].includes(row.execution_scope) ? row.execution_scope : "external",
   };
 }
 

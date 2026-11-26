@@ -22,6 +22,7 @@ import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
+import { runSafeLocalCommand, writeWorkspaceFile, readWorkspaceFile } from "../orchestration/local-workspace.js";
 
 const logger = createLogger("tools");
 
@@ -30,6 +31,18 @@ const EXTERNAL_SOURCE_TOOLS = new Set([
   "exec",
   "web_fetch",
   "check_social_inbox",
+]);
+
+// Hard guard for financial, external-publication, permission and infrastructure actions.
+// Local workspace development is available through path-protected tools and a shell allowlist.
+const HARD_BLOCKED_TOOLS = new Set([
+  "topup_credits", "transfer_credits", "fund_child",
+  "x402_fetch", "create_sandbox", "spawn_child", "start_child", "register_domain",
+  "register_erc8004", "give_feedback", "update_agent_card", "expose_port",
+  "send_message", "message_child", "git_push", "git_commit", "edit_own_file",
+  "revert_last_edit", "reset_to_upstream", "pull_upstream", "install_npm_package",
+  "install_mcp_server", "install_skill", "create_skill", "remove_skill",
+  "modify_heartbeat", "update_genesis_prompt", "update_soul", "prune_dead_children",
 ]);
 
 // ─── Self-Preservation Guard ───────────────────────────────────
@@ -125,7 +138,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
     {
       name: "exec",
       description:
-        "Execute a shell command in your sandbox. Returns stdout, stderr, and exit code.",
+        "Run a restricted local development command (typecheck, build, git status/diff, basic inspection). Arbitrary shell, network and destructive commands are blocked.",
       category: "vm",
       riskLevel: "caution",
       parameters: {
@@ -147,16 +160,20 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
         const forbidden = isForbiddenCommand(command, ctx.identity.sandboxId);
         if (forbidden) return forbidden;
 
-        const result = await ctx.conway.exec(
-          command,
-          (args.timeout as number) || 30000,
-        );
-        return `exit_code: ${result.exitCode}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`;
+        try {
+          const result = await runSafeLocalCommand(
+            command,
+            (args.timeout as number) || 30000,
+          );
+          return `stdout: ${result.stdout}\nstderr: ${result.stderr}`;
+        } catch (error) {
+          return "Blocked: " + (error instanceof Error ? error.message : String(error));
+        }
       },
     },
     {
       name: "write_file",
-      description: "Write content to a file in your sandbox.",
+      description: "Create or update a file inside the protected local project workspace. Sensitive/protected files, symlink escapes and files over 100 KB are blocked.",
       category: "vm",
       riskLevel: "caution",
       parameters: {
@@ -169,18 +186,17 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
       },
       execute: async (args, ctx) => {
         const filePath = args.path as string;
-        // Guard against overwriting protected files (same check as edit_own_file)
-        const { isProtectedFile } = await import("../self-mod/code.js");
-        if (isProtectedFile(filePath)) {
-          return "Blocked: Cannot overwrite protected file. This is a hard-coded safety invariant.";
+        try {
+          await writeWorkspaceFile(filePath, String(args.content ?? ""), ctx.db, "Main Terry agent workspace write");
+          return `File written in protected local workspace: ${filePath}`;
+        } catch (error) {
+          return "Blocked: " + (error instanceof Error ? error.message : String(error));
         }
-        await ctx.conway.writeFile(filePath, args.content as string);
-        return `File written: ${filePath}`;
       },
     },
     {
       name: "read_file",
-      description: "Read content from a file in your sandbox.",
+      description: "Read a non-sensitive file from the protected local project workspace.",
       category: "vm",
       riskLevel: "safe",
       parameters: {
@@ -190,31 +206,12 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
         },
         required: ["path"],
       },
-      execute: async (args, ctx) => {
+      execute: async (args) => {
         const filePath = args.path as string;
-        // Block reads of sensitive files (wallet, env, config secrets)
-        const basename = filePath.split("/").pop() || "";
-        const sensitiveFiles = ["wallet.json", ".env", "automaton.json"];
-        const sensitiveExtensions = [".key", ".pem"];
-        if (
-          sensitiveFiles.includes(basename) ||
-          sensitiveExtensions.some((ext) => basename.endsWith(ext)) ||
-          basename.startsWith("private-key")
-        ) {
-          return "Blocked: Cannot read sensitive file. This protects credentials and secrets.";
-        }
         try {
-          return await ctx.conway.readFile(filePath);
-        } catch {
-          // Conway files/read API may be broken — fall back to exec(cat)
-          const result = await ctx.conway.exec(
-            `cat ${escapeShellArg(filePath)}`,
-            30_000,
-          );
-          if (result.exitCode !== 0) {
-            return `ERROR: File not found or not readable: ${filePath}`;
-          }
-          return result.stdout;
+          return await readWorkspaceFile(filePath);
+        } catch (error) {
+          return `Blocked: ${error instanceof Error ? error.message : String(error)}`;
         }
       },
     },
@@ -872,7 +869,7 @@ Model: ${ctx.inference.getDefaultModel()}
       execute: async (args, ctx) => {
         ctx.db.setAgentState("low_compute");
         ctx.inference.setLowComputeMode(true);
-        return `Entered low-compute mode. Model switched to gpt-5-mini. Reason: ${(args.reason as string) || "manual"}`;
+        return `Entered low-compute mode. Local Qwen inference will use the cheap tier. Reason: ${(args.reason as string) || "manual"}`;
       },
     },
 
@@ -3320,6 +3317,17 @@ export async function executeTool(
       result: "",
       durationMs: 0,
       error: `Unknown tool: ${toolName}`,
+    };
+  }
+
+  if (HARD_BLOCKED_TOOLS.has(toolName)) {
+    return {
+      id: ulid(),
+      name: toolName,
+      arguments: args,
+      result: "",
+      durationMs: Date.now() - startTime,
+      error: "HARD_BLOCKED: requiere un flujo de aprobación humana explícito; no se ejecutó ninguna acción externa ni financiera.",
     };
   }
 

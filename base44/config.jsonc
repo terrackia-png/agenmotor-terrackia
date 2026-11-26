@@ -1,0 +1,9 @@
+{
+  "name": "Terrackia",
+  "site": {
+    "installCommand": "npm --prefix apps/terrackia-base44-web install --no-audit --no-fund",
+    "buildCommand": "npm --prefix apps/terrackia-base44-web run build",
+    "serveCommand": "npm --prefix apps/terrackia-base44-web run dev -- --host 127.0.0.1 --port 5174 --strictPort",
+    "outputDirectory": "./apps/terrackia-base44-web/dist"
+  }
+}

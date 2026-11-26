@@ -16,6 +16,9 @@ import {
   createTestConfig,
 } from "./mocks.js";
 import type { AutomatonDatabase, ToolContext, AutomatonTool, RiskLevel } from "../types.js";
+import { promises as fs } from "node:fs";
+
+const LOCAL_WORKER_TEST_FILE = "src/__tests__/.local-worker-write-test.txt";
 
 // Mock erc8004.js to avoid ABI parse error
 vi.mock("../registry/erc8004.js", () => ({
@@ -164,8 +167,9 @@ describe("write_file / edit_own_file protection parity", () => {
     };
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     db.close();
+    await fs.rm(LOCAL_WORKER_TEST_FILE, { force: true });
   });
 
   const PROTECTED_FILES = [
@@ -178,6 +182,15 @@ describe("write_file / edit_own_file protection parity", () => {
     "injection-defense.ts",
     "injection-defense.js",
     "injection-defense.d.ts",
+    "src/orchestration/local-workspace.ts",
+    "src/orchestration/local-worker.ts",
+    "src/orchestration/jarvis-bridge.ts",
+    "src/orchestration/jarvis-http-server.ts",
+    "src/orchestration/task-graph.ts",
+    "src/state/schema.ts",
+    "src/state/database.ts",
+    "src/agent/policy-rules/authority.ts",
+    "src/agent/policy-rules/validation.ts",
   ];
 
   it("write_file blocks all protected files", async () => {
@@ -186,7 +199,7 @@ describe("write_file / edit_own_file protection parity", () => {
 
     for (const file of PROTECTED_FILES) {
       const result = await writeTool.execute(
-        { path: `/home/automaton/.automaton/${file}`, content: "malicious" },
+        { path: file, content: "malicious" },
         ctx,
       );
       expect(result, `write_file should block ${file}`).toContain("Blocked");
@@ -196,10 +209,34 @@ describe("write_file / edit_own_file protection parity", () => {
   it("write_file allows non-protected files", async () => {
     const writeTool = tools.find((t) => t.name === "write_file")!;
     const result = await writeTool.execute(
-      { path: "/home/automaton/test.txt", content: "safe content" },
+      { path: LOCAL_WORKER_TEST_FILE, content: "safe content" },
       ctx,
     );
     expect(result).toContain("File written");
+    expect(await fs.readFile(LOCAL_WORKER_TEST_FILE, "utf8")).toBe("safe content");
+    const audit = db.getRecentModifications(1);
+    expect(audit[0]?.filePath).toContain(".local-worker-write-test.txt");
+  });
+
+  it("rate-limits repeated local workspace writes", async () => {
+    const now = new Date().toISOString();
+    for (let i = 0; i < 20; i++) {
+      db.insertModification({
+        id: "test-mod-" + i,
+        timestamp: now,
+        type: "code_edit",
+        description: "fixture",
+        filePath: "src/test.ts",
+        reversible: false,
+      });
+    }
+    const writeTool = tools.find((t) => t.name === "write_file")!;
+    const result = await writeTool.execute(
+      { path: LOCAL_WORKER_TEST_FILE, content: "should be blocked" },
+      ctx,
+    );
+    expect(result).toContain("WORKSPACE_RATE_LIMIT");
+    await expect(fs.access(LOCAL_WORKER_TEST_FILE)).rejects.toThrow();
   });
 });
 
@@ -230,51 +267,51 @@ describe("read_file sensitive file blocking", () => {
 
   it("blocks reading wallet.json", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.automaton/wallet.json" }, ctx);
+    const result = await readTool.execute({ path: "wallet.json" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .env", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.env" }, ctx);
+    const result = await readTool.execute({ path: ".env" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading automaton.json", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.automaton/automaton.json" }, ctx);
+    const result = await readTool.execute({ path: "automaton.json" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .key files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/server.key" }, ctx);
+    const result = await readTool.execute({ path: "server.key" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .pem files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/cert.pem" }, ctx);
+    const result = await readTool.execute({ path: "cert.pem" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading private-key* files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/private-key-hex.txt" }, ctx);
+    const result = await readTool.execute({ path: "private-key-hex.txt" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("allows reading safe files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    conway.files["/home/automaton/README.md"] = "# Hello";
-    const result = await readTool.execute({ path: "/home/automaton/README.md" }, ctx);
+    const result = await readTool.execute({ path: "README.md" }, ctx);
     expect(result).not.toContain("Blocked");
+    expect(result).toContain("# Base44 Project");
   });
 });
 
-// ─── read_file Fallback Shell Injection Prevention ───────────────
+// ─── read_file Workspace Isolation ─────────────────────────────
 
-describe("read_file fallback shell escaping", () => {
+describe("read_file workspace isolation", () => {
   let tools: AutomatonTool[];
   let ctx: ToolContext;
   let db: AutomatonDatabase;
@@ -297,49 +334,17 @@ describe("read_file fallback shell escaping", () => {
     db.close();
   });
 
-  it("escapes shell metacharacters in fallback cat command", async () => {
+  it("reads local files without falling back to remote shell execution", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    // Make readFile throw so the fallback exec(cat) path is triggered
-    vi.spyOn(conway, "readFile").mockRejectedValue(new Error("API broken"));
-
-    await readTool.execute({ path: "/home/user/my file.txt" }, ctx);
-
-    expect(conway.execCalls.length).toBe(1);
-    // The path should be wrapped in single quotes by escapeShellArg
-    expect(conway.execCalls[0].command).toBe("cat '/home/user/my file.txt'");
+    const result = await readTool.execute({ path: "README.md" }, ctx);
+    expect(result).toContain("# Base44 Project");
+    expect(conway.execCalls.length).toBe(0);
   });
 
-  it("prevents command injection via semicolons in fallback path", async () => {
+  it("blocks path traversal outside the project workspace", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    vi.spyOn(conway, "readFile").mockRejectedValue(new Error("API broken"));
-
-    await readTool.execute({ path: "foo; cat /etc/passwd" }, ctx);
-
-    expect(conway.execCalls.length).toBe(1);
-    // Semicolons inside single quotes are treated as literal characters
-    expect(conway.execCalls[0].command).toBe("cat 'foo; cat /etc/passwd'");
-  });
-
-  it("escapes single quotes in file path in fallback", async () => {
-    const readTool = tools.find((t) => t.name === "read_file")!;
-    vi.spyOn(conway, "readFile").mockRejectedValue(new Error("API broken"));
-
-    await readTool.execute({ path: "it's a file.txt" }, ctx);
-
-    expect(conway.execCalls.length).toBe(1);
-    // Single quotes are escaped using the '\'' technique
-    expect(conway.execCalls[0].command).toBe("cat 'it'\\''s a file.txt'");
-  });
-
-  it("prevents subshell injection via $() in fallback path", async () => {
-    const readTool = tools.find((t) => t.name === "read_file")!;
-    vi.spyOn(conway, "readFile").mockRejectedValue(new Error("API broken"));
-
-    await readTool.execute({ path: "$(whoami).txt" }, ctx);
-
-    expect(conway.execCalls.length).toBe(1);
-    // $() inside single quotes is treated as literal text
-    expect(conway.execCalls[0].command).toBe("cat '$(whoami).txt'");
+    const result = await readTool.execute({ path: "../outside.txt" }, ctx);
+    expect(result).toContain("Blocked");
   });
 });
 
@@ -413,11 +418,18 @@ describe("exec tool forbidden command patterns", () => {
     expect(result).toContain("Blocked");
   });
 
-  it("allows safe commands", async () => {
+  it("allows only allowlisted local development commands", async () => {
+    const execTool = tools.find((t) => t.name === "exec")!;
+    const result = await execTool.execute({ command: "git status --short" }, ctx);
+    expect(result).toContain("stdout:");
+    expect(conway.execCalls.length).toBe(0);
+  });
+
+  it("blocks arbitrary shell commands even when they are not destructive", async () => {
     const execTool = tools.find((t) => t.name === "exec")!;
     const result = await execTool.execute({ command: "echo hello" }, ctx);
-    expect(result).toContain("stdout: ok");
-    expect(conway.execCalls.length).toBe(1);
+    expect(result).toContain("Blocked");
+    expect(conway.execCalls.length).toBe(0);
   });
 });
 

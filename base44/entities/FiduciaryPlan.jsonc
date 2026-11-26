@@ -1,0 +1,117 @@
+{
+  "name": "FiduciaryPlan",
+  "type": "object",
+  "properties": {
+    "topic": {
+      "type": "string",
+      "title": "Tema"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "legal",
+        "tax",
+        "banking",
+        "cost",
+        "structure",
+        "reporting"
+      ],
+      "default": "legal",
+      "title": "Categor\u00eda"
+    },
+    "jurisdiction": {
+      "type": "string",
+      "title": "Jurisdicci\u00f3n"
+    },
+    "requirements": {
+      "type": "string",
+      "title": "Requisitos identificados"
+    },
+    "checklist_items": {
+      "type": "string",
+      "title": "Lista de comprobaci\u00f3n"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "researching",
+        "drafting",
+        "under_review",
+        "finalized"
+      ],
+      "default": "researching",
+      "title": "Estado"
+    },
+    "professional_type": {
+      "type": "string",
+      "enum": [
+        "lawyer",
+        "accountant",
+        "fiduciary",
+        "notary",
+        "banker",
+        "other"
+      ],
+      "title": "Tipo de profesional"
+    },
+    "professional_name": {
+      "type": "string",
+      "title": "Nombre del profesional"
+    },
+    "professional_decision": {
+      "type": "string",
+      "title": "Decisi\u00f3n del profesional"
+    },
+    "professional_notes": {
+      "type": "string",
+      "title": "Notas del profesional"
+    },
+    "decision_date": {
+      "type": "string",
+      "format": "date",
+      "title": "Fecha de decisi\u00f3n"
+    },
+    "evidence": {
+      "type": "string",
+      "title": "Evidencia"
+    },
+    "notes": {
+      "type": "string",
+      "title": "Notas"
+    },
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    }
+  },
+  "required": [
+    "topic",
+    "category"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

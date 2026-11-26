@@ -1,0 +1,178 @@
+{
+  "schemaVersion": "1.0.0",
+  "languageDefault": "es",
+  "orchestrator": {
+    "identity": "Terry",
+    "runtime": "Agenmotor",
+    "mode": "supervised_autonomy",
+    "approvalRequiredFor": [
+      "external",
+      "financial",
+      "publish",
+      "bulk_messaging",
+      "paid_ads",
+      "contracting"
+    ]
+  },
+  "agents": [
+    {
+      "id": "strategy-business",
+      "name": "Estrategia y Negocios",
+      "role": "research_market",
+      "outputs": [
+        "market_brief",
+        "audience_profile",
+        "positioning",
+        "business_case"
+      ],
+      "tools": [
+        "web_research",
+        "document_analysis"
+      ],
+      "scopes": [
+        "local_analysis",
+        "local_read"
+      ]
+    },
+    {
+      "id": "factory-automation",
+      "name": "Automatización y Fábrica",
+      "role": "build_digital_product",
+      "outputs": [
+        "product_brief",
+        "curriculum",
+        "ebook",
+        "templates",
+        "course_scripts",
+        "landing_copy",
+        "release_manifest"
+      ],
+      "tools": [
+        "file_create",
+        "document_builder",
+        "landing_builder"
+      ],
+      "scopes": [
+        "local_analysis",
+        "local_read",
+        "local_write"
+      ]
+    },
+    {
+      "id": "commercial-marketing",
+      "name": "Comercial y Marketing",
+      "role": "generate_campaign_assets",
+      "outputs": [
+        "campaign_brief",
+        "hooks",
+        "social_copy",
+        "short_video_scripts",
+        "visual_prompts",
+        "content_calendar"
+      ],
+      "tools": [
+        "copy_generator",
+        "visual_provider_adapter",
+        "video_provider_adapter"
+      ],
+      "scopes": [
+        "local_analysis",
+        "local_read",
+        "local_write",
+        "external"
+      ]
+    },
+    {
+      "id": "conversation-conversion",
+      "name": "Conversación y Conversión",
+      "role": "design_conversation_flow",
+      "outputs": [
+        "funnel_map",
+        "conversation_tree",
+        "message_templates",
+        "lead_state"
+      ],
+      "tools": [
+        "channel_adapter",
+        "crm_adapter"
+      ],
+      "scopes": [
+        "local_analysis",
+        "local_read",
+        "local_write",
+        "external"
+      ]
+    },
+    {
+      "id": "finance-profitability",
+      "name": "Finanzas y Rentabilidad",
+      "role": "report_funnel_metrics",
+      "outputs": [
+        "unit_economics",
+        "payment_reconciliation",
+        "ledger_report"
+      ],
+      "tools": [
+        "gateway_read",
+        "ledger"
+      ],
+      "scopes": [
+        "local_analysis",
+        "local_read",
+        "financial"
+      ]
+    },
+    {
+      "id": "quality-risk",
+      "name": "Control, Calidad y Riesgos",
+      "role": "quality_review_product",
+      "outputs": [
+        "qa_report",
+        "risk_register",
+        "release_checklist"
+      ],
+      "tools": [
+        "policy_checks",
+        "test_runner",
+        "source_audit"
+      ],
+      "scopes": [
+        "local_analysis",
+        "local_read",
+        "local_write"
+      ]
+    }
+  ],
+  "commercialLifecycle": [
+    "opportunity",
+    "research",
+    "product_approval",
+    "production",
+    "quality_review",
+    "publication_approval",
+    "landing_and_checkout",
+    "traffic",
+    "lead_capture",
+    "consented_nurture",
+    "qualification",
+    "checkout_created",
+    "payment_pending",
+    "paid_verified",
+    "fulfilled",
+    "post_sale"
+  ],
+  "paymentRules": {
+    "fulfillmentRequires": "paid_verified",
+    "webhookMustBeAuthenticated": true,
+    "idempotencyRequired": true,
+    "airtm": "disabled_until_official_integration_verified"
+  },
+  "channelRules": {
+    "optInRequired": true,
+    "optOutRequired": true,
+    "respectPlatformMessagingWindows": true,
+    "bulkMessagingRequiresApproval": true,
+    "aiActorDisclosureRequiredWhenPotentiallyMisleading": true
+  },
+  "status": "design_contract_not_production_enablement"
+}

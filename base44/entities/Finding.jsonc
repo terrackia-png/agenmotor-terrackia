@@ -1,0 +1,96 @@
+{
+  "name": "Finding",
+  "type": "object",
+  "properties": {
+    "agent_id": {
+      "type": "string",
+      "title": "Agente"
+    },
+    "agent_name": {
+      "type": "string",
+      "title": "Nombre del agente"
+    },
+    "title": {
+      "type": "string",
+      "title": "T\u00edtulo"
+    },
+    "summary": {
+      "type": "string",
+      "title": "Resumen"
+    },
+    "source_url": {
+      "type": "string",
+      "title": "URL de origen"
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "info",
+        "warning",
+        "critical"
+      ],
+      "default": "info",
+      "title": "Severidad"
+    },
+    "validation_status": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "hypothesis",
+        "unverified"
+      ],
+      "default": "unverified",
+      "title": "Estado de validaci\u00f3n"
+    },
+    "evidence": {
+      "type": "string",
+      "title": "Evidencia"
+    },
+    "consulted_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Fecha de consulta"
+    },
+    "requires_approval": {
+      "type": "boolean",
+      "default": false,
+      "title": "Requiere aprobaci\u00f3n"
+    },
+    "approval_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected"
+      ],
+      "title": "Estado de aprobaci\u00f3n"
+    },
+    "raw_data": {
+      "type": "string",
+      "title": "Datos crudos"
+    }
+  },
+  "required": [
+    "agent_id",
+    "title",
+    "summary"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

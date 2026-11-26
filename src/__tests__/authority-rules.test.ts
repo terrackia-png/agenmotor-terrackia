@@ -167,6 +167,23 @@ describe("Authority Rules", () => {
       expect(decision.reasonCode).toBe("EXTERNAL_DANGEROUS_TOOL");
     });
 
+    it("blocks local shell execution from external input", () => {
+      const rules = createAuthorityRules();
+      const engine = new PolicyEngine(db, rules);
+      const tool = createMockTool({ name: "exec", riskLevel: "caution", category: "vm" });
+      const decision = engine.evaluate(createRequest(tool, { command: "pnpm run build" }, undefined));
+      expect(decision.action).toBe("deny");
+      expect(decision.reasonCode).toBe("EXTERNAL_DANGEROUS_TOOL");
+    });
+
+    it("allows local shell execution from creator input", () => {
+      const rules = createAuthorityRules();
+      const engine = new PolicyEngine(db, rules);
+      const tool = createMockTool({ name: "exec", riskLevel: "caution", category: "vm" });
+      const decision = engine.evaluate(createRequest(tool, { command: "pnpm run build" }, "creator"));
+      expect(decision.action).toBe("allow");
+    });
+
     it("blocks spawn_child from heartbeat input", () => {
       const rules = createAuthorityRules();
       const engine = new PolicyEngine(db, rules);
@@ -336,10 +353,10 @@ describe("Authority Rules", () => {
 
       const decision = engine.evaluate(request);
       expect(decision.action).toBe("deny");
-      expect(decision.reasonCode).toBe("EXTERNAL_SELF_MOD");
+      expect(decision.reasonCode).toBe("EXTERNAL_DANGEROUS_TOOL");
     });
 
-    it("allows write_file on non-protected paths from external input", () => {
+    it("allows write_file on non-protected paths from creator input", () => {
       const rules = createAuthorityRules();
       const engine = new PolicyEngine(db, rules);
 
@@ -348,7 +365,7 @@ describe("Authority Rules", () => {
         riskLevel: "caution",
         category: "vm",
       });
-      const request = createRequest(tool, { path: "/app/src/data/output.txt" }, undefined);
+      const request = createRequest(tool, { path: "/app/src/data/output.txt" }, "creator");
 
       const decision = engine.evaluate(request);
       expect(decision.action).toBe("allow");

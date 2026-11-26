@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Conway Automaton CLI
+ * Agenmotor CLI
  *
  * Creator-facing CLI for interacting with an automaton.
- * Usage: automaton-cli <command> [args]
+ * Usage: agenmotor-cli <command> [args]
  */
 
 const args = process.argv.slice(2);
@@ -25,13 +25,13 @@ async function main(): Promise<void> {
       break;
     default:
       console.log(`
-Conway Automaton CLI - Creator Tools
+Agenmotor CLI - Creator Tools
 
 Usage:
-  automaton-cli status              Show automaton status
-  automaton-cli logs [--tail N]     View automaton logs
-  automaton-cli fund <amount> [--to 0x...]  Transfer Conway credits
-  automaton-cli send <to-address> <message> Send a social message
+  agenmotor-cli status              Show Agenmotor status
+  agenmotor-cli logs [--tail N]     View Agenmotor logs
+  agenmotor-cli fund <amount> [--to 0x...]  Transfer Conway credits
+  agenmotor-cli send <to-address> <message> Send a social message
 `);
   }
 }

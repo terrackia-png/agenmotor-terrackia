@@ -1,0 +1,111 @@
+{
+  "name": "Agent",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "title": "Nombre"
+    },
+    "description": {
+      "type": "string",
+      "title": "Descripci\u00f3n"
+    },
+    "agent_type": {
+      "type": "string",
+      "enum": [
+        "research",
+        "business_discovery",
+        "product_lab",
+        "monetization",
+        "monitoring",
+        "fiduciary"
+      ],
+      "default": "research",
+      "title": "Tipo de agente"
+    },
+    "topic": {
+      "type": "string",
+      "title": "Tema / objetivo"
+    },
+    "sources": {
+      "type": "string",
+      "title": "Fuentes de inter\u00e9s"
+    },
+    "keywords": {
+      "type": "string",
+      "title": "Palabras clave"
+    },
+    "system_prompt": {
+      "type": "string",
+      "title": "Instrucciones de an\u00e1lisis"
+    },
+    "tools": {
+      "type": "string",
+      "title": "Herramientas autorizadas"
+    },
+    "limits": {
+      "type": "string",
+      "title": "L\u00edmites de actuaci\u00f3n"
+    },
+    "schedule": {
+      "type": "string",
+      "enum": [
+        "hourly",
+        "daily",
+        "weekly"
+      ],
+      "default": "daily",
+      "title": "Frecuencia"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "paused"
+      ],
+      "default": "active",
+      "title": "Estado"
+    },
+    "proposed": {
+      "type": "boolean",
+      "default": false,
+      "title": "Propuesto (pendiente de aprobaci\u00f3n)"
+    },
+    "max_findings_per_run": {
+      "type": "number",
+      "default": 10,
+      "title": "M\u00e1x. resultados por ejecuci\u00f3n"
+    },
+    "last_run": {
+      "type": "string",
+      "format": "date-time",
+      "title": "\u00daltima ejecuci\u00f3n"
+    }
+  },
+  "required": [
+    "name",
+    "topic"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
