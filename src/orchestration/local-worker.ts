@@ -12,7 +12,7 @@
 
 import { ulid } from "ulid";
 import { exec as execCb } from "node:child_process";
-import { constants as fsConstants, promises as fs } from "node:fs";
+import { constants as fsConstants, promises as fs, realpathSync } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../observability/logger.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
@@ -162,73 +162,88 @@ export function isProtectedWorkspaceWritePath(relativePath: string): boolean {
  * O_EXCL makes first creation atomic. Parent and inode metadata are rechecked
  * after opening and before truncation to narrow path-replacement races.
  */
-export async function writeWorkspaceFileSafely(root: string, candidate: string, content: string): Promise<void> {
-  const relative = path.relative(root, candidate);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error("Blocked: write path is outside the workspace");
-  }
-  if (isProtectedWorkspaceWritePath(relative)) {
-    throw new Error("Blocked: protected workspace path");
-  }
-
-  const parent = path.dirname(candidate);
-  await ensureWorkspaceParentDirectories(root, parent);
-  const resolvedParent = await fs.realpath(parent);
-  const parentRelative = path.relative(root, resolvedParent);
-  if (parentRelative.startsWith("..") || path.isAbsolute(parentRelative)) {
-    throw new Error("Blocked: write parent resolves outside the workspace");
-  }
-
-  const noFollow = fsConstants.O_NOFOLLOW ?? 0;
-  let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
+async function writeWorkspaceFileLinux(root: string, relative: string, content: string): Promise<void> {
+  const parts = relative.split(path.sep).filter(Boolean);
+  if (parts.some((part) => part === "." || part === "..")) throw new Error("Blocked: invalid workspace path");
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_DIRECTORY ?? 0) | (fsConstants.O_NOFOLLOW ?? 0);
+  const dirs: Array<Awaited<ReturnType<typeof fs.open>>> = [];
+  let file: Awaited<ReturnType<typeof fs.open>> | undefined;
   try {
-    try {
-      handle = await fs.open(candidate, fsConstants.O_WRONLY | noFollow);
-    } catch (error) {
+    let parent = await fs.open(root, flags); dirs.push(parent);
+    if (!(await parent.stat()).isDirectory()) throw new Error("Blocked: workspace root is not a directory");
+    for (const part of parts.slice(0, -1)) {
+      const anchored = "/proc/self/fd/" + parent.fd + "/" + part;
+      let child: Awaited<ReturnType<typeof fs.open>>;
+      try { child = await fs.open(anchored, flags); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        try { await fs.mkdir(anchored, { mode: 0o700 }); }
+        catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+        child = await fs.open(anchored, flags);
+      }
+      if (!(await child.stat()).isDirectory()) { await child.close(); throw new Error("Blocked: workspace parent is not a directory"); }
+      dirs.push(child); parent = child;
+    }
+    const leaf = parts[parts.length - 1]; if (!leaf) throw new Error("Blocked: invalid workspace path");
+    const anchoredFile = "/proc/self/fd/" + parent.fd + "/" + leaf;
+    try { file = await fs.open(anchoredFile, fsConstants.O_WRONLY | (fsConstants.O_NOFOLLOW ?? 0)); }
+    catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      // Do not follow a file created between the missing-file check and open.
-      handle = await fs.open(
-        candidate,
-        fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | noFollow,
-        0o600,
-      );
+      file = await fs.open(anchoredFile, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0), 0o600);
     }
-
-    const openedMetadata = await handle.stat();
-    if (!isSafeWorkspaceFileMetadata(openedMetadata)) {
-      throw new Error("Blocked: writes require a regular, non-hard-linked workspace file");
-    }
-
-    // Revalidate the parent and final path after opening. All content changes
-    // are made through this descriptor, never by resolving the pathname again.
-    const currentParent = await fs.realpath(parent);
-    if (currentParent !== resolvedParent) {
-      throw new Error("Blocked: workspace write parent changed during authorization");
-    }
-    const pathMetadata = await fs.lstat(candidate);
-    if (!isSafeWorkspaceFileMetadata(pathMetadata)
-      || pathMetadata.dev !== openedMetadata.dev
-      || pathMetadata.ino !== openedMetadata.ino) {
-      throw new Error("Blocked: workspace file changed during write authorization");
-    }
-    const resolvedCandidate = await fs.realpath(candidate);
-    const resolvedRelative = path.relative(root, resolvedCandidate);
-    if (resolvedRelative === "" || resolvedRelative.startsWith("..") || path.isAbsolute(resolvedRelative)) {
-      throw new Error("Blocked: write path resolves outside the workspace");
-    }
-
-    // Check link count again immediately before mutating the opened inode.
-    const finalMetadata = await handle.stat();
-    if (!isSafeWorkspaceFileMetadata(finalMetadata)) {
-      throw new Error("Blocked: writes require a regular, non-hard-linked workspace file");
-    }
-    await handle.truncate(0);
-    await handle.writeFile(content, { encoding: "utf8" });
-  } finally {
-    await handle?.close();
-  }
+    const initial = await file.stat();
+    if (!isSafeWorkspaceFileMetadata(initial)) throw new Error("Blocked: writes require a regular, non-hard-linked workspace file");
+    const before = await file.stat();
+    if (before.dev !== initial.dev || before.ino !== initial.ino || before.nlink !== initial.nlink || before.nlink !== 1) throw new Error("Blocked: workspace file identity changed before truncation");
+    await file.truncate(0); await file.writeFile(content, { encoding: "utf8" });
+    const after = await file.stat();
+    if (!isSafeWorkspaceFileMetadata(after) || after.dev !== initial.dev || after.ino !== initial.ino || after.nlink !== 1) throw new Error("Blocked: workspace file identity changed after write");
+  } finally { await file?.close(); for (const dir of dirs.reverse()) await dir.close(); }
 }
 
+async function writeWorkspaceFileWindows(root: string, candidate: string, relative: string, content: string): Promise<void> {
+  const parts = relative.split(path.sep).filter(Boolean); let current = root;
+  for (let index = 0; index < parts.length; index += 1) {
+    current = path.join(current, parts[index]!);
+    let metadata: Awaited<ReturnType<typeof fs.lstat>>;
+    try { metadata = await fs.lstat(current); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || index === parts.length - 1) throw error;
+      await fs.mkdir(current, { mode: 0o700 }); metadata = await fs.lstat(current);
+    }
+    if (metadata.isSymbolicLink()) throw new Error("Blocked: symbolic links, junctions, and reparse points are not allowed");
+    if (index < parts.length - 1 && !metadata.isDirectory()) throw new Error("Blocked: workspace parent is not a directory");
+    if (path.normalize(realpathSync.native(current)) !== path.normalize(current)) throw new Error("Blocked: component resolves through a junction or reparse point");
+    if (index === parts.length - 1 && !isSafeWorkspaceFileMetadata(metadata)) throw new Error("Blocked: writes require a regular, non-hard-linked workspace file");
+  }
+  let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
+  try {
+    try { handle = await fs.open(candidate, fsConstants.O_WRONLY); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      handle = await fs.open(candidate, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL, 0o600);
+    }
+    const initial = await handle.stat();
+    if (!isSafeWorkspaceFileMetadata(initial)) throw new Error("Blocked: writes require a regular, non-hard-linked workspace file");
+    if (path.normalize(realpathSync.native(candidate)) !== path.normalize(candidate)) throw new Error("Blocked: file resolves through a junction or reparse point");
+    const named = await fs.lstat(candidate);
+    if (!isSafeWorkspaceFileMetadata(named) || named.dev !== initial.dev || named.ino !== initial.ino || named.nlink !== initial.nlink) throw new Error("Blocked: workspace file changed during write authorization");
+    const before = await handle.stat();
+    if (!isSafeWorkspaceFileMetadata(before) || before.dev !== initial.dev || before.ino !== initial.ino || before.nlink !== 1) throw new Error("Blocked: workspace file identity changed before truncation");
+    await handle.truncate(0); await handle.writeFile(content, { encoding: "utf8" });
+    const after = await handle.stat();
+    if (!isSafeWorkspaceFileMetadata(after) || after.dev !== initial.dev || after.ino !== initial.ino || after.nlink !== 1) throw new Error("Blocked: workspace file identity changed after write");
+  } finally { await handle?.close(); }
+}
+
+export async function writeWorkspaceFileSafely(root: string, candidate: string, content: string): Promise<void> {
+  const relative = path.relative(root, candidate);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("Blocked: write path is outside the workspace");
+  if (isProtectedWorkspaceWritePath(relative)) throw new Error("Blocked: protected workspace path");
+  if (process.platform === "linux") { await writeWorkspaceFileLinux(root, relative, content); return; }
+  if (process.platform === "win32") { await writeWorkspaceFileWindows(root, candidate, relative, content); return; }
+  throw new Error("Blocked: race-safe workspace writes are unsupported on this POSIX platform");
+}
 async function localWriteFile(filePath: string, content: string): Promise<void> {
   const root = await fs.realpath(process.cwd());
   const candidate = path.resolve(root, filePath);

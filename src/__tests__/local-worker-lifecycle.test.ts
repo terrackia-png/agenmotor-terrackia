@@ -146,6 +146,21 @@ describe("LocalWorkerPool safe workspace writes", () => {
     }
   });
 
+  it("rejects path traversal outside the workspace", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-traversal-"));
+    const outside = await mkdtemp(join(tmpdir(), "agenmotor-traversal-outside-"));
+    try {
+      const escaped = join(outside, "escaped.txt");
+      await expect(writeWorkspaceFileSafely(root, escaped, "blocked")).rejects.toThrow(/outside the workspace/i);
+      await expect(access(escaped)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally { await rm(root, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
+  });
+
+  it.skipIf(process.platform !== "win32")("writes a nested Windows workspace file", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-win-write-"));
+    try { const target = join(root, "nested", "report.txt"); await writeWorkspaceFileSafely(root, target, "safe"); expect(await readFile(target, "utf8")).toBe("safe"); }
+    finally { await rm(root, { recursive: true, force: true }); }
+  });
   it("does not overwrite a hard-linked target", async () => {
     const root = await mkdtemp(join(tmpdir(), "agenmotor-write-hardlink-"));
     const outside = await mkdtemp(join(tmpdir(), "agenmotor-write-hardlink-outside-"));
@@ -162,14 +177,14 @@ describe("LocalWorkerPool safe workspace writes", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("does not create files through a symlinked parent directory", async () => {
+  it.skipIf(process.platform !== "win32")("rejects junction parents before creating files", async () => {
     const root = await mkdtemp(join(tmpdir(), "agenmotor-write-parent-"));
     const outside = await mkdtemp(join(tmpdir(), "agenmotor-write-parent-outside-"));
     try {
-      await symlink(outside, join(root, "escape"), "dir");
+      await symlink(outside, join(root, "escape"), "junction");
       await expect(
         writeWorkspaceFileSafely(root, join(root, "escape", "created.txt"), "blocked"),
-      ).rejects.toThrow(/symbolic-link or non-directory workspace parent/i);
+      ).rejects.toThrow(/symbolic links, junctions, and reparse points|resolves through a junction/i);
       await expect(access(join(outside, "created.txt"))).rejects.toMatchObject({ code: "ENOENT" });
     } finally {
       await rm(root, { recursive: true, force: true });
