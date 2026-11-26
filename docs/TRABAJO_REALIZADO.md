@@ -170,3 +170,33 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 ### Seguridad
 
 - [VERIFICADO] No se modificó código de producto, ramas de desarrollo, secretos, permisos ni configuración administrativa. No hubo merge, despliegue, ejecución local, sesión Kaggle, pago, publicación ni acción externa.
+
+
+## 2026-11-26 — Revisión diaria de evidencia GitHub
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Reconsultados PR #16 y #17 mediante los filtros de búsqueda `is:open`, `is:draft` e `is:merged`, además de los issues asociados. Ambos PR continúan abiertos/en borrador y no aparecen como merged.
+- [VERIFICADO] Comparadas las dos relaciones de ancestry: #16 conserva 16 commits ahead/0 behind respecto de `feat/qwen-builder-runtime-boot-20261115`; #17 conserva 17 commits ahead/0 behind respecto de `fix/qwen-builder-windows-file-verification`. Los merge-base siguen coincidiendo con las bases esperadas.
+- [VERIFICADO] Reconsultados los cinco jobs de cada workflow run, los diez endpoints individuales de pasos y los diez endpoints de logs. Los veinte pasos consultados individualmente están vacíos; los diez logs devolvieron HTTP 404 `BlobNotFound`; los estados combinados de los dos commits no reportan checks.
+- [VERIFICADO] Inspeccionados los archivos actuales de propiedad Qwen, orquestador, worker, TerryBridge, servidor HTTP, puente, launcher, reglas financieras y pruebas Zero-Spend. Se conservaron como hallazgos los bypasses de borradores y los tres casos financieros sin cobertura individual.
+- [VERIFICADO] Leídos los tres documentos de seguimiento, incluida la plantilla. Se agregó la entrada del 26/11 a `TRABAJO_EN_PROCESO.md` y este registro en `TRABAJO_REALIZADO.md`, sin eliminar entradas anteriores.
+- [VERIFICADO] No se modificó código de producto ni ramas de desarrollo. No hubo merge, despliegue, ejecución local, acceso a Kaggle, cambio de secretos/permisos, aprobación de tareas ni operación externa.
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR #16 y #17 siguen abiertos/en borrador, no integrados. La cadena apilada mantiene la base correcta y no se usó `main` como destino.
+- [BLOQUEADO] La CI de ambos PR sigue en failure sin pasos ejecutados; los logs de todos los jobs no están disponibles (HTTP 404 `BlobNotFound`). No se declara CI verde.
+- [BLOQUEADO] Permanecen el bypass de aprobación en endpoints de borradores research/commercial, la cobertura incompleta de Zero-Spend y el error de parser local de PowerShell.
+- [NO PROBADO] Arranque y prueba integral en el PC, build/test local, conexión Kaggle/T4 y ejecución efectiva del flujo completo con Qwen.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+### Seguridad
+
+- [VERIFICADO] Aprobaciones humanas y Zero-Spend no se modificaron. No se tocaron secretos, permisos ni configuración administrativa.
