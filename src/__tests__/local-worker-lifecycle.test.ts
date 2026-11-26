@@ -1,4 +1,5 @@
 import { access, link, lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -142,6 +143,28 @@ describe("LocalWorkerPool safe workspace writes", () => {
       await expect(access(join(outside, "created.txt"))).rejects.toMatchObject({ code: "ENOENT" });
     } finally { await rm(root, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
   });
+
+  it.skipIf(process.platform !== "linux")("rejects a FIFO without blocking while opening it", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-write-fifo-"));
+    try {
+      const fifo = join(root, "named-pipe");
+      execFileSync("mkfifo", [fifo]);
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await expect(Promise.race([
+          writeWorkspaceFileSafely(root, fifo, "must not be written"),
+          new Promise<never>((_resolve, reject) => {
+            timeout = setTimeout(() => reject(new Error("FIFO write authorization timed out")), 2_000);
+          }),
+        ])).rejects.toThrow(/regular, non-hard-linked workspace file/i);
+      } finally {
+        if (timeout) clearTimeout(timeout);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("writes existing regular files through the validated file handle", async () => {
     const root = await mkdtemp(join(tmpdir(), "agenmotor-safe-write-"));
     try {
@@ -178,6 +201,37 @@ describe("LocalWorkerPool safe workspace writes", () => {
       await expect(writeWorkspaceFileSafely(root, escaped, "blocked")).rejects.toThrow(/outside the workspace/i);
       await expect(access(escaped)).rejects.toMatchObject({ code: "ENOENT" });
     } finally { await rm(root, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
+  });
+
+
+  it.skipIf(process.platform !== "win32")("accepts case-insensitive paths for existing Windows workspace components", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-win-case-"));
+    try {
+      const actualDirectory = join(root, "NestedDir");
+      const actualFile = join(actualDirectory, "Report.txt");
+      await (await import("node:fs/promises")).mkdir(actualDirectory);
+      await writeFile(actualFile, "before", { encoding: "utf8" });
+
+      const differentlyCasedCandidate = join(root, "nesteddir", "REPORT.TXT");
+      await writeWorkspaceFileSafely(root, differentlyCasedCandidate, "after");
+      expect(await readFile(actualFile, "utf8")).toBe("after");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform !== "win32")("handles concurrent creation of the same Windows workspace directory", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-win-mkdir-race-"));
+    try {
+      await Promise.all(Array.from({ length: 8 }, (_, index) =>
+        writeWorkspaceFileSafely(root, join(root, "shared", `worker-${index}.txt`), `worker-${index}`),
+      ));
+      for (let index = 0; index < 8; index += 1) {
+        expect(await readFile(join(root, "shared", `worker-${index}.txt`), "utf8")).toBe(`worker-${index}`);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it.skipIf(process.platform !== "win32")("writes a nested Windows workspace file", async () => {
