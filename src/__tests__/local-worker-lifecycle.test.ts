@@ -118,6 +118,30 @@ describe("LocalWorkerPool filesystem confinement", () => {
   });
 
 describe("LocalWorkerPool safe workspace writes", () => {
+  it.skipIf(process.platform === "win32")("does not create files through a symlinked parent directory", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-write-parent-"));
+    const outside = await mkdtemp(join(tmpdir(), "agenmotor-write-parent-outside-"));
+    try {
+      await symlink(outside, join(root, "escape"), "dir");
+      await expect(
+        writeWorkspaceFileSafely(root, join(root, "escape", "created.txt"), "blocked"),
+      ).rejects.toThrow();
+      await expect(access(join(outside, "created.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform !== "win32")("rejects Windows junction parents before creating files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "agenmotor-write-junction-"));
+    const outside = await mkdtemp(join(tmpdir(), "agenmotor-write-junction-outside-"));
+    try {
+      await symlink(outside, join(root, "escape"), "junction");
+      await expect(writeWorkspaceFileSafely(root, join(root, "escape", "created.txt"), "blocked")).rejects.toThrow(/symbolic links, junctions, and reparse points|resolves through a junction/i);
+      await expect(access(join(outside, "created.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally { await rm(root, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
+  });
   it("writes existing regular files through the validated file handle", async () => {
     const root = await mkdtemp(join(tmpdir(), "agenmotor-safe-write-"));
     try {
@@ -177,20 +201,6 @@ describe("LocalWorkerPool safe workspace writes", () => {
     }
   });
 
-  it.skipIf(process.platform !== "win32")("rejects junction parents before creating files", async () => {
-    const root = await mkdtemp(join(tmpdir(), "agenmotor-write-parent-"));
-    const outside = await mkdtemp(join(tmpdir(), "agenmotor-write-parent-outside-"));
-    try {
-      await symlink(outside, join(root, "escape"), "junction");
-      await expect(
-        writeWorkspaceFileSafely(root, join(root, "escape", "created.txt"), "blocked"),
-      ).rejects.toThrow(/symbolic links, junctions, and reparse points|resolves through a junction/i);
-      await expect(access(join(outside, "created.txt"))).rejects.toMatchObject({ code: "ENOENT" });
-    } finally {
-      await rm(root, { recursive: true, force: true });
-      await rm(outside, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("LocalWorkerPool lifecycle", () => {
