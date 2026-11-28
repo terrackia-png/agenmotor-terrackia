@@ -1,0 +1,117 @@
+# TERRY Tasks API contract
+
+This document describes the HTTP contract implemented by `AssistantGateway` and
+`TerryBridge`. It is a local integration contract, not a claim that a public
+Base44 endpoint is deployed.
+
+## Runtime and authentication
+
+- Default listener: `127.0.0.1:8090`; tests use an ephemeral port.
+- Every `/v1/tasks` request requires `Authorization: Bearer <ASSISTANT_API_TOKEN>`
+  (or the configured gateway token).
+- Task creation and task approval additionally require
+  `TERRY_SECURE_TOKEN` (legacy fallback: `JARVIS_SECURE_TOKEN`) in the
+  Agenmotor process environment.
+- Browser origins are restricted by `ASSISTANT_ALLOWED_ORIGINS`; defaults are
+  local development origins only.
+- Do not expose this listener publicly as-is. A remote Base44 deployment needs
+  an authenticated, TLS-protected bridge/proxy and an explicit origin policy.
+
+## Endpoints
+
+### `POST /v1/tasks`
+
+Request:
+
+```json
+{
+  "goalId": "existing-goal-id",
+  "title": "Task title",
+  "agentRole": "analyst",
+  "metadata": {
+    "description": "Optional task description",
+    "stage": "optional-domain-stage",
+    "evidence": "optional-domain-evidence"
+  }
+}
+```
+
+- `goalId` must refer to an existing goal.
+- `title` is required, non-empty, and at most 300 characters.
+- `agentRole` is optional and truncated to 80 characters.
+- The task is persisted in `awaiting_approval`; it is not runnable yet.
+- Success: HTTP `202`, with `taskId`, `status`, `message`, and a
+  one-time `approvalToken`.
+
+The approval token is a 32-byte random bearer capability, returned only at
+creation, stored as a SHA-256 hash, expires after 15 minutes by default, and
+can be consumed once for that task. Treat it as a secret. The API currently
+relies on the trusted caller/UI to ensure a person actually reviews and
+initiates approval; the token itself does not prove a separate human identity.
+
+### `POST /v1/tasks/:id/approve`
+
+Request: `{"approvalToken":"<64 hex characters>"}`
+
+- Requires a task in `awaiting_approval`.
+- Atomically consumes the matching, unexpired, unused token and changes the
+  task to `pending`.
+- Inserts a durable wake event and signals the running Agenmotor process.
+- Success: HTTP `200`, response status `accepted`.
+
+### `POST /v1/tasks/:id/reject`
+
+Request: `{"approvalToken":"<64 hex characters>"}`
+
+- Requires a task in `awaiting_approval`.
+- Consumes the matching one-time token and changes the task to `cancelled`.
+- Success: HTTP `200`, response status `rejected`.
+
+### `GET /v1/tasks` and `GET /v1/tasks/:id`
+
+Return persisted task metadata, lifecycle status, timestamps, assignment and
+parsed `result`. The list is limited to the latest 100 tasks. A missing task
+returns HTTP `404`.
+
+## Lifecycle status values
+
+The database/API currently exposes the full task-graph enum, not only the five
+headline states:
+
+| Status | Meaning |
+| --- | --- |
+| `awaiting_approval` | Waiting for task approval or a worker tool approval |
+| `pending` | Approved and eligible for scheduling |
+| `assigned` | Scheduler assigned a worker; execution has not claimed it yet |
+| `running` | Worker atomically claimed the task and began execution |
+| `blocked` | Waiting for dependencies |
+| `completed` | Worker result was persisted |
+| `failed` | Execution failed and no retry remains |
+| `cancelled` | Task was rejected/cancelled |
+
+Retries may move a task from `running` back to `pending` or `blocked`.
+The worker stores a structured result:
+`{success, output, artifacts, costCents, duration}`.
+A failed attempt can also persist a failure result while the task is retried.
+
+## Execution and safety boundary
+
+- The orchestrator assigns ready tasks and starts in-process local workers.
+- The worker claims `assigned -> running` with a conditional SQLite update.
+- Completion/failure/approval-pause writes a durable wake event and calls the
+  runtime wake callback, so Agenmotor can advance the task graph.
+- Worker tools are limited to local workspace operations, read-only inspection,
+  and guarded shell execution. Workspace writes are path-confined; shell
+  commands outside the safe allowlist require one-use tool approval.
+- Financial/external-effect tool names remain behind the central
+  `requiresHumanApproval` / one-use approval ledger. This PR does not modify
+  financial policy, wallets, payment integrations, or transfer code.
+- This task-worker E2E uses an in-memory SQLite database and mocked inference;
+  it does not validate Qwen remote connectivity or production persistence.
+
+## Remaining integration requirements
+
+Before a hosted Base44 app can call this API, provide a secure network path to
+Agenmotor (TLS, authentication/secret handling, origin allowlist, and service
+availability). Do not put the one-time task approval token or the gateway
+bearer token in browser-visible logs or ordinary task content.
