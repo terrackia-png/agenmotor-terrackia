@@ -608,7 +608,7 @@ export const MIGRATION_V9 = `
     goal_id TEXT NOT NULL REFERENCES goals(id),
     title TEXT NOT NULL,
     description TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending', -- pending|assigned|running|completed|failed|blocked|cancelled
+    status TEXT NOT NULL DEFAULT 'pending', -- pending|awaiting_approval|assigned|running|blocked|completed|failed|cancelled
     assigned_to TEXT,                       -- agent wallet address (0x...)
     agent_role TEXT,                        -- predefined role name
     priority INTEGER DEFAULT 50,           -- 0-100
