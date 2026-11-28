@@ -389,3 +389,48 @@ describe("Terry → Agenmotor → local worker end-to-end", () => {
     expect(wakeCount).toBe(2);
   });
 });
+
+describe("AssistantGateway tool approval wake-up", () => {
+  it("wakes Agenmotor after a human approves a pending worker tool action", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { requestToolApproval } = await import("../agent/tool-authorization.js");
+    const raw = new Database(":memory:");
+    raw.exec(`
+      CREATE TABLE wake_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        payload TEXT DEFAULT '{}',
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
+    const approval = requestToolApproval(raw, "exec", { command: "pnpm test" }, "worker-test");
+    let wakeCount = 0;
+    const gateway = new AssistantGateway({
+      inference: { chat: vi.fn() } as unknown as UnifiedInferenceClient,
+      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      host: "127.0.0.1",
+      port: 0,
+      token: "tool-approval-test-token",
+      onWake: () => { wakeCount += 1; },
+    });
+    try {
+      const status = await gateway.start();
+      const response = await fetch(`http://127.0.0.1:${status.port}/v1/tool-approvals/${approval.id}/approve`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer tool-approval-test-token",
+        },
+        body: JSON.stringify({ confirm: true }),
+      });
+      expect(response.status).toBe(200);
+      expect(wakeCount).toBe(1);
+      expect(raw.prepare("SELECT COUNT(*) AS count FROM wake_events").get()).toMatchObject({ count: 1 });
+    } finally {
+      await gateway.stop();
+      raw.close();
+    }
+  });
+});
