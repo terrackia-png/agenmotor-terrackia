@@ -200,3 +200,38 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 ### Seguridad
 
 - [VERIFICADO] Aprobaciones humanas y Zero-Spend no se modificaron. No se tocaron secretos, permisos ni configuración administrativa.
+
+
+## 2026-11-28 — Registro de revisión y reconciliación de evidencia
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Revalidada la pila solicitada: PR #16 permanece abierta/en borrador, head `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`, base `feat/qwen-builder-runtime-boot-20261115` en `b7b1a849892a14536f37d6f45526b8094cbbed16`; PR #17 permanece abierta/en borrador, head `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`, base `fix/qwen-builder-windows-file-verification` en `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`. Ninguno está merged.
+- [VERIFICADO] Las comparaciones siguen en 16 ahead/0 behind para #16 y 17 ahead/0 behind para #17, con merge-base en las bases esperadas. No se retargetea ningún PR a `main`.
+- [VERIFICADO] Reconsultada CI #16/#17: runs 43686378977 y 43687670604, cinco jobs cada uno en failure; diez endpoints de pasos vacíos, diez logs HTTP 404 `BlobNotFound`, cero checks combinados.
+- [VERIFICADO] Reconciliada PR #27, una línea paralela de Qwen remoto/Kaggle no registrada en la revisión anterior: sigue abierta/en borrador, head `a659fabb923b7111fed94cbb0948967916132964`, base `feat/qwen-kaggle-remote-constructor` (head de PR #23), 16 ahead/0 behind. No forma parte de la pila #16/#17.
+- [VERIFICADO] Consultado el run #1904 de PR #27 (45681384516, creado 25/11/2026): seis jobs en failure, seis listas de pasos vacías y seis logs HTTP 404 `BlobNotFound`. No se considera CI ejecutada ni prueba de conexión viva a Kaggle.
+- [VERIFICADO] Reinspeccionado en el head #17 el launcher Qwen, exclusividad de `local_write`, límites de TERRY, token compartido, reglas Zero-Spend y runtime del gateway. Se mantienen los bloqueos documentados de borradores directos y cobertura financiera incompleta.
+- [VERIFICADO] Leídos los tres documentos de seguimiento y la plantilla. La revisión anterior registrada era del 26/11; se conserva todo el historial y se incorpora la reconciliación de PR #27/run #1904.
+- [VERIFICADO] Solo se actualizan los dos documentos de seguimiento en esta rama. No hubo cambios de código, ramas de producto, merges, despliegues, acceso a Kaggle, ejecución local, cambios de secretos/permisos ni operaciones externas o financieras.
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR #16 y #17 no están integradas y la CI de ambas sigue sin pasos ejecutados ni logs disponibles.
+- [BLOQUEADO] PR #27 sigue en una pila distinta; su CI tampoco ejecutó pasos. No debe confundirse con la ruta de integración solicitada.
+- [BLOQUEADO] Persisten el bypass de aprobación en POST research/commercial y los tres casos Zero-Spend sin cobertura individual.
+- [NO PROBADO] Parser/arranque de PowerShell en el PC, prueba integral local, disponibilidad Kaggle/T4 y flujo vivo TERRY–Agenmotor–Qwen.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- PR #23: https://github.com/terrackia-png/agenmotor-terrackia/pull/23
+- PR #27: https://github.com/terrackia-png/agenmotor-terrackia/pull/27
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+- CI #27: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/45681384516
+
+### Seguridad
+
+- [VERIFICADO] Aprobaciones humanas y Zero-Spend permanecen intactos; no se tocaron secretos, permisos ni configuración administrativa.
