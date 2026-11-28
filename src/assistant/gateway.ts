@@ -324,6 +324,7 @@ export class AssistantGateway {
       approvalId,
       taskId: approval.taskId,
     });
+    this.onWake?.();
     writeJson(response, 200, { approval, message: "One-use approval granted for the exact recorded action; waiting agents have been signalled." });
   }
 
@@ -333,6 +334,7 @@ export class AssistantGateway {
     if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
     rejectToolAction(this.db.raw, approvalId);
     insertWakeEvent(this.db.raw, "tool_approval", "Human rejected a pending tool action", { approvalId });
+    this.onWake?.();
     writeJson(response, 200, { approvalId, status: "rejected" });
   }
 
@@ -403,6 +405,8 @@ export class AssistantGateway {
   private async rejectTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
     const result = this.requireTerryBridge().rejectTask(taskId, token);
+    insertWakeEvent(this.db.raw, "terry_task", "Human rejected task", { taskId });
+    this.onWake?.();
     writeJson(response, 200, result);
   }
 
