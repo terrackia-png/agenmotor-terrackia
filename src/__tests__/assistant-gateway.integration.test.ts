@@ -237,7 +237,7 @@ describe("AssistantGateway HTTP integration", () => {
 describe("Terry → Agenmotor → local worker end-to-end", () => {
   let gateway: AssistantGateway | undefined;
   let pool: import("../orchestration/local-worker.js").LocalWorkerPool | undefined;
-  let raw: import("better-sqlite3").Database | undefined;
+  let raw: any;
   const apiToken = "terry-worker-e2e-api-token";
 
   afterEach(async () => {
@@ -334,6 +334,18 @@ describe("Terry → Agenmotor → local worker end-to-end", () => {
       success: true,
       output: "Resultado verificado: worker local completó la tarea.",
       costCents: 0,
+    });
+
+    const listed = await fetch(`${baseUrl}/v1/tasks`, {
+      headers: { Authorization: `Bearer ${apiToken}` },
+    });
+    const listPayload = await listed.json() as {
+      tasks: Array<{ id: string; status: string; result: { output: string } | null }>;
+    };
+    expect(listed.status).toBe(200);
+    expect(listPayload.tasks.find((task) => task.id === created.taskId)).toMatchObject({
+      status: "completed",
+      result: { output: "Resultado verificado: worker local completó la tarea." },
     });
     expect(wakeCount).toBe(2);
   });

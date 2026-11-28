@@ -418,7 +418,7 @@ export class LocalWorkerPool {
     const startedAt = Date.now();
     // Defer execution one microtask so the worker is registered before it
     // builds its prompt or discovers peers.
-    const workerPromise = new Promise<void>((resolve) => setImmediate(resolve))
+    const workerPromise = Promise.resolve()
       .then(() => this.runWorker(workerId, task, abortController.signal))
       .catch((error) => {
         logger.error("Local worker crashed", error instanceof Error ? error : new Error(String(error)), {
