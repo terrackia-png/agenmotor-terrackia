@@ -215,3 +215,41 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 - Head #17: https://github.com/terrackia-png/agenmotor-terrackia/commit/b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4
 - CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
 - CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+
+## 2026-11-28 — Revisión diaria y reconciliación de ramas Qwen
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR #16 sigue abierto/en borrador, `merged=false`: `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`) → `feat/qwen-builder-runtime-boot-20261115` (`b7b1a849892a14536f37d6f45526b8094cbbed16`). Comparación: 16 commits ahead, 0 behind; merge-base igual a la base esperada. GitHub informa `mergeable=true`, pero eso no reemplaza CI ni integración.
+- [BLOQUEADO] PR #17 sigue abierto/en borrador, `merged=false`: `fix/terry-approval-qwen-constructor-boundary` (`b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`) → `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`). Comparación: 17 commits ahead, 0 behind; merge-base igual a la base esperada. GitHub informa `mergeable=true`. No se usa `main` como destino.
+- [BLOQUEADO] CI de #16: run [43686378977](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977), cinco jobs en `failure`. CI de #17: run [43687670604](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604), cinco jobs en `failure`. Los diez endpoints individuales de pasos devolvieron `[]`; los diez logs devolvieron HTTP 404 `BlobNotFound`. Los estados combinados de ambos commits devuelven cero checks. Los jobs consultados no exponen `runner_id`; no se presume su valor. No hay CI aprobada.
+- [BLOQUEADO] Se reconcilia una línea paralela omitida en la entrada anterior: [PR #27](https://github.com/terrackia-png/agenmotor-terrackia/pull/27) está abierta/en borrador y apilada sobre `feat/qwen-kaggle-remote-constructor` (head de PR #23), no sobre la rama destino de #16. Head `a659fabb923b7111fed94cbb0948967916132964`; comparación 16 ahead/0 behind. No sustituye ni integra la pila #16/#17.
+- [BLOQUEADO] La CI de PR #27, [run 45681384516 / #1904](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/45681384516), fue creada el 25/11/2026 y terminó en `failure`: seis jobs, seis listas de pasos vacías y seis logs HTTP 404 `BlobNotFound`. No demuestra typecheck, build, tests, security, Windows/SQLite ni UI ejecutados.
+- [VERIFICADO] Reinspección estática del head #17: el launcher habilita `TERRACKIA_QWEN_BUILDER_ENABLED=true`; `task-ownership.ts` excluye `local_write` de la cola general y `LocalWorkerPool` rechaza dispatch directo de esas tareas.
+- [VERIFICADO] TERRY conserva la frontera de asesor/puente: `TerryBridge` exige aprobación para `local_write`, `external` y `financial`, valida token hasheado con expiración y comparación segura, y el rechazo deja la tarea bloqueada. Launcher y servidor usan `AGENMOTOR_HOME/terry-secure-token`.
+- [VERIFICADO] `TERRACKIA_LOCAL_ONLY` agrega denegación para `transfer_credits`, `fund_child`, `x402_fetch`, `topup`, `create_payment` y `start_checkout`; gateway bloquea checkout/mutaciones en modo local-only.
+- [BLOQUEADO] Se mantienen los POST autenticados de borradores research/commercial que escriben directamente sin pasar por `TerryBridge`. La prueba financiera contiene casos explícitos para tres de las seis herramientas; faltan casos individuales para `topup`, `create_payment` y `start_checkout`.
+- [NO PROBADO] La copia local de PowerShell sigue teniendo el error de parser informado en esta conversación (líneas 278, 109 y 287); el contenido remoto de GitHub no permite determinar la causa en el PC. Tampoco están probados el arranque local, el E2E integral, ni la disponibilidad/inferencia real en Kaggle/T4.
+- [NO PROBADO] El flujo remoto propuesto por PR #27 tiene configuración y pruebas unitarias estáticas en su rama, pero no hay CI ejecutada ni evidencia de sesión Kaggle viva o del flujo interfaz → Agenmotor → orquestador → worker → Qwen.
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Reconsultados metadatos de #16/#17, refs de ramas, SHAs, comparaciones de ancestry y merge-base. No cambiaron sus heads ni bases respecto de la revisión anterior.
+- [VERIFICADO] Consultados los dos workflow runs de #16/#17, sus diez jobs, los diez endpoints de pasos, los diez logs y los estados combinados. No se encontraron pasos ejecutados, logs recuperables ni checks.
+- [VERIFICADO] Consultados PR #23/#27 y la comparación de la pila Kaggle: #27 sigue separado de la ruta de integración #16/#17. Se verificó su run #1904 y sus seis jobs sin pasos ni logs. Esta evidencia de PR #27/run #1904 no figuraba en el registro del 26/11 y se agrega para evitar confundir las dos pilas.
+- [VERIFICADO] Reinspeccionados launcher, propiedad de tareas, orquestador, worker, TerryBridge, servidor HTTP, puente local, reglas financieras, tests financieros y runtime del gateway en el head #17.
+- [VERIFICADO] Leídos nuevamente `docs/TRABAJO_EN_PROCESO.md`, `docs/TRABAJO_REALIZADO.md` y `docs/REVISION_DIARIA_TEMPLATE.md`; se conserva el historial y se mantienen separadas las categorías.
+- [VERIFICADO] Esta revisión solo actualiza documentación en `seguimiento/terrackia-diario`. No modifica código de producto ni ramas de desarrollo; no realiza merge, despliegue, pruebas locales, acceso a Kaggle, cambios de secretos/permisos ni operaciones financieras/externas.
+
+### Evidencia GitHub
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Comparación #16: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification
+- Comparación #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- PR #23 (base de la pila Kaggle): https://github.com/terrackia-png/agenmotor-terrackia/pull/23
+- PR #27 (enrutamiento Qwen Kaggle): https://github.com/terrackia-png/agenmotor-terrackia/pull/27
+- CI #27 run #1904: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/45681384516
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
