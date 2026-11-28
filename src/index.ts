@@ -505,6 +505,7 @@ async function run(): Promise<void> {
         onWorkerPoolReady: (pool) => {
           activeLocalWorkerPool = pool;
         },
+        onWake: notifyPerceptionWake,
       });
 
       // Agent loop exited (sleeping or dead)

@@ -232,3 +232,109 @@ describe("AssistantGateway HTTP integration", () => {
     expect(raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.taskId).status).toBe("cancelled");
     raw.close();
   });
+
+
+describe("Terry → Agenmotor → local worker end-to-end", () => {
+  let gateway: AssistantGateway | undefined;
+  let pool: import("../orchestration/local-worker.js").LocalWorkerPool | undefined;
+  let raw: import("better-sqlite3").Database | undefined;
+  const apiToken = "terry-worker-e2e-api-token";
+
+  afterEach(async () => {
+    await pool?.shutdown();
+    await gateway?.stop();
+    raw?.close();
+    vi.unstubAllEnvs();
+  });
+
+  it("submits, approves, executes in a local worker, and returns the stored result to Terry", async () => {
+    const Database = (await import("better-sqlite3")).default;
+    const { MIGRATION_V9 } = await import("../state/schema.js");
+    const { createGoal, getReadyTasks, assignTask } = await import("../orchestration/task-graph.js");
+    const { TerryBridge } = await import("../orchestration/terry-bridge.js");
+    const { LocalWorkerPool } = await import("../orchestration/local-worker.js");
+
+    raw = new Database(":memory:");
+    raw.exec(MIGRATION_V9);
+    const goal = createGoal(raw, "E2E Terry worker goal", "Controlled integration test");
+    vi.stubEnv("TERRY_SECURE_TOKEN", "terry-worker-e2e-secure-token");
+
+    let wakeCount = 0;
+    gateway = new AssistantGateway({
+      inference: { chat: vi.fn(async () => ({
+        content: "Terry conversational test response",
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        metadata: { modelId: "qwen-test", providerId: "local" },
+      })) } as unknown as UnifiedInferenceClient,
+      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      host: "127.0.0.1",
+      port: 0,
+      token: apiToken,
+      terryBridge: new TerryBridge({ db: raw }),
+      onWake: () => { wakeCount += 1; },
+    });
+    const status = await gateway.start();
+    const baseUrl = `http://127.0.0.1:${status.port}`;
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${apiToken}` };
+
+    const submitted = await fetch(`${baseUrl}/v1/tasks`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ goalId: goal.id, title: "Generate a controlled test result", agentRole: "analyst" }),
+    });
+    const created = await submitted.json() as { taskId: string; status: string; approvalToken: string };
+    expect(submitted.status).toBe(202);
+    expect(created.status).toBe("awaiting_approval");
+
+    const approved = await fetch(`${baseUrl}/v1/tasks/${created.taskId}/approve`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ approvalToken: created.approvalToken }),
+    });
+    expect(approved.status).toBe(200);
+    expect((await approved.json() as { status: string }).status).toBe("accepted");
+    expect(wakeCount).toBe(1);
+
+    const ready = getReadyTasks(raw).find((task) => task.id === created.taskId);
+    expect(ready).toBeDefined();
+    if (!ready) throw new Error("Approved task did not enter Agenmotor's ready queue");
+
+    let releaseInference!: (value: { content: string; toolCalls?: unknown[] }) => void;
+    const inference = {
+      chat: vi.fn(() => new Promise<{ content: string; toolCalls?: unknown[] }>((resolve) => {
+        releaseInference = resolve;
+      })),
+    };
+    pool = new LocalWorkerPool({
+      db: raw,
+      inference,
+      conway: {} as any,
+      workerId: "terry-e2e",
+      onWake: () => { wakeCount += 1; },
+    });
+
+    const worker = pool.spawn(ready);
+    assignTask(raw, ready.id, worker.address);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const running = raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(created.taskId) as { status: string };
+    expect(running.status).toBe("running");
+
+    releaseInference({ content: "Resultado verificado: worker local completó la tarea.", toolCalls: [] });
+    await pool.waitForIdle();
+
+    const fetched = await fetch(`${baseUrl}/v1/tasks/${created.taskId}`, {
+      headers: { Authorization: `Bearer ${apiToken}` },
+    });
+    const payload = await fetched.json() as {
+      task: { status: string; result: { success: boolean; output: string; costCents: number } | null };
+    };
+    expect(fetched.status).toBe(200);
+    expect(payload.task.status).toBe("completed");
+    expect(payload.task.result).toMatchObject({
+      success: true,
+      output: "Resultado verificado: worker local completó la tarea.",
+      costCents: 0,
+    });
+    expect(wakeCount).toBe(2);
+  });
+});

@@ -22,6 +22,7 @@ import type { Database } from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
 import { isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 import { authorizeToolAction } from "../agent/tool-authorization.js";
+import { insertWakeEvent } from "../state/database.js";
 
 function truncateOutput(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
@@ -339,6 +340,7 @@ interface LocalWorkerConfig {
   workerId: string;
   maxTurns?: number;
   maxConcurrentWorkers?: number;
+  onWake?: () => void;
 }
 
 interface WorkerToolResult {
@@ -416,7 +418,7 @@ export class LocalWorkerPool {
     const startedAt = Date.now();
     // Defer execution one microtask so the worker is registered before it
     // builds its prompt or discovers peers.
-    const workerPromise = Promise.resolve()
+    const workerPromise = new Promise<void>((resolve) => setImmediate(resolve))
       .then(() => this.runWorker(workerId, task, abortController.signal))
       .catch((error) => {
         logger.error("Local worker crashed", error instanceof Error ? error : new Error(String(error)), {
@@ -424,7 +426,7 @@ export class LocalWorkerPool {
           taskId: task.id,
         });
         try {
-          failTask(this.config.db, task.id, `Worker crashed: ${error instanceof Error ? error.message : String(error)}`, true);
+          this.markTaskFailed(task.id, `Worker crashed: ${error instanceof Error ? error.message : String(error)}`, true);
         } catch { /* task may already be in terminal state */ }
       })
       .finally(() => {
@@ -530,6 +532,26 @@ export class LocalWorkerPool {
     return this.shutdownPromise;
   }
 
+  /** Persist a worker state transition and wake Agenmotor so dependent work can advance. */
+  private notifyTaskState(taskId: string, status: string, reason: string): void {
+    if (typeof (this.config.db as any).prepare === "function") {
+      insertWakeEvent(this.config.db, "local_worker", reason.slice(0, 500), { taskId, status });
+    }
+    try {
+      this.config.onWake?.();
+    } catch (error) {
+      logger.warn("Worker wake callback failed", {
+        taskId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private markTaskFailed(taskId: string, error: string, shouldRetry: boolean): void {
+    failTask(this.config.db, taskId, error, shouldRetry);
+    this.notifyTaskState(taskId, "failed", error);
+  }
+
   private async runWorker(workerId: string, task: TaskNode, signal: AbortSignal): Promise<void> {
     const maxTurns = this.config.maxTurns ?? MAX_TURNS;
     const tools = this.buildWorkerTools(workerId, task.id, signal);
@@ -554,19 +576,33 @@ export class LocalWorkerPool {
     let approvalPending = false;
     const startedAt = Date.now();
 
+    // The orchestrator assigns the queue row before this deferred worker starts.
+    // Claim it atomically so "running" is a real, observable intermediate state.
+    if (typeof (this.config.db as any).prepare === "function") {
+      const existing = this.config.db.prepare("SELECT status FROM task_graph WHERE id = ?").get(task.id) as { status: string } | undefined;
+      if (existing) {
+        const started = this.config.db.prepare(
+          "UPDATE task_graph SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ? AND status = 'assigned'",
+        ).run(new Date().toISOString(), task.id);
+        if (started.changes !== 1) {
+          throw new Error(`Worker cannot claim task ${task.id} from status '${existing.status}'.`);
+        }
+      }
+    }
+
     logger.info(`[WORKER ${workerId}] Starting task "${task.title}" (${task.id}), role: ${task.agentRole ?? "generalist"}`);
 
     for (let turn = 0; turn < maxTurns; turn++) {
       if (signal.aborted) {
         logger.info(`[WORKER ${workerId}] Aborted on turn ${turn}`);
-        failTask(this.config.db, task.id, "Worker aborted", false);
+        this.markTaskFailed(task.id, "Worker aborted", false);
         return;
       }
 
       const timeoutMs = task.metadata.timeoutMs || DEFAULT_TIMEOUT_MS;
       if (Date.now() - startedAt > timeoutMs) {
         logger.warn(`[WORKER ${workerId}] Timed out after ${timeoutMs}ms on turn ${turn}`);
-        failTask(this.config.db, task.id, `Worker timed out after ${timeoutMs}ms`, true);
+        this.markTaskFailed(task.id, `Worker timed out after ${timeoutMs}ms`, true);
         return;
       }
 
@@ -584,16 +620,16 @@ export class LocalWorkerPool {
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         if (signal.aborted) {
-          failTask(this.config.db, task.id, "Worker aborted during inference", false);
+          this.markTaskFailed(task.id, "Worker aborted during inference", false);
           return;
         }
         logger.error(`[WORKER ${workerId}] Inference failed on turn ${turn + 1}`, error instanceof Error ? error : new Error(msg));
-        failTask(this.config.db, task.id, `Inference failed: ${msg}`, true);
+        this.markTaskFailed(task.id, `Inference failed: ${msg}`, true);
         return;
       }
 
       if (signal.aborted) {
-        failTask(this.config.db, task.id, "Worker aborted after inference", false);
+        this.markTaskFailed(task.id, "Worker aborted after inference", false);
         return;
       }
 
@@ -612,7 +648,7 @@ export class LocalWorkerPool {
         // Execute each tool call
         for (const rawToolCall of response.toolCalls) {
           if (signal.aborted) {
-            failTask(this.config.db, task.id, "Worker aborted before tool execution", false);
+            this.markTaskFailed(task.id, "Worker aborted before tool execution", false);
             return;
           }
           const toolCall = rawToolCall as { id: string; function: { name: string; arguments: string | Record<string, unknown> } };
@@ -648,6 +684,7 @@ export class LocalWorkerPool {
             this.config.db.prepare(
               "UPDATE task_graph SET status = 'awaiting_approval' WHERE id = ? AND status IN ('running','assigned')",
             ).run(task.id);
+            this.notifyTaskState(task.id, "awaiting_approval", "Worker paused for human approval");
             approvalPending = true;
             break;
           }
@@ -665,11 +702,11 @@ export class LocalWorkerPool {
     }
 
     if (signal.aborted) {
-      failTask(this.config.db, task.id, "Worker aborted before completion", false);
+      this.markTaskFailed(task.id, "Worker aborted before completion", false);
       return;
     }
     if (!completed) {
-      failTask(this.config.db, task.id, `Worker exceeded maximum turn limit (${maxTurns})`, true);
+      this.markTaskFailed(task.id, `Worker exceeded maximum turn limit (${maxTurns})`, true);
       return;
     }
 
@@ -685,6 +722,7 @@ export class LocalWorkerPool {
 
     try {
       completeTask(this.config.db, task.id, result);
+      this.notifyTaskState(task.id, "completed", "Local worker completed task");
       logger.info("Local worker completed task", {
         workerId,
         taskId: task.id,

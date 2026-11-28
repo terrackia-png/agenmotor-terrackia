@@ -86,6 +86,15 @@ function writeJson(response: ServerResponse, status: number, body: unknown): voi
   response.end(JSON.stringify(body));
 }
 
+function parseStoredTaskResult(value: unknown): unknown {
+  if (typeof value !== "string" || value.length === 0) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 async function readJson(request: IncomingMessage, limit = JSON_BODY_LIMIT): Promise<JsonBody> {
   const chunks: Buffer[] = [];
   let total = 0;
@@ -338,18 +347,23 @@ export class AssistantGateway {
   private listTasks(response: ServerResponse): void {
     this.requireTerryBridge();
     const rows = this.db.raw.prepare(
-      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt FROM task_graph ORDER BY created_at DESC LIMIT 100",
-    ).all();
-    writeJson(response, 200, { tasks: rows });
+      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt, result FROM task_graph ORDER BY created_at DESC LIMIT 100",
+    ).all() as Array<Record<string, unknown>>;
+    writeJson(response, 200, {
+      tasks: rows.map((task) => ({ ...task, result: parseStoredTaskResult(task.result) })),
+    });
   }
 
   private getTask(response: ServerResponse, taskId: string): void {
     this.requireTerryBridge();
     const task = this.db.raw.prepare(
-      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt FROM task_graph WHERE id = ?",
+      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt, result FROM task_graph WHERE id = ?",
     ).get(taskId);
     if (!task) throw new Error("TERRY_TASK_NOT_FOUND");
-    writeJson(response, 200, { task });
+    const taskRecord = task as Record<string, unknown>;
+    writeJson(response, 200, {
+      task: { ...taskRecord, result: parseStoredTaskResult(taskRecord.result) },
+    });
   }
 
   private async submitTask(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -381,6 +395,8 @@ export class AssistantGateway {
   private async approveTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
     const result = this.requireTerryBridge().approveTask(taskId, token);
+    insertWakeEvent(this.db.raw, "terry_task", "Human-approved task queued for Agenmotor", { taskId });
+    this.onWake?.();
     writeJson(response, 200, result);
   }
 
