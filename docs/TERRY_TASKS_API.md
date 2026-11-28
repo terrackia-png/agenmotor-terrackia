@@ -7,11 +7,13 @@ Base44 endpoint is deployed.
 ## Runtime and authentication
 
 - Default listener: `127.0.0.1:8090`; tests use an ephemeral port.
-- Every `/v1/tasks` request requires `Authorization: Bearer <ASSISTANT_API_TOKEN>`
-  (or the configured gateway token).
-- Task creation and task approval additionally require
-  `TERRY_SECURE_TOKEN` (legacy fallback: `JARVIS_SECURE_TOKEN`) in the
-  Agenmotor process environment.
+- When a gateway token is configured, every `/v1/tasks` request requires
+  `Authorization: Bearer <ASSISTANT_API_TOKEN>` (or the configured gateway
+  token). If no token is configured, the gateway accepts requests only when
+  bound to loopback; non-loopback listeners require a token.
+- All task list/detail/create/approve/reject routes require a configured
+  `TERRY_SECURE_TOKEN` (legacy fallback: `JARVIS_SECURE_TOKEN`) and an
+  initialized `TerryBridge` in the Agenmotor process.
 - Browser origins are restricted by `ASSISTANT_ALLOWED_ORIGINS`; defaults are
   local development origins only.
 - Do not expose this listener publicly as-is. A remote Base44 deployment needs
