@@ -286,6 +286,15 @@ describe("Terry → Agenmotor → local worker end-to-end", () => {
     expect(submitted.status).toBe(202);
     expect(created.status).toBe("awaiting_approval");
 
+    const invalidApproval = await fetch(`${baseUrl}/v1/tasks/${created.taskId}/approve`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ approvalToken: "invalid" }),
+    });
+    expect(invalidApproval.status).toBe(400);
+    expect((raw.prepare("SELECT status FROM task_graph WHERE id = ?").get(created.taskId) as { status: string }).status)
+      .toBe("awaiting_approval");
+
     const approved = await fetch(`${baseUrl}/v1/tasks/${created.taskId}/approve`, {
       method: "POST",
       headers,
