@@ -100,8 +100,9 @@ A failed attempt can also persist a failure result while the task is retried.
 
 - The orchestrator assigns ready tasks and starts in-process local workers.
 - The worker claims `assigned -> running` with a conditional SQLite update.
-- Completion/failure/approval-pause writes a durable wake event and calls the
-  runtime wake callback, so Agenmotor can advance the task graph.
+- Task approval/rejection and worker-tool approval/rejection write durable wake
+  events and signal the runtime wake callback. Worker completion/failure and
+  approval pauses do the same, so Agenmotor can advance the task graph.
 - Worker tools are limited to local workspace operations, read-only inspection,
   and guarded shell execution. Workspace writes are path-confined; shell
   commands outside the safe allowlist require one-use tool approval.
