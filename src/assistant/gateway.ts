@@ -261,9 +261,9 @@ export class AssistantGateway {
       } else if (method === "POST" && pathname === "/v1/tasks") {
         await this.submitTask(request, response);
       } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/approve$/.test(pathname)) {
-        this.approveTask(request, response, pathname.split("/")[3]);
+        await this.approveTask(request, response, pathname.split("/")[3]);
       } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/reject$/.test(pathname)) {
-        this.rejectTask(request, response, pathname.split("/")[3]);
+        await this.rejectTask(request, response, pathname.split("/")[3]);
       } else if (method !== "POST") {
         writeJson(response, 405, { error: "METHOD_NOT_ALLOWED" });
       } else if (pathname === "/v1/chat") {
