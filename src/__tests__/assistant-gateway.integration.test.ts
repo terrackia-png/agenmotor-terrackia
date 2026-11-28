@@ -166,6 +166,16 @@ describe("AssistantGateway HTTP integration", () => {
     const { MIGRATION_V9 } = await import("../state/schema.js");
     const raw = new Database(":memory:");
     raw.exec(MIGRATION_V9);
+    raw.exec(`
+      CREATE TABLE IF NOT EXISTS wake_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        payload TEXT DEFAULT '{}',
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
     raw.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, ?, datetime('now'))")
       .run("goal-http", "Goal", "Description", "active");
     vi.stubEnv("JARVIS_SECURE_TOKEN", "jarvis-test-secret");
@@ -208,6 +218,16 @@ describe("AssistantGateway HTTP integration", () => {
     const { MIGRATION_V9 } = await import("../state/schema.js");
     const raw = new Database(":memory:");
     raw.exec(MIGRATION_V9);
+    raw.exec(`
+      CREATE TABLE IF NOT EXISTS wake_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        payload TEXT DEFAULT '{}',
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
     raw.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, ?, datetime('now'))")
       .run("goal-reject", "Goal", "Description", "active");
     vi.stubEnv("JARVIS_SECURE_TOKEN", "jarvis-test-secret");
@@ -256,6 +276,16 @@ describe("Terry → Agenmotor → local worker end-to-end", () => {
 
     raw = new Database(":memory:");
     raw.exec(MIGRATION_V9);
+    raw.exec(`
+      CREATE TABLE IF NOT EXISTS wake_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        payload TEXT DEFAULT '{}',
+        consumed_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
     const goal = createGoal(raw, "E2E Terry worker goal", "Controlled integration test");
     vi.stubEnv("TERRY_SECURE_TOKEN", "terry-worker-e2e-secure-token");
 
