@@ -235,3 +235,36 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 ### Seguridad
 
 - [VERIFICADO] Aprobaciones humanas y Zero-Spend permanecen intactos; no se tocaron secretos, permisos ni configuración administrativa.
+
+
+## 2026-11-29 — Revisión diaria de evidencia GitHub
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Consultados los PR #16 y #17 mediante el listado detallado de PR del repositorio. Ambos siguen `open`, `draft=true`, `merged=false`, `mergeable=true`. #16 mantiene head `be3057ea5c3ea43c0f90e5189dcd3f181c99e406` y base `b7b1a849892a14536f37d6f45526b8094cbbed16`; #17 mantiene head `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4` y base `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`.
+- [VERIFICADO] Comparadas las relaciones de ancestry: #16 = 16 ahead/0 behind y #17 = 17 ahead/0 behind; cada merge-base coincide con la base esperada. No se retargeteó ningún PR a `main`.
+- [VERIFICADO] Reconsultados los dos workflow runs de #16/#17: cinco jobs en failure por run, diez consultas de pasos con resultado vacío y estados combinados sin checks. Una descarga de log por run devuelve HTTP 404 `BlobNotFound`; no se contabiliza CI aprobada.
+- [VERIFICADO] Reinspeccionados en el head #17 el launcher, la propiedad de tareas y el flujo TERRY: `TERRACKIA_QWEN_BUILDER_ENABLED=true`; el orquestador filtra `local_write` y el worker rechaza dispatch directo; `local_write`, `external` y `financial` requieren aprobación; el token se hashea, vence y se consume una sola vez; el rechazo actualiza la tarea a `blocked`; script, servidor y puente resuelven `AGENMOTOR_HOME/terry-secure-token`.
+- [VERIFICADO] La regla Zero-Spend del head #17 deniega `transfer_credits`, `fund_child`, `x402_fetch`, `topup`, `create_payment` y `start_checkout`; el runtime de gateway deshabilita checkout externo en `TERRACKIA_LOCAL_ONLY=true`. La prueba financiera existente no contiene casos individuales para las tres últimas herramientas del conjunto original: `topup`, `create_payment` y `start_checkout`.
+- [VERIFICADO] Revisada la nueva PR [#28](https://github.com/terrackia-png/agenmotor-terrackia/pull/28): abierta, en borrador, no merged, mergeable=true; head `56cb65af3b45fc5c634b8163bf053a9fc4aa2cdd`, base `0f144b6333a500f8cae98cabeb06d1893ec5b4d8`, comparación 14 ahead/0 behind. Su base es la rama de PR #8, no la pila #16/#17.
+- [VERIFICADO] Inspeccionado el diff de #28: agrega eventos durables/wake-up, lectura del resultado persistido en endpoints de tareas, transición atómica del worker `assigned -> running`, y notificación al runtime tras completar/fallar/esperar aprobación. El test E2E usa SQLite en memoria e inferencia simulada `qwen-test`; no prueba Qwen real.
+- [VERIFICADO] Detectada una diferencia contractual relevante en #28: `docs/TERRY_TASKS_API.md` describe rechazo como estado `cancelled`, mientras que PR #17 conserva `blocked`. No es un cambio en la pila #16/#17 porque #28 parte de PR #8; se registra como requisito de reconciliación antes de combinar ramas.
+- [VERIFICADO] CI de #28, run [46187807120](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/46187807120): tres jobs en failure; los tres endpoints de pasos devuelven `[]` y los tres logs consultados devuelven HTTP 404 `BlobNotFound`.
+- [VERIFICADO] Revisado el commit [246360b](https://github.com/terrackia-png/agenmotor-terrackia/commit/246360b793ec0294def1ce8ac6b1f358e2300d3a), que coincide con `main` en la comparación consultada y solo registra cuatro submódulos externos y su documentación. El propio archivo indica que no se instalan, ejecutan ni habilitan automáticamente. No forma parte de la pila de integración solicitada.
+- [VERIFICADO] Leídos nuevamente `docs/TRABAJO_EN_PROCESO.md`, `docs/TRABAJO_REALIZADO.md` y `docs/REVISION_DIARIA_TEMPLATE.md`; se conservan las entradas anteriores y las categorías separadas.
+- [VERIFICADO] Esta revisión solo actualiza documentación en `seguimiento/terrackia-diario`. No se modificaron código de producto, ramas de desarrollo, secretos, permisos ni configuración administrativa; no hubo merge, despliegue, prueba local, sesión Kaggle, pago ni acción externa.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- PR #28: https://github.com/terrackia-png/agenmotor-terrackia/pull/28
+- Head #28: https://github.com/terrackia-png/agenmotor-terrackia/commit/56cb65af3b45fc5c634b8163bf053a9fc4aa2cdd
+- CI #28: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/46187807120
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+- Commit de submódulos en main (no destino de integración): https://github.com/terrackia-png/agenmotor-terrackia/commit/246360b793ec0294def1ce8ac6b1f358e2300d3a
+
+### Seguridad
+
+- [VERIFICADO] La revisión estática del head #17 confirma que el rechazo deja la tarea bloqueada y que los tokens de aprobación se consumen de forma única. No se modificó ningún control de seguridad.
