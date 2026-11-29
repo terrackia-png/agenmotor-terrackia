@@ -253,3 +253,34 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 - CI #27 run #1904: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/45681384516
 - CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
 - CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+
+## 2026-11-29 — Revisión diaria y nueva evidencia TERRY–worker
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR #16 sigue abierta/en borrador y sin merge: `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`) → `feat/qwen-builder-runtime-boot-20261115` (`b7b1a849892a14536f37d6f45526b8094cbbed16`). Comparación actual: 16 ahead/0 behind; merge-base igual a la base esperada. PR #17 sigue abierta/en borrador y sin merge: `fix/terry-approval-qwen-constructor-boundary` (`b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`) → `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`). Comparación: 17 ahead/0 behind; merge-base igual a la base esperada. GitHub informa `mergeable=true`; esto no equivale a integración ni a CI aprobada.
+- [BLOQUEADO] CI de #16 (run [43686378977](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977)) y #17 (run [43687670604](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604)): cinco jobs por run, todos `failure`. Los diez endpoints de pasos consultados devuelven `[]`; los estados combinados de ambos heads no tienen checks. La descarga de logs consultada en un job de cada run devuelve HTTP 404 `BlobNotFound`. No se declara ejecución de typecheck/build/tests/security/Windows/SQLite/UI.
+- [BLOQUEADO] Nueva PR [#28](https://github.com/terrackia-png/agenmotor-terrackia/pull/28), rama `fix/terry-worker-e2e-20261128` (head `56cb65af3b45fc5c634b8163bf053a9fc4aa2cdd`) sobre `fix/local-runtime-authorization-regressions` (base `0f144b6333a500f8cae98cabeb06d1893ec5b4d8`), 14 ahead/0 behind. Está abierta, en borrador, no merged y pertenece a una pila separada de #16/#17.
+- [BLOQUEADO] CI de PR #28, run [46187807120](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/46187807120): tres jobs (`security-audit`, `build-and-test (22)`, `build-and-test (20)`) en `failure`; los tres listados de pasos están vacíos y los tres logs consultados devuelven `BlobNotFound`. No se considera CI ejecutada.
+- [NO PROBADO] El E2E nuevo de #28 cubre una secuencia TERRY→Agenmotor→worker y lectura del resultado, pero usa SQLite `:memory:` e inferencia simulada (`modelId: qwen-test`); no prueba Qwen real, Kaggle/T4, persistencia productiva ni ejecución en el PC.
+- [BLOQUEADO] El contrato API documentado en #28 describe que el rechazo cambia la tarea a `cancelled`; el flujo de PR #17 exige dejarla `blocked`. Como #28 se basa en PR #8 y no en la pila #16/#17, no se atribuye ese cambio a #17, pero ambos contratos deben reconciliarse antes de combinar el trabajo.
+- [NO PROBADO] En #28 la documentación indica que el token de aprobación no prueba por sí solo identidad humana y confía en la UI/llamador para que una persona revise y apruebe. La identidad del aprobador no queda demostrada por el E2E simulado.
+- [NO PROBADO] Continúan sin demostración el arranque local del script PowerShell, la integración viva de Qwen en PC/Kaggle y una prueba integral con el mismo task ID.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Comparación #16: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification
+- Comparación #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- PR #28: https://github.com/terrackia-png/agenmotor-terrackia/pull/28
+- Head #28: https://github.com/terrackia-png/agenmotor-terrackia/commit/56cb65af3b45fc5c634b8163bf053a9fc4aa2cdd
+- Base #28 (head de PR #8): https://github.com/terrackia-png/agenmotor-terrackia/commit/0f144b6333a500f8cae98cabeb06d1893ec5b4d8
+- CI #28: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/46187807120
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+### Seguridad
+
+- [VERIFICADO] Se preservan las aprobaciones humanas y Zero-Spend en la rama #17 revisada. No se aprobaron tareas pendientes, ni se modificaron código de producto, ramas de desarrollo, secretos, permisos o configuración administrativa. No hubo merge, despliegue, pagos ni acciones externas.
