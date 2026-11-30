@@ -158,4 +158,15 @@ describe("central one-use tool authorization", () => {
     expect(requiresHumanApproval("receive_payment")).toBe(false);
   });
 
+  it("requires one-use human approval for every built-in outbound financial operation", () => {
+    for (const toolName of ["topup_credits", "transfer_credits", "fund_child", "x402_fetch"]) {
+      expect(requiresHumanApproval(toolName), toolName).toBe(true);
+    }
+    for (const toolName of ["withdraw_funds", "payout", "payment", "purchase", "charge"]) {
+      expect(requiresHumanApproval(toolName), toolName).toBe(true);
+    }
+    expect(requiresHumanApproval("record_sale")).toBe(false);
+    expect(requiresHumanApproval("receive_payment")).toBe(false);
+  });
+
 });
