@@ -1,5 +1,7 @@
 # TERRY Tasks API contract
 
+For the persistent SQLite location, runtime-host differences, and test database isolation, see [Runtime SQLite location and environment](RUNTIME_DATABASE_LOCATION.md).
+
 This document describes the HTTP contract implemented by `AssistantGateway` and
 `TerryBridge`. It is a local integration contract, not a claim that a public
 Base44 endpoint is deployed.
