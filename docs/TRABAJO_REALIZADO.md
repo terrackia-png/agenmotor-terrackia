@@ -268,3 +268,36 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 ### Seguridad
 
 - [VERIFICADO] La revisión estática del head #17 confirma que el rechazo deja la tarea bloqueada y que los tokens de aprobación se consumen de forma única. No se modificó ningún control de seguridad.
+
+
+## 2026-12-01 — Revisión diaria: evidencia de frontera TERRY/Qwen y rechazo UI
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Consultados los metadatos actuales de PR #16 y #17, sus head/base SHA, estado, draft y mergeability; comparadas ambas relaciones de ancestry. La pila sigue en el destino correcto, sin divergencia (16/0 y 17/0), pero ambos PR continúan abiertos, en borrador y sin merge.
+- [VERIFICADO] Consultados los jobs de los dos runs de CI (cinco por PR), los diez endpoints individuales de pasos y los estados combinados de ambos commits. Todos los pasos devuelven listas vacías, los jobs exponen `steps=null`/`logs_url=null` y no hay checks combinados.
+- [VERIFICADO] Inspeccionados los archivos actuales del head #17: launcher, `task-ownership.ts`, orquestador, worker, `TerryBridge`, servidor HTTP, reglas/tests financieros, runtime del gateway, `system-prompt.ts`, `agent/tools.ts`, loop principal y puente UI.
+- [VERIFICADO] Confirmado que el launcher habilita el constructor Qwen y comparte la ruta `AGENMOTOR_HOME/terry-secure-token`; el orquestador filtra `local_write` y `LocalWorkerPool.spawn` aplica `assertTaskCanRunInLocalWorker`.
+- [VERIFICADO] Confirmado en el código que la regla Zero-Spend deniega seis herramientas financieras y el servidor HTTP bloquea métodos distintos de GET bajo `/v1/gateway/` en local-only. La prueba `financial.test.ts` solo construye casos para `transfer_credits`, `x402_fetch` y `fund_child`.
+- [VERIFICADO] Nuevo hallazgo: `src/agent/tools.ts` registra `write_file` en `createBuiltinTools`; `src/agent/loop.ts` agrega esas herramientas al agente principal; la implementación escribe directamente mediante `writeWorkspaceFile`, sin invocar Qwen ni `TerryBridge`. El prompt del agente principal también autoriza escrituras locales. Se registra como contradicción con el requisito de Qwen único constructor, no como prueba de que se haya ejecutado una escritura en esta revisión.
+- [VERIFICADO] Nuevo hallazgo: en `apps/terrackia-base44/bridge/server.mjs`, el rechazo inicial de una aprobación UI marca el estado local como `rejected`; solo invoca `/reject` en Agenmotor si ya existe `agenmotorTaskId` y token. El propio flujo crea la tarea/token backend después de pulsar Aprobar. Por eso el rechazo inicial no deja una fila `blocked` en el task graph de Agenmotor. No se realizó una prueba dinámica.
+- [VERIFICADO] Reconfirmado el bypass de los POST de borradores research/commercial, que invocan directamente el motor comercial; publication permanece deshabilitada, pero la persistencia del borrador no pasa por aprobación de tarea.
+- [VERIFICADO] Leídos `docs/TRABAJO_EN_PROCESO.md`, `docs/TRABAJO_REALIZADO.md` y `docs/REVISION_DIARIA_TEMPLATE.md`; se conserva el historial y se agregan los hallazgos nuevos en las categorías correspondientes.
+- [VERIFICADO] Esta revisión solo actualiza documentación en `seguimiento/terrackia-diario`. No se modificaron código de producto, ramas de desarrollo, PR, secretos, permisos ni configuración administrativa; no hubo merge, despliegue, ejecución local, acceso a Kaggle, aprobación de tareas ni operaciones externas/financieras.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Comparación #16: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification
+- Comparación #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- Herramientas del agente principal: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/tools.ts#L175-L191
+- Loop principal: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/loop.ts#L92-L100
+- Prompt TERRY: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/system-prompt.ts#L28-L38
+- Rechazo backend: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/orchestration/terry-bridge.ts#L187-L230
+- Rechazo de la UI: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/apps/terrackia-base44/bridge/server.mjs#L163-L190
+- Borradores directos: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/orchestration/terry-http-server.ts#L269-L300
+- Zero-Spend: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/policy-rules/financial.ts#L295-L342
+- Test Zero-Spend: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/__tests__/financial.test.ts#L503-L530
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
