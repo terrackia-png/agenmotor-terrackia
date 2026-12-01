@@ -284,3 +284,24 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 ### Seguridad
 
 - [VERIFICADO] Se preservan las aprobaciones humanas y Zero-Spend en la rama #17 revisada. No se aprobaron tareas pendientes, ni se modificaron código de producto, ramas de desarrollo, secretos, permisos o configuración administrativa. No hubo merge, despliegue, pagos ni acciones externas.
+
+
+## 2026-12-01 — Revisión diaria: frontera del constructor y rechazo desde la UI
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR [#16](https://github.com/terrackia-png/agenmotor-terrackia/pull/16) sigue abierta, en borrador y sin merge: `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`) → `feat/qwen-builder-runtime-boot-20261115` (`b7b1a849892a14536f37d6f45526b8094cbbed16`). Comparación: 16 ahead/0 behind; merge-base igual a la base esperada; GitHub informa `mergeable=true`.
+- [BLOQUEADO] PR [#17](https://github.com/terrackia-png/agenmotor-terrackia/pull/17) sigue abierta, en borrador y sin merge: `fix/terry-approval-qwen-constructor-boundary` (`b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`) → `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`). Comparación: 17 ahead/0 behind; merge-base igual a la base esperada; GitHub informa `mergeable=true`. No se usa `main` como destino.
+- [BLOQUEADO] CI de #16 (run [43686378977](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977)) y #17 (run [43687670604](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604)): cinco jobs por ejecución, todos `failure`. Los diez endpoints de pasos devuelven `[]`; los jobs muestran `steps=null` y `logs_url=null`; los estados combinados de ambos commits devuelven cero checks. No hay evidencia de CI ejecutada ni aprobada. Esta consulta no expuso `runner_id`; no se presume su valor.
+- [BLOQUEADO — hallazgo nuevo] El agente principal de TERRY recibe `write_file` como herramienta integrada: `runAgentLoop` incluye `createBuiltinTools` en las herramientas del modelo, y `write_file` llama directamente a `writeWorkspaceFile` con motivo `Main Terry agent workspace write`. Esa ruta no pasa por Qwen, `TerryBridge` ni una aprobación humana de un solo uso. Además, el prompt de TERRY lo define como asistente/orquestador central y permite escribir archivos locales. Esto contradice la frontera solicitada (TERRY asesor/puente; Qwen único constructor), aunque las escrituras siguen sujetas a controles de ruta, archivos protegidos y auditoría local.
+- [BLOQUEADO — hallazgo nuevo] En el puente UI, una tarea se envía a Agenmotor y recibe su token recién cuando la persona pulsa Aprobar. Si pulsa Rechazar antes, la rama de rechazo solo llama al endpoint backend cuando ya existen `agenmotorTaskId` y `approvalToken`; en el flujo inicial no existen. El puente guarda entonces `task.status="rejected"`, sin crear/actualizar una fila canónica de Agenmotor a `blocked`. `TerryBridge.rejectTask` sí cambia a `blocked` cuando se invoca con token válido, pero esa ruta no se alcanza desde el rechazo inicial de la UI. No se ejecuta la tarea; la discrepancia es de estado canónico y contrato.
+- [BLOQUEADO] Se reconfirma que los POST de borradores research/commercial persisten mediante el motor comercial sin pasar por `TerryBridge`; y que el test financiero local-only ejercita tres herramientas, aunque la regla de código deniega seis.
+- [VERIFICADO] El launcher configura `TERRACKIA_QWEN_BUILDER_ENABLED=true`, `TERRACKIA_LOCAL_ONLY=true` y `TERRY_TOKEN_FILE=AGENMOTOR_HOME/terry-secure-token`. También apunta a Qwen local `127.0.0.1:8080` y arranca llama.cpp con `-ngl 0`; esto no prueba Kaggle/T4.
+- [NO PROBADO] Arranque PowerShell en el PC, prueba integral, ejecución real de Qwen en Kaggle/T4 y comportamiento de los cambios bajo CI.
+
+### Bloqueos / próxima acción
+
+- Retirar la capacidad de escritura directa del agente principal TERRY o encaminarla exclusivamente por Qwen y el control de aprobación requerido.
+- Hacer que el rechazo inicial de la UI produzca un estado terminal canónico `blocked` en Agenmotor, sin permitir dispatch ni consumo de token.
+- Cerrar los bypasses de borradores y completar tests negativos de las seis herramientas Zero-Spend.
+- Resolver la asignación/ejecución real de CI antes de considerar cualquier integración.
