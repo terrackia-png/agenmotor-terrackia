@@ -301,3 +301,36 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 - Test Zero-Spend: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/__tests__/financial.test.ts#L503-L530
 - CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
 - CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+
+## 2026-12-02 — Evidencia de runner_id=0 y estado de integración
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Reconsultados PR #16/#17: ambos siguen `open`, `draft=true`, `merged=false`, `mergeable=true`. #16 conserva head `be3057ea5c3ea43c0f90e5189dcd3f181c99e406` y base `b7b1a849892a14536f37d6f45526b8094cbbed16`; #17 conserva head `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4` y base `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`.
+- [VERIFICADO] Comparadas las dos relaciones de ancestry: #16 = 16 ahead/0 behind y #17 = 17 ahead/0 behind; cada merge-base coincide con la base esperada.
+- [VERIFICADO] Consultada directamente la API de jobs para los runs 43686378977 y 43687670604: los diez jobs informan `runner_id=0`, `runner_name=""`, cero pasos y `logs_url=null`. Ambos runs siguen `completed/failure`; fueron creados el 15/11/2026. Los estados combinados de los commits son `pending` sin checks individuales. No se contabiliza ninguna validación CI como ejecutada o aprobada.
+- [VERIFICADO] Inspeccionados los archivos del head #17. El launcher activa Qwen y local-only, el orquestador/worker respetan la propiedad de `local_write`, y `TerryBridge` aplica token hasheado, expiración, consumo único y rechazo a `blocked`.
+- [VERIFICADO] Confirmadas nuevamente las brechas ya registradas: TERRY conserva `write_file` directo fuera de Qwen/TerryBridge; el rechazo inicial de la UI no crea una tarea canónica bloqueada; los endpoints research/commercial persisten borradores fuera del flujo de aprobación; la prueba financiera no cubre individualmente las seis herramientas.
+- [VERIFICADO] Releídos los tres documentos de seguimiento, incluida la plantilla. Se añadió una entrada fechada en ambos registros, sin borrar el historial.
+- [VERIFICADO] No se modificaron código de producto, ramas de desarrollo, PR, secretos, permisos ni configuración administrativa. No hubo merge, despliegue, ejecución local, acceso a Kaggle, aprobación de tareas ni operaciones externas/financieras.
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] #16 y #17 siguen sin integrar y la CI no tiene runners asignados; faltan ejecuciones reales y exitosas de typecheck, build, tests, security audit, Windows/SQLite y bridge/UI.
+- [BLOQUEADO] Debe retirarse o encaminarse la escritura directa de TERRY, corregirse el rechazo inicial de la UI para que Agenmotor registre `blocked`, y cerrar los POST de borradores fuera de aprobación.
+- [BLOQUEADO] Completar cobertura negativa individual de `topup`, `create_payment` y `start_checkout`.
+- [NO PROBADO] Parser/arranque PowerShell en el PC, E2E integral local y disponibilidad/inferencia real en Kaggle/T4.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+- Head #16: https://github.com/terrackia-png/agenmotor-terrackia/commit/be3057ea5c3ea43c0f90e5189dcd3f181c99e406
+- Head #17: https://github.com/terrackia-png/agenmotor-terrackia/commit/b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4
+
+### Seguridad
+
+- [VERIFICADO] Se preservan aprobaciones humanas y Zero-Spend. No se tocaron secretos, permisos ni configuración administrativa.
