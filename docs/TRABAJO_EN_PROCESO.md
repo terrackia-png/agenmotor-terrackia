@@ -305,3 +305,42 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 - Hacer que el rechazo inicial de la UI produzca un estado terminal canónico `blocked` en Agenmotor, sin permitir dispatch ni consumo de token.
 - Cerrar los bypasses de borradores y completar tests negativos de las seis herramientas Zero-Spend.
 - Resolver la asignación/ejecución real de CI antes de considerar cualquier integración.
+
+
+## 2026-12-02 — Revisión de PR #16/#17 y comprobación directa de runners
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR [#16](https://github.com/terrackia-png/agenmotor-terrackia/pull/16) sigue abierta, en borrador y sin merge: head `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`) → base `feat/qwen-builder-runtime-boot-20261115` (`b7b1a849892a14536f37d6f45526b8094cbbed16`). GitHub informa `mergeable=true`; comparación: 16 ahead/0 behind y merge-base igual a la base.
+- [BLOQUEADO] PR [#17](https://github.com/terrackia-png/agenmotor-terrackia/pull/17) sigue abierta, en borrador y sin merge: head `fix/terry-approval-qwen-constructor-boundary` (`b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`) → base `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`). GitHub informa `mergeable=true`; comparación: 17 ahead/0 behind y merge-base igual a la base. No se usa `main` como destino.
+- [BLOQUEADO] CI #16, run [43686378977](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977), y CI #17, run [43687670604](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604), siguen en `failure`. La consulta directa de los diez jobs confirma `runner_id=0`, `runner_name=""`, cero pasos y `logs_url=null` en cada job. Los runs fueron creados el 15/11/2026; no son ejecuciones nuevas. Los estados combinados de ambos commits son `pending` sin statuses individuales; no hay typecheck, build, tests, security audit, Windows/SQLite ni bridge/UI ejecutados y aprobados.
+- [VERIFICADO] El launcher en el head #17 establece `TERRACKIA_QWEN_BUILDER_ENABLED=true`, `TERRACKIA_LOCAL_ONLY=true` y `TERRY_TOKEN_FILE=AGENMOTOR_HOME/terry-secure-token`. Configura Qwen en `http://127.0.0.1:8080/v1` y arranca llama.cpp local con `-ngl 0`; esto no demuestra conexión Kaggle/T4.
+- [VERIFICADO] La propiedad de tareas se mantiene en el código: el orquestador filtra `local_write` cuando Qwen está habilitado y `LocalWorkerPool` rechaza dispatch directo de esas tareas. `TerryBridge` exige aprobación para scopes `local_write`, `external` y `financial`; almacena hash del token, verifica expiración/uso único y su rechazo cambia la fila canónica a `blocked`.
+- [BLOQUEADO] La frontera de roles sigue incumplida en el agente principal: `createBuiltinTools` incluye `write_file`, que llama directamente a `writeWorkspaceFile`; `runAgentLoop` añade las herramientas integradas al agente y el prompt define a TERRY como asistente/orquestador central con permiso para escribir archivos locales. Esta ruta no pasa por Qwen ni por `TerryBridge`.
+- [BLOQUEADO] El rechazo inicial desde la UI sigue sin crear una fila canónica `blocked` en Agenmotor: el puente crea la tarea backend/token al pulsar Aprobar; al rechazar antes, solo llama a `/reject` si ya existen `agenmotorTaskId` y token, y guarda el estado local `rejected`. `TerryBridge.rejectTask` sí bloquea correctamente cuando recibe una tarea/token válidos.
+- [BLOQUEADO] Los POST autenticados de borradores research/commercial siguen persistiendo directamente mediante los motores comerciales/marketing sin pasar por `TerryBridge`. La regla Zero-Spend deniega las seis herramientas `transfer_credits`, `fund_child`, `x402_fetch`, `topup`, `create_payment` y `start_checkout`; el test revisado solo cubre explícitamente las tres primeras.
+- [NO PROBADO] No hubo nueva ejecución local del parser PowerShell ni prueba integral en PC. La disponibilidad/inferencia real de Kaggle/T4 tampoco está demostrada; no se infiere desde la configuración de GitHub.
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Reconsultados los metadatos actuales de #16/#17, head/base SHA, estado, draft y mergeability; comparadas ambas relaciones de ancestry y merge-base.
+- [VERIFICADO] Consultados los workflow runs, los diez jobs mediante la API de GitHub, los pasos y los estados combinados. La evidencia directa confirma runner sin asignar (`runner_id=0`) y cero pasos, no solo ausencia de logs en el conector.
+- [VERIFICADO] Reinspeccionados en el head #17 launcher, propiedad de tareas, orquestador, worker, `TerryBridge`, servidor HTTP, prompt/herramientas del agente, puente UI, reglas financieras, tests y runtime del gateway.
+- [VERIFICADO] Leídos `docs/TRABAJO_EN_PROCESO.md`, `docs/TRABAJO_REALIZADO.md` y `docs/REVISION_DIARIA_TEMPLATE.md`; se conserva el historial y las dos categorías.
+- [VERIFICADO] Esta revisión solo actualiza documentación en `seguimiento/terrackia-diario`. No se modificaron código de producto ni ramas de desarrollo; no hubo merge, despliegue, ejecución local, sesión Kaggle, cambios de secretos/permisos, aprobación de tareas ni operaciones externas/financieras.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Comparación #16: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification
+- Comparación #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- Herramienta de escritura TERRY: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/tools.ts#L175-L191
+- Loop del agente: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/loop.ts#L92-L100
+- Prompt TERRY: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/system-prompt.ts#L28-L38
+- Rechazo backend: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/orchestration/terry-bridge.ts#L187-L230
+- Rechazo UI: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/apps/terrackia-base44/bridge/server.mjs#L163-L190
+- Borradores directos: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/orchestration/terry-http-server.ts#L269-L315
+- Zero-Spend: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/policy-rules/financial.ts#L295-L342
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
