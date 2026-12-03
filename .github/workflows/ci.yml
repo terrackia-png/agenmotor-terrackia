@@ -69,12 +69,9 @@ jobs:
         run: pnpm exec tsc --project cloudflare/terry-bridge/tsconfig.json
       - name: Build root package and workspace packages
         run: pnpm run build
-      - name: Run tests
-        timeout-minutes: 10
-        run: timeout 300 pnpm test
-      - name: Run security tests
-        timeout-minutes: 10
-        run: timeout 180 pnpm exec vitest run --testNamePattern="security|injection|policy|financial"
+      - name: Run full test suite
+        timeout-minutes: 12
+        run: timeout 600 pnpm run test:ci
 
   security-audit:
     needs: refresh-dependency-lock
@@ -90,7 +87,7 @@ jobs:
           node-version: 22
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
-      - name: Audit dependencies (keep high severity as a blocking gate)
+      - name: Audit dependencies (zero vulnerabilities allowed)
         run: pnpm audit --audit-level=low --json > pnpm-audit.json
       - name: Preserve audit report for diagnosis
         if: always()
