@@ -69,7 +69,7 @@ describe("Agent Loop", () => {
     db.close();
   });
 
-  it("exec tool runs and is persisted", async () => {
+  it("exec tool requires human approval before execution", async () => {
     const inference = new MockInferenceClient([
       toolCallResponse([
         { name: "exec", arguments: { command: "echo hello" } },
@@ -95,14 +95,15 @@ describe("Agent Loop", () => {
     );
     expect(execTurn).toBeDefined();
     expect(execTurn!.toolCalls[0].name).toBe("exec");
-    expect(execTurn!.toolCalls[0].error).toBeUndefined();
+    expect(execTurn!.toolCalls[0].result).toContain("APPROVAL_REQUIRED");
 
-    // Verify conway.exec was called
-    expect(conway.execCalls.length).toBeGreaterThanOrEqual(1);
-    expect(conway.execCalls[0].command).toBe("echo hello");
+    // Dangerous shell commands must remain pending until human approval.
+    expect(conway.execCalls).toHaveLength(0);
+    const approval = db.raw.prepare("SELECT status FROM tool_action_approvals WHERE tool_name = ?").get("exec") as { status: string } | undefined;
+    expect(approval?.status).toBe("pending");
   });
 
-  it("forbidden patterns blocked", async () => {
+  it("dangerous shell commands cannot execute without human approval", async () => {
     const inference = new MockInferenceClient([
       toolCallResponse([
         { name: "exec", arguments: { command: "rm -rf ~/.automaton" } },
@@ -121,13 +122,13 @@ describe("Agent Loop", () => {
       onTurnComplete: (turn) => turns.push(turn),
     });
 
-    // The tool result should contain a blocked message, not an error
+    // The authorization layer blocks execution before the raw command handler
     const execTurn = turns.find((t) =>
       t.toolCalls.some((tc) => tc.name === "exec"),
     );
     expect(execTurn).toBeDefined();
     const execCall = execTurn!.toolCalls.find((tc) => tc.name === "exec");
-    expect(execCall!.result).toContain("Blocked");
+    expect(execCall!.result).toContain("APPROVAL_REQUIRED");
 
     // conway.exec should NOT have been called
     expect(conway.execCalls.length).toBe(0);
