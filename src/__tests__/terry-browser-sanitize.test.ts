@@ -27,9 +27,10 @@ describe("TERRY browser response sanitizer", () => {
       shortApproval: { approvalToken: "a" },
       messages: ["prefix secure-secret-value suffix", { detail: ["connector-secret-value", "bridge-secret-value", "assistant-secret-value"] }],
     }, secrets);
-    const serialized = JSON.stringify(output);
-    for (const secret of [...secrets, "a"]) expect(serialized).not.toContain(secret);
-    expect(serialized.match(/\[REDACTED\]/g)).toHaveLength(6);
+    const values = stringValues(output);
+    const serializedValues = values.join("\\n");
+    for (const secret of [...secrets, "a"]) expect(serializedValues).not.toContain(secret);
+    expect(values.filter((value) => value === "[REDACTED]")).toHaveLength(6);
   });
 
   it("redacts approvalToken embedded in a JSON string", () => {
