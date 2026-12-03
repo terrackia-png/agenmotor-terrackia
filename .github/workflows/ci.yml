@@ -125,3 +125,6 @@ jobs:
           src/__tests__/terry-browser-sanitize.test.ts
           src/__tests__/terry-task-approval-isolation.test.ts
           src/__tests__/terry-base44-adapter-validation.test.ts
+          src/__tests__/loop.test.ts
+          src/__tests__/orchestration/orchestrator.test.ts
+          src/__tests__/tool-authorization.test.ts
