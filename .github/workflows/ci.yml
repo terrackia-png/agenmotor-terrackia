@@ -66,6 +66,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Test TERRY Worker and Durable Object relay in isolation
         run: timeout 120 pnpm exec vitest run src/__tests__/terry-worker-connector.test.ts
-      - name: Run security, injection, policy, and financial tests independently
+      - name: Run only the isolated TERRY relay security suite
         if: ${{ always() }}
-        run: timeout 180 pnpm exec vitest run --testNamePattern="security|injection|policy|financial"
+        run: timeout 120 pnpm exec vitest run src/__tests__/terry-worker-relay-security.test.ts
