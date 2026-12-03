@@ -53,7 +53,7 @@ describe("TERRY worker connector opt-in", () => {
     expect(String(url)).toBe("http://127.0.0.1:8090/v1/tasks");
     expect(init.headers.get("authorization")).toBe("Bearer gateway-secret");
     expect(init.headers.get("authorization")).not.toContain("must-not-be-used");
-    expect(active.sent).toHaveLength(1);
+    await vi.waitFor(() => expect(active.sent).toHaveLength(1));
     connector?.stop();
     expect(active.readyState).toBe(3);
   });
