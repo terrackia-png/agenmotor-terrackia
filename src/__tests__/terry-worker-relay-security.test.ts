@@ -18,6 +18,7 @@ function namespace(fetchImpl: (request: Request) => Promise<Response> | Response
 function request(path: string, method = "GET", token?: string, extra: HeadersInit = {}) {
   const headers = new Headers(extra);
   if (token !== undefined) headers.set("authorization", `Bearer ${token}`);
+  if (method === "POST") headers.set("content-type", "application/json");
   return new Request(`https://relay.example${path}`, { method, headers,
     ...(method === "POST" ? { body: JSON.stringify({ goalId: "goal-test", title: "Controlled test" }) } : {}),
   });
@@ -52,8 +53,8 @@ describe("TERRY relay isolated security contract", () => {
     } as any);
     expect(response.status).toBe(method === "POST" ? 202 : 200);
     expect(durable.fetch).toHaveBeenCalledOnce();
-    const forwarded = durable.fetch.mock.calls[0][0] as Request;
-    expect(forwarded.url).toBe("https://relay.internal/request");
+    const forwarded = durable.fetch.mock.calls[0][0];
+    expect(String(forwarded)).toBe("https://relay.internal/request");
   });
 
   it.each([
