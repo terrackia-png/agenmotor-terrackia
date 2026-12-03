@@ -5,8 +5,12 @@
  * tool surface is now mediated by the central approval and workspace guards.
  */
 export function isLocalOnlyMode(env: NodeJS.ProcessEnv = process.env): boolean {
-  const value = env.AGENMOTOR_LOCAL_ONLY?.trim().toLowerCase();
-  return value === "1" || value === "true" || value === "yes";
+  // TERRACKIA_LOCAL_ONLY is the product-level switch; retain the legacy
+  // Agenmotor alias. Either affirmative value keeps the runtime fail-closed.
+  return [env.TERRACKIA_LOCAL_ONLY, env.AGENMOTOR_LOCAL_ONLY].some((raw) => {
+    const value = raw?.trim().toLowerCase();
+    return value === "1" || value === "true" || value === "yes";
+  });
 }
 
 /**
