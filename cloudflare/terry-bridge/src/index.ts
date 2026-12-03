@@ -35,7 +35,9 @@ export default {
 
     if (url.pathname === "/agent/connect") {
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "WEBSOCKET_REQUIRED" });
-      if (!env.TERRY_AGENT_CONNECTOR_TOKEN || !equalSecret(bearer(request), env.TERRY_AGENT_CONNECTOR_TOKEN))
+      const offered = (request.headers.get("sec-websocket-protocol") || "").split(",").map((part) => part.trim());
+      if (!env.TERRY_AGENT_CONNECTOR_TOKEN ||
+          !offered.includes(`terry-agent.${env.TERRY_AGENT_CONNECTOR_TOKEN}"))
         return json(401, { error: "CONNECTOR_UNAUTHORIZED" });
       const id = env.TERRY_RELAY.idFromName("terry-single-agent");
       return env.TERRY_RELAY.get(id).fetch("https://relay.internal/connect", request);
@@ -76,7 +78,8 @@ export class TerryRelayDurableObject {
       const pair = new WebSocketPair(), client = pair[0], server = pair[1];
       this.ctx.acceptWebSocket(server);
       server.send(JSON.stringify({ type: "connected", protocol: 1 }));
-      return new Response(null, { status: 101, webSocket: client });
+      return new Response(null, { status: 101, webSocket: client,
+        headers: { "Sec-WebSocket-Protocol": "terry-agent" } });
     }
     if (url.pathname !== "/request" || request.method !== "POST") return json(404, { error: "NOT_FOUND" });
     const socket = this.ctx.getWebSockets().find((candidate) => candidate.readyState === WebSocket.OPEN);
