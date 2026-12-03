@@ -30,7 +30,7 @@ describe("TERRY browser response sanitizer", () => {
     const values = stringValues(output);
     const serializedValues = values.join("\\n");
     for (const secret of [...secrets, "a"]) expect(serializedValues).not.toContain(secret);
-    expect(values.filter((value) => value === "[REDACTED]")).toHaveLength(6);
+    expect(values.filter((value) => value === "[REDACTED]")).toHaveLength(7);
   });
 
   it("redacts approvalToken embedded in a JSON string", () => {
