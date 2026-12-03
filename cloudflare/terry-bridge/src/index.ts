@@ -40,7 +40,7 @@ export default {
           !offered.includes(`terry-agent.${env.TERRY_AGENT_CONNECTOR_TOKEN}"))
         return json(401, { error: "CONNECTOR_UNAUTHORIZED" });
       const id = env.TERRY_RELAY.idFromName("terry-single-agent");
-      return env.TERRY_RELAY.get(id).fetch("https://relay.internal/connect", request);
+      return env.TERRY_RELAY.get(id).fetch(request);
     }
 
     const method = request.method.toUpperCase();
@@ -73,7 +73,7 @@ export class TerryRelayDurableObject {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === "/connect") {
+    if (url.pathname === "/agent/connect") {
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "WEBSOCKET_REQUIRED" });
       const pair = new WebSocketPair(), client = pair[0], server = pair[1];
       this.ctx.acceptWebSocket(server);
