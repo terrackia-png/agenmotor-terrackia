@@ -8,6 +8,24 @@ import {
   listToolApprovals,
 } from "../agent/tool-authorization.js";
 import { createTestDb } from "./mocks.js";
+import { isLocalOnlyMode, isToolExecutionEnabled, resolveAssistantApiHost } from "../runtime/local-mode.js";
+
+describe("Terrackia local-only runtime switch", () => {
+  it("recognizes the product flag and the legacy Agenmotor alias", () => {
+    expect(isLocalOnlyMode({ TERRACKIA_LOCAL_ONLY: "true" } as NodeJS.ProcessEnv)).toBe(true);
+    expect(isLocalOnlyMode({ TERRACKIA_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(true);
+    expect(isLocalOnlyMode({ AGENMOTOR_LOCAL_ONLY: "yes" } as NodeJS.ProcessEnv)).toBe(true);
+    expect(isLocalOnlyMode({ TERRACKIA_LOCAL_ONLY: "false" } as NodeJS.ProcessEnv)).toBe(false);
+    expect(isToolExecutionEnabled({ TERRACKIA_LOCAL_ONLY: "true" } as NodeJS.ProcessEnv)).toBe(false);
+  });
+
+  it("forces the assistant API to loopback when Terrackia local-only is enabled", () => {
+    expect(resolveAssistantApiHost({
+      TERRACKIA_LOCAL_ONLY: "true",
+      ASSISTANT_API_HOST: "0.0.0.0",
+    } as NodeJS.ProcessEnv)).toBe("127.0.0.1");
+  });
+});
 
 describe("central one-use tool authorization", () => {
   let db: ReturnType<typeof createTestDb> | undefined;
