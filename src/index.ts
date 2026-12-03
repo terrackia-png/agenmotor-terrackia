@@ -40,6 +40,7 @@ import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
+import { startTerryWorkerConnector } from "./terry/worker-connector.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -399,6 +400,7 @@ async function run(): Promise<void> {
 
   // Start Terry local speech/vision adapters and connect perception to the runtime.
   let assistantGateway: AssistantGateway | undefined;
+  let terryWorkerConnector: { stop: () => void } | null = null;
   try {
     assistantGateway = new AssistantGateway({
       inference: unifiedInference,
@@ -411,6 +413,31 @@ async function run(): Promise<void> {
     logger.info(
       `[${new Date().toISOString()}] Assistant API listening at http://${assistantStatus.host}:${assistantStatus.port}`,
     );
+
+    // The remote relay is opt-in and attaches only after this process has
+    // successfully started its own loopback AssistantGateway. It never
+    // exposes TERRY_SECURE_TOKEN; the connector authenticates locally with
+    // ASSISTANT_API_TOKEN and the Worker with TERRY_AGENT_CONNECTOR_TOKEN.
+    if (process.env.TERRY_REMOTE_BRIDGE_ENABLED === "true") {
+      const gatewayHost = assistantStatus.host.toLowerCase();
+      const isLoopbackGateway = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(gatewayHost);
+      if (!isLoopbackGateway) {
+        logger.warn("TERRY remote connector remains disabled: AssistantGateway is not bound to loopback.");
+      } else {
+        const formattedHost = gatewayHost.includes(":") && !gatewayHost.startsWith("[")
+          ? `[${gatewayHost}]`
+          : gatewayHost;
+        const localGatewayUrl = `http://${formattedHost}:${assistantStatus.port}`;
+        try {
+          terryWorkerConnector = startTerryWorkerConnector(process.env, localGatewayUrl);
+          if (terryWorkerConnector) {
+            logger.info("TERRY outbound Worker connector started (explicit opt-in enabled).");
+          }
+        } catch (error) {
+          logger.warn(`TERRY outbound Worker connector did not start: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    }
   } catch (error) {
     logger.warn(
       `Assistant API could not start: ${error instanceof Error ? error.message : String(error)}`,
@@ -457,6 +484,8 @@ async function run(): Promise<void> {
         logger.warn(`Local worker shutdown warning: ${error instanceof Error ? error.message : String(error)}`);
       }
       try {
+        terryWorkerConnector?.stop();
+        terryWorkerConnector = null;
         await assistantGateway?.stop();
       } catch (error) {
         logger.warn(`Assistant API shutdown warning: ${error instanceof Error ? error.message : String(error)}`);
