@@ -6,107 +6,122 @@ Status: inspected read-only; no Base44 files or secrets changed.
 
 App: `Terrackia` (`6aca53b8ca230d105f86c2ea`).
 
-Read-only agent profile:
+Read-only profile:
 - Framework: `vite_spa`.
 - Backend runtime: `current`.
 - Backend functions entitlement: enabled.
 - Workflows entitlement: disabled.
 - Core integrations are backend-functions-only.
 
-The current secret-name inventory does not include `TERRY_BRIDGE_TOKEN`,
-`TERRY_WORKER_URL`, or `TERRY_SECURE_TOKEN`. Secret values were not read.
+The app already contains the TERRY/Agenmotor integration; do not create a duplicate:
+- `base44/shared/terryTasks.ts`
+- `base44/functions/agenmotorHealth/entry.ts`
+- `base44/functions/agenmotorListTasks/entry.ts`
+- `base44/functions/agenmotorGetTask/entry.ts`
+- `base44/functions/agenmotorCreateTask/entry.ts`
+
+The UI already calls those backend functions. No frontend redesign or builder-AI turn is needed.
+
+The current helper reads `AGENMOTOR_BASE_URL` and `ASSISTANT_API_TOKEN`.
+The current secret-name inventory contains neither. It also contains no
+`TERRY_BRIDGE_TOKEN` or `TERRY_WORKER_URL`. Secret values were not read.
 Existing unrelated secrets were not modified.
 
-## Required Base44 boundary
+## Exact minimal Base44 adjustment
 
-The browser must call a Base44 backend function, never the Worker directly.
+Reuse the existing functions and change only the shared helper
+`base44/shared/terryTasks.ts` after the Worker architecture and secrets are
+ready:
 
-Suggested function name: `terryTasks`.
+- Replace secret lookup `AGENMOTOR_BASE_URL` with `TERRY_WORKER_URL`.
+- Replace secret lookup `ASSISTANT_API_TOKEN` with `TERRY_BRIDGE_TOKEN`.
+- Update the user-facing missing-config/auth messages to name the Worker and
+  `TERRY_BRIDGE_TOKEN`.
+- Keep the fixed paths used by existing callers:
+  `/v1/goals`, `/v1/tasks`, and `/v1/tasks/:id` as currently required.
+- Keep HTTPS-only validation, private/loopback URL rejection, no-store,
+  redirect rejection, timeout and one-request/no-retry behavior.
 
-The function accepts only a fixed action enum:
-- `goals` → Worker `GET /v1/goals`
-- `list` → Worker `GET /v1/tasks`
-- `create` → Worker `POST /v1/tasks`
+The existing functions already enforce admin access. In particular,
+`agenmotorCreateTask` validates input, expects HTTP `202` and
+`awaiting_approval`, normalizes the response, and does not return the
+one-time `approvalToken` to the browser. It sets
+`approval_token_retained: false`, so no approval token is currently retained
+for a later approval flow. It does not auto-approve or expose an approval
+endpoint. Keep that behavior for this test-only Block 1.
 
-It must not accept an arbitrary URL, path, HTTP method, or forwarding headers
-from the browser. It must authenticate the Base44 user and enforce the intended
-admin/operator role before forwarding. The Worker URL and bridge bearer token
-are read only inside the backend function.
+No new frontend function, component, route, entity, or workflow is required
+for the initial connection check.
 
-## Secrets to add after the Worker route exists
+## Secrets and ownership
 
-- `TERRY_WORKER_URL`: public Worker base URL, for example
+After the Worker is deployed and its final URL exists, add to Base44 Dashboard
+→ Secrets:
+
+- `TERRY_WORKER_URL`: the Worker base URL, e.g.
   `https://terry-agenmotor-bridge.<account-subdomain>.workers.dev`.
-- `TERRY_BRIDGE_TOKEN`: a fresh high-entropy random secret shared between
-  Base44 backend and the Worker.
+- `TERRY_BRIDGE_TOKEN`: a fresh high-entropy secret shared only by the
+  Base44 backend and Cloudflare Worker.
 
-Do not add `TERRY_SECURE_TOKEN` to Base44. It remains only in the Agenmotor
-runtime. The Worker-to-Agenmotor local call authenticates with the gateway's
-`ASSISTANT_API_TOKEN`; the task bridge reads `TERRY_SECURE_TOKEN` from the
-Agenmotor process environment internally.
+Do not add `TERRY_SECURE_TOKEN` to Base44. It remains exclusively in the
+Agenmotor runtime. In the selected outbound-relay design, Agenmotor's local
+connector calls its loopback AssistantGateway with the existing
+`ASSISTANT_API_TOKEN`; the gateway uses `TERRY_SECURE_TOKEN` internally
+when invoking `TerryBridge`.
 
-The Worker URL is not a credential, but keeping it in backend configuration
-avoids hardcoding environment-specific addresses in the frontend.
+The relay will also need a distinct `TERRY_AGENT_CONNECTOR_TOKEN` shared
+between the Cloudflare Worker and the Agenmotor runtime connector. It is not
+the Base44 bridge token and must never be sent to the browser.
 
 ## Task response handling
 
-For the initial Block 1 verification, the Base44 function must never return
-`approvalToken` to the browser. It should return only the task identifier,
-status, and a sanitized message. It must not call an approval or rejection
-route. The task must remain `awaiting_approval`.
+The existing `agenmotorCreateTask` code normalizes the upstream response and
+does not expose `approvalToken`. It explicitly reports
+`approval_token_retained: false`. This is safe for the initial test, whose
+only objective is to verify creation and leave the task in
+`awaiting_approval`. The token expires after the configured TTL and is not
+available for later approval.
 
-The current PR #29 Worker deliberately does not expose approval/rejection.
-Before a later human-approval UI is implemented, the one-time
-`approvalToken` needs a server-only storage path and an explicit authenticated
-human action. Do not log it or persist it in browser storage, task metadata,
-analytics, or client-visible entities.
-
-## Minimal server-side request behavior
-
-1. Build the Worker URL from the server-side `TERRY_WORKER_URL` value and a
-   hard-coded route selected from the action enum.
-2. Send `Authorization: Bearer <TERRY_BRIDGE_TOKEN>` from the backend only.
-3. Forward only the validated task fields: `goalId`, `title`, optional
-   `agentRole`, and bounded `metadata`.
-4. Use a short timeout and `cache: no-store`.
-5. Preserve upstream HTTP status; sanitize the `POST /v1/tasks` response by
-   removing `approvalToken` before returning it to the browser.
-6. Do not expose any approval, tool-approval, wallet, payment, transfer, or
-   arbitrary proxy action.
+Before a future human-approval UI is implemented, add a server-only approval
+token vault and a separate authenticated human action. Do not log the token
+or persist it in browser storage, task metadata, analytics, or client-visible
+entities. Do not add an auto-approval path.
 
 ## Why no Base44 change has been applied yet
 
-The Worker has not been deployed, so there is no final `TERRY_WORKER_URL`.
-The app secret inventory also confirms that `TERRY_BRIDGE_TOKEN` is not set.
-Base44's backend-function skill requires the secret to exist before writing a
-function that reads it. Therefore no function or secret was created and no
-builder-AI turn was sent. This avoids spending builder credits and avoids
-creating a half-configured endpoint.
+The Worker has not been deployed, so there is no final
+`TERRY_WORKER_URL`. The secret inventory confirms
+`TERRY_BRIDGE_TOKEN` is not set. Base44's backend-function skill requires
+the secret to exist before writing code that reads it. Therefore no function
+or secret was changed and no builder-AI turn was sent.
 
-Base44's read-only profile confirms backend functions are enabled on this app.
-The separate sandbox file-edit tools report that they require the Builder plan;
-the platform's direct coding API is the no-builder-credit path to assess once
-the required secret and final architecture are ready. No production deploy was
-performed.
+The app profile confirms backend functions are enabled. The app's sandbox
+file-edit tools report that they require the Builder plan. The platform's
+direct coding API can save a backend file without a builder-AI turn, but saving
+a backend function automatically deploys that function. Wait until the Worker
+URL and shared secret exist, then make the single helper edit. No production
+app deploy is required for that code-file change; do not call the app publish
+endpoint.
 
 ## Network topology decision
 
-The current reverse-proxy implementation in `cloudflare/terry-bridge/src/index.ts`
-requires a reachable HTTPS `AGENMOTOR_ORIGIN`. It cannot reach
-`127.0.0.1:8090` by itself.
+The current reverse-proxy implementation in
+`cloudflare/terry-bridge/src/index.ts` requires a reachable HTTPS
+`AGENMOTOR_ORIGIN`. It cannot reach `127.0.0.1:8090` by itself.
 
-Preferred no-domain/no-Oracle topology for a later implementation:
+Preferred no-domain/no-Oracle topology:
 - Base44 backend → Worker `workers.dev`.
-- Worker → SQLite-backed Durable Object mailbox (Workers Free-compatible).
+- Worker → SQLite-backed Durable Object mailbox.
 - Agenmotor connector → outbound authenticated WebSocket to the Worker.
-- The connector invokes its own local loopback AssistantGateway, then returns
-  the response over the WebSocket.
+- Connector invokes its own local loopback AssistantGateway and returns the
+  response over the WebSocket.
 - No inbound port or public Agenmotor hostname is needed.
 
-Use Durable Object WebSocket Hibernation to avoid keeping the object actively
-running while the agent is idle. Verify current Free-plan quotas before
-deployment. This topology requires a separate implementation and runtime
-connector; it is not implemented by the current reverse-proxy code.
+Use Durable Object WebSocket Hibernation to avoid active duration charges
+while idle. Workers Free currently includes SQLite-backed Durable Objects,
+subject to its free quotas. This topology requires a separate Worker relay
+implementation and an Agenmotor runtime connector; it is not implemented by
+the current reverse-proxy code.
 
 Cloudflare official references:
 - Quick Tunnels are temporary and change hostname:
