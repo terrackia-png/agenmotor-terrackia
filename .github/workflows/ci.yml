@@ -20,6 +20,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: TypeScript typecheck
         run: pnpm run typecheck
+      - name: TypeScript typecheck (Cloudflare Worker and Durable Object)
+        run: pnpm exec tsc --project cloudflare/terry-bridge/tsconfig.json
       - name: Build root package and workspace packages
         run: pnpm run build
       - name: Run tests

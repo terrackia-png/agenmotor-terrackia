@@ -670,6 +670,7 @@ export interface SpendTrackingRow {
 export type GoalStatus = "active" | "completed" | "failed" | "paused";
 export type TaskGraphStatus =
   | "pending"
+  | "awaiting_approval"
   | "assigned"
   | "running"
   | "completed"

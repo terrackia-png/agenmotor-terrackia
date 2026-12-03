@@ -166,6 +166,14 @@ describe("orchestration/task-graph", () => {
       expect(b?.assignedTo).toBe("0xagent");
     });
 
+    it("preserves awaiting_approval until a human explicitly approves the task", () => {
+      const goal = createGoal(db, "Goal", "Desc");
+      decomposeGoal(db, goal.id, [makeTask(goal.id, "requires approval", { status: "awaiting_approval" })]);
+      const task = getTasksByGoal(db, goal.id).find((row) => row.title === "requires approval");
+      expect(task?.status).toBe("awaiting_approval");
+      expect(getReadyTasks(db).some((ready) => ready.id === task?.id)).toBe(false);
+    });
+
     it("starts pending when dependency is already completed", () => {
       const goal = createGoal(db, "Goal", "Desc");
       const done = insertTask(db, {

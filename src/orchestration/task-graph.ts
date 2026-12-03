@@ -534,7 +534,7 @@ function resolveInitialTaskStatus(
     return requestedStatus;
   }
 
-  if (requestedStatus === "assigned" || requestedStatus === "running") {
+  if (requestedStatus === "awaiting_approval" || requestedStatus === "assigned" || requestedStatus === "running") {
     return requestedStatus;
   }
 
