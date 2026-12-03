@@ -30,8 +30,8 @@ export function sanitizeForBrowser<T>(value: T, configuredSecrets: string[] = []
     let result = input;
     for (const secret of secrets) result = result.split(secret).join(REDACTED);
     // Also redact credentials embedded in JSON serialized inside a string.
-    result = result.replace(/((?:"approvalToken"|'approvalToken'|approvalToken)\\s*:\\s*")([^"]*)(")/gi, `$1${REDACTED}$3`);
-    return result.replace(/((?:approval[_-]?token|terry[_-]?(?:secure|agent[_-]?connector|bridge)[_-]?token|assistant[_-]?api[_-]?token)\\s*[:=]\\s*)["']?[^\\s,"'}]+/gi, `$1${REDACTED}`);
+    result = result.replace(/(("approvalToken"|'approvalToken'|approvalToken)\s*:\s*")([^"]*)(")/gi, "$1" + REDACTED + "$4");
+    return result.replace(/((?:approval[_-]?token|terry[_-]?(?:secure|agent[_-]?connector|bridge)[_-]?token|assistant[_-]?api[_-]?token)\s*[:=]\s*)["']?[^\s,"'}]+/gi, "$1" + REDACTED);
   };
   const visit = (input: unknown, seen = new WeakMap<object, unknown>()): unknown => {
     if (typeof input === "string") return redact(input);
