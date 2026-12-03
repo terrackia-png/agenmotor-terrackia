@@ -94,7 +94,7 @@ describe("central one-use tool authorization", () => {
         { "x-api-key": "header-secret" },
         { password: "password-secret" },
       ],
-      note: [
+      note: "password=[REDACTED]; Authorization: [REDACTED]; privateKey=[REDACTED]; credential=[REDACTED]; credentials=[REDACTED]; password=[REDACTED]; 'credentials': [REDACTED]; \\\"Authorization\\\": [REDACTED]; \\\"privateKey\\\":[REDACTED]",
         "password=inline-secret",
         "Authorization: Bearer inline-bearer-secret",
         "privateKey=inline-private-key-secret",
