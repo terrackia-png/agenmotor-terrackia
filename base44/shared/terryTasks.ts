@@ -1,7 +1,6 @@
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.20";
-import { sanitizeForBrowser } from "./browser-sanitize.ts";
+import { configuredTerrySecrets, sanitizeForBrowser } from "./browser-sanitize.ts";
 
-const SECRET_NAMES = ["TERRY_SECURE_TOKEN", "TERRY_AGENT_CONNECTOR_TOKEN", "TERRY_BRIDGE_TOKEN", "ASSISTANT_API_TOKEN"] as const;
 const SAFE_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
 function json(status: number, body: unknown): Response {
@@ -30,7 +29,7 @@ export function validateTaskId(value: unknown): string {
 }
 
 function configuredSecrets(): string[] {
-  return SECRET_NAMES.map((name) => Deno.env.get(name) || "").filter((value) => value.length >= 8);
+  return configuredTerrySecrets({ get: (name) => Deno.env.get(name) });
 }
 
 async function authenticate(request: Request): Promise<Response | null> {
