@@ -41,7 +41,9 @@ Agenmotor makes the outbound connection, so no public PC port or
 - Single-agent request/response relay with offline 503 and timeout 504.
 - Agenmotor outbound client with reconnect, loopback-only gateway target,
   independent connector/gateway credentials, and safe-route allowlist.
-- No Base44 source, secrets, local PC, SQLite application DB, or stash touched.
+- Copy-only Base44 adapter helpers are present in this PR but are not imported
+  into or deployed from the Base44 app; no Base44 secrets, Builder credits,
+  local PC, SQLite application DB, or stash were touched.
 
 ## What remains before a real test
 
@@ -69,6 +71,7 @@ Agenmotor makes the outbound connection, so no public PC port or
 
 ## Explicitly not done
 
-No deployment, activation, real request, Base44 edit, secret creation,
+No deployment, activation, real request, Base44 app import or deployment,
+secret creation,
 production publication, PR merge, financial capability, local PC operation,
 SQLite application database operation, or stash operation.
