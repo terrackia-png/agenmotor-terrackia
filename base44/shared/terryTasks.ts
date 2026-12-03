@@ -15,7 +15,7 @@ export function validateWorkerUrl(value: string | undefined): string {
   if (url.protocol !== "https:" || !url.hostname.endsWith(".workers.dev") ||
       url.hostname === "workers.dev" || url.username || url.password ||
       url.port || /:\d+$/.test(authority) || url.pathname !== "/" || url.search || url.hash ||
-      !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.workers\.dev$/i.test(url.hostname)) {
+      !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.workers\.dev$/i.test(url.hostname)) {
     throw new Error("TERRY_WORKER_URL must be a plain HTTPS *.workers.dev origin without credentials, port, path, query or fragment");
   }
   return url.origin;
