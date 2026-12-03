@@ -1,2 +1,2 @@
-import { agenmotorGetTask } from "../../shared/terryTasks.ts";
+import { agenmotorGetTask } from "./terryTasks.ts";
 export default agenmotorGetTask;
