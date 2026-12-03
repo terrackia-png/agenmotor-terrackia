@@ -6,7 +6,7 @@ permissions:
 
 jobs:
   refresh-dependency-lock:
-    if: github.ref == 'refs/heads/feat/terry-durable-object-ws-relay-block1' || (github.event_name == 'pull_request' && github.event.pull_request.number == 30 && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 30 && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -38,7 +38,7 @@ jobs:
 
   build-and-test:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped')
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/terry-durable-object-ws-relay-block1')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -69,7 +69,7 @@ jobs:
 
   security-audit:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped')
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/terry-durable-object-ws-relay-block1')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,7 +94,7 @@ jobs:
 
   terry-bridge-security:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped')
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/terry-durable-object-ws-relay-block1')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
