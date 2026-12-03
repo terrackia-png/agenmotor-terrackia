@@ -45,16 +45,20 @@ Agenmotor makes the outbound connection, so no public PC port or
 
 ## What remains before a real test
 
-1. **Runtime lifecycle wiring:** export is present at
-   `src/terry/worker-connector.ts`, but the start/stop call is not connected to
-   the active Agenmotor bootstrap. Confirm the actual runtime entry point and
-   integrate only there, behind the disabled-by-default flag.
+1. **Runtime lifecycle wiring — implemented:** `src/index.ts` starts the
+   connector only after `AssistantGateway.start()` succeeds, only when
+   `TERRY_REMOTE_BRIDGE_ENABLED=true`, and only if the actual gateway bind
+   address is loopback. It passes the gateway's actual host/port to the
+   connector. Shutdown stops the connector before stopping AssistantGateway.
+   Startup errors fail closed and do not prevent the local runtime from
+   continuing.
 2. **Typecheck/tests:** run Worker typecheck/tests and Agenmotor typecheck/tests
    in an isolated CI or disposable environment. Not run in this change.
 3. **Cloudflare setup:** create Worker/Durable Object on Free tier, configure
    the two Worker secrets, deploy only after explicit approval.
 4. **Agenmotor runtime configuration:** set the opt-in flag, Worker URL,
-   connector token, and existing gateway token on the actual runtime host.
+   connector token, and existing `ASSISTANT_API_TOKEN` on the actual runtime
+   host. The client uses the bound gateway port, not a guessed default.
 5. **Base44 helper:** only after Worker hostname exists, minimally switch the
    existing backend helper from direct Agenmotor URL to Worker URL and use
    `TERRY_BRIDGE_TOKEN`. No Builder credits or UI redesign.
