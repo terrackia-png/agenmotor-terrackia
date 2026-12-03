@@ -2,8 +2,13 @@ const SENSITIVE_KEYS = new Set([
   "approvaltoken", "terrysecuretoken", "terryagentconnectortoken", "terrybridgetoken",
   "assistantapitoken", "authorization", "cookie", "setcookie", "apikey", "accesstoken", "refreshtoken",
 ]);
+const SECRET_ENV_KEYS = ["TERRY_SECURE_TOKEN", "TERRY_AGENT_CONNECTOR_TOKEN", "TERRY_BRIDGE_TOKEN", "ASSISTANT_API_TOKEN"];
 const REDACTED = "[REDACTED]";
 const normalize = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+export function configuredTerrySecrets(env: { get(name: string): string | undefined }): string[] {
+  return SECRET_ENV_KEYS.map((name) => env.get(name) || "").filter((value) => value.length >= 8);
+}
 
 function collectApprovalTokens(value: unknown, output: string[], seen = new WeakSet<object>()): void {
   if (!value || typeof value !== "object" || seen.has(value as object)) return;
