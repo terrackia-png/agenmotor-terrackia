@@ -132,7 +132,6 @@ describe("Agent Loop", () => {
       t.toolCalls.some((tc) => tc.name === "exec"),
     );
     expect(execTurn).toBeDefined();
-    const execCall = execTurn!.toolCalls.find((tc) => tc.name === "exec");
     // The approval ledger is the source of truth; the model turn is recorded
     // before the authorization result is appended.
     expect(conway.execCalls).toHaveLength(0);
