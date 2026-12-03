@@ -50,6 +50,31 @@ function providerIdsForTier(registry: ProviderRegistry, tier: ModelTier, surviva
   return registry.resolveCandidates(tier, survivalMode).map((entry) => entry.provider.id);
 }
 
+
+function createEnabledRemoteRegistry(): ProviderRegistry {
+  return new ProviderRegistry([{
+    id: "remote-test",
+    name: "Remote test",
+    baseUrl: "https://example.invalid/v1",
+    apiKeyEnvVar: "REMOTE_TEST_KEY",
+    models: [{
+      id: "remote-model",
+      tier: "reasoning",
+      contextWindow: 8192,
+      maxOutputTokens: 1024,
+      costPerInputToken: 1,
+      costPerOutputToken: 1,
+      supportsTools: true,
+      supportsVision: false,
+      supportsStreaming: true,
+    }],
+    maxRequestsPerMinute: 10,
+    maxTokensPerMinute: 1000,
+    priority: 1,
+    enabled: true,
+  }]);
+}
+
 describe("ProviderRegistry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -343,7 +368,7 @@ describe("ProviderRegistry", () => {
   });
 
   it("emergency policy blocks non-planner calls below threshold", () => {
-    const registry = createRegistryFromDefaults();
+    const registry = createEnabledRemoteRegistry();
     process.env.AUTOMATON_CREDITS_BALANCE = "50";
     process.env.AUTOMATON_INFERENCE_TASK_TYPE = "agent_turn";
 
@@ -351,7 +376,7 @@ describe("ProviderRegistry", () => {
   });
 
   it("emergency policy allows planner calls below threshold", () => {
-    const registry = createRegistryFromDefaults();
+    const registry = createEnabledRemoteRegistry();
     process.env.AUTOMATON_CREDITS_BALANCE = "50";
     process.env.AUTOMATON_INFERENCE_TASK_TYPE = "planner_step";
 
