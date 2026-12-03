@@ -61,8 +61,8 @@ connector remains inactive.
    `TERRY_WORKER_URL=https://<worker>.<subdomain>.workers.dev`,
    `TERRY_AGENT_CONNECTOR_TOKEN`, and existing
    `ASSISTANT_API_TOKEN`.
-4. Wire the connector start/stop lifecycle into the verified Agenmotor
-   bootstrap. Keep `TERRY_SECURE_TOKEN` local.
+4. Keep `TERRY_SECURE_TOKEN` local. Enable the connector only after the
+   Worker and runtime settings are deliberately configured.
 5. Only after the Worker hostname exists, update Base44's existing backend
    helper to use `TERRY_WORKER_URL` and `TERRY_BRIDGE_TOKEN`. Do not create
    duplicate functions or use the Base44 AI builder.
