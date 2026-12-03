@@ -23,7 +23,6 @@ async function runAgentLoop(options: any): Promise<void> {
   const { inference, ...loopOptions } = options;
   const unifiedInference = {
     chat: async (params: any) => {
-      inference.lowComputeMode = params.tier === "cheap";
       const response = await inference.chat(params.messages, {
         tools: params.tools,
         temperature: params.temperature,
@@ -134,7 +133,7 @@ describe("Agent Loop", () => {
     expect(conway.execCalls.length).toBe(0);
   });
 
-  it("low credits forces low-compute mode", async () => {
+  it("low credits move the agent into the critical state", async () => {
     conway.creditsCents = 50; // Below $1 threshold -> critical
 
     const inference = new MockInferenceClient([
@@ -149,7 +148,7 @@ describe("Agent Loop", () => {
       inference,
     });
 
-    expect(inference.lowComputeMode).toBe(true);
+    expect(db.getAgentState()).toBe("critical");
   });
 
   it("sleep tool transitions state", async () => {
