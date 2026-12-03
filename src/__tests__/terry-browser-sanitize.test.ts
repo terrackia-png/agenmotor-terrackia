@@ -10,7 +10,7 @@ describe("TERRY browser response sanitizer", () => {
     };
     const output = sanitizeForBrowser(input);
     expect(JSON.stringify(output)).not.toMatch(/approvalToken|bridge-value-secret|api-value-secret|one-time-approval/);
-    expect(output).toMatchObject({ task: { status: "awaiting_approval" }, nested: [{}], list: [{ safe: "ok" }] });
+    expect(output).toMatchObject({ task: { status: "awaiting_approval" }, nested: [{ credentials: {} }], list: [{ safe: "ok" }] });
   });
 
   it("redacts configured secret values even when embedded in arbitrary nested strings", () => {
