@@ -22,7 +22,7 @@ describe("TERRY browser response sanitizer", () => {
     }, secrets);
     const serialized = JSON.stringify(output);
     for (const secret of [...secrets, "a"]) expect(serialized).not.toContain(secret);
-    expect(serialized.match(/\\[REDACTED\\]/g)).toHaveLength(6);
+    expect(serialized.match(/\[REDACTED\]/g)).toHaveLength(6);
   });
 
   it("redacts approvalToken embedded in a JSON string", () => {
