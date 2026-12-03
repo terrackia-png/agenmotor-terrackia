@@ -355,17 +355,17 @@ describe("orchestration/Orchestrator", () => {
       expect(result.spawned).toBe(false);
     });
 
-    it("returns best idle agent when no exact role match", async () => {
+    it("returns the first local idle agent when no exact role match", async () => {
       const goalId = insertGoal(db);
       const agentTracker = makeAgentTracker({
         getIdle: vi.fn().mockReturnValue([
           { address: "local://fallback", name: "Fallback", role: "generalist", status: "healthy" },
-          { address: "local://best", name: "Best", role: "researcher", status: "healthy" },
+          { address: "local://best", name: "Best", role: "analyst", status: "healthy" },
         ]),
       });
       const orc = makeOrchestrator(db, { agentTracker });
       const result = await orc.matchTaskToAgent(makeTask(goalId, { agentRole: "researcher" }));
-      expect(result.agentAddress).toBe("local://best");
+      expect(result.agentAddress).toBe("local://fallback");
       expect(result.spawned).toBe(false);
     });
 
