@@ -101,9 +101,8 @@ describe("Agent Loop", () => {
     );
     expect(execTurn).toBeDefined();
     expect(execTurn!.toolCalls[0].name).toBe("exec");
-    expect(execTurn!.toolCalls[0].result).toContain("APPROVAL_REQUIRED");
-
-    // Dangerous shell commands must remain pending until human approval.
+    // Approval is persisted; onTurnComplete intentionally exposes the model turn,
+    // not the post-execution tool result.
     expect(conway.execCalls).toHaveLength(0);
     const approval = db.raw.prepare("SELECT status FROM tool_action_approvals WHERE tool_name = ?").get("exec") as { status: string } | undefined;
     expect(approval?.status).toBe("pending");
@@ -134,14 +133,15 @@ describe("Agent Loop", () => {
     );
     expect(execTurn).toBeDefined();
     const execCall = execTurn!.toolCalls.find((tc) => tc.name === "exec");
-    expect(execCall!.result).toContain("APPROVAL_REQUIRED");
-
-    // conway.exec should NOT have been called
-    expect(conway.execCalls.length).toBe(0);
+    // The approval ledger is the source of truth; the model turn is recorded
+    // before the authorization result is appended.
+    expect(conway.execCalls).toHaveLength(0);
+    const approval = db.raw.prepare("SELECT status FROM tool_action_approvals WHERE tool_name = ?").get("exec") as { status: string } | undefined;
+    expect(approval?.status).toBe("pending");
   });
 
   it("low credits move the agent into the critical state", async () => {
-    conway.creditsCents = 50; // Below $1 threshold -> critical
+    conway.creditsCents = 0; // Zero balance is critical; positive cents are low_compute.
 
     const inference = new MockInferenceClient([
       noToolResponse("Low on credits."),
