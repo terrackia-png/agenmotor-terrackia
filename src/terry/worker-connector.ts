@@ -31,6 +31,7 @@ function getLoopbackOrigin(value?: string): string {
 
 export function startTerryWorkerConnector(
   env: NodeJS.ProcessEnv = process.env,
+  localGatewayUrl?: string,
 ): { stop: () => void } | null {
   if (env.TERRY_REMOTE_BRIDGE_ENABLED !== "true") return null;
   const worker = env.TERRY_WORKER_URL, connectorToken = env.TERRY_AGENT_CONNECTOR_TOKEN;
@@ -43,7 +44,7 @@ export function startTerryWorkerConnector(
   if (workerUrl.protocol !== "https:" || workerUrl.username || workerUrl.password ||
       workerUrl.pathname !== "/" || workerUrl.search || workerUrl.hash)
     throw new Error("TERRY_WORKER_URL must be an HTTPS Worker origin");
-  const gateway = getLoopbackOrigin(env.TERRY_LOCAL_GATEWAY_URL);
+  const gateway = getLoopbackOrigin(localGatewayUrl || env.TERRY_LOCAL_GATEWAY_URL);
 
   let stopped = false, socket: WebSocket | undefined;
   let reconnectTimer: NodeJS.Timeout | undefined;
