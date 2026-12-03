@@ -20,13 +20,15 @@ describe("Base44 TERRY adapter input validation", () => {
     expect(() => validateWorkerUrl(value)).toThrow();
   });
 
-  it("accepts a Crockford ULID task identifier", () => {
+  it("accepts a Crockford ULID task identifier within the 48-bit timestamp range", () => {
     expect(validateTaskId("task_01ARZ3NDEKTSV4RRFFQ69G5FAV")).toBe("task_01ARZ3NDEKTSV4RRFFQ69G5FAV");
   });
 
-  it.each(["", "task_short", "task_01ARZ3NDEKTSV4RRFFQ69G5FAI", "../task_01ARZ3NDEKTSV4RRFFQ69G5FAV", 42, null])(
-    "rejects invalid task ID %s", (value) => {
-      expect(() => validateTaskId(value)).toThrow();
-    },
-  );
+  it.each([
+    "", "task_short", "task_01ARZ3NDEKTSV4RRFFQ69G5FAI",
+    "task_81ARZ3NDEKTSV4RRFFQ69G5FAV", "task_Z1ARZ3NDEKTSV4RRFFQ69G5FAV",
+    "../task_01ARZ3NDEKTSV4RRFFQ69G5FAV", 42, null,
+  ])("rejects invalid task ID %s", (value) => {
+    expect(() => validateTaskId(value)).toThrow();
+  });
 });
