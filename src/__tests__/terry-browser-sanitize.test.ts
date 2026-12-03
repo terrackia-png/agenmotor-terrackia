@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configuredTerrySecrets, sanitizeForBrowser } from "../terry/browser-sanitize.js";
+import { configuredTerrySecrets, sanitizeForBrowser } from "../../base44/shared/browser-sanitize.js";
 
 describe("TERRY browser response sanitizer", () => {
   it("removes sensitive keys recursively from nested objects and arrays", () => {
