@@ -126,7 +126,7 @@ describe("central one-use tool authorization", () => {
         { "x-api-key": "[REDACTED]" },
         { password: "[REDACTED]" },
       ],
-      note: "password=[REDACTED]; Authorization: [REDACTED]; privateKey=[REDACTED]; credential=[REDACTED]; credentials=[REDACTED]; \"Authorization\": [REDACTED]; \"privateKey\":[REDACTED]; password=[REDACTED]; 'credentials': [REDACTED]",
+      note: "password=[REDACTED]; Authorization: [REDACTED]; privateKey=[REDACTED]; credential=[REDACTED]; credentials=[REDACTED]; password=[REDACTED]; 'credentials': [REDACTED]; \"Authorization\": [REDACTED]; \"privateKey\":[REDACTED]",
       payload: [
         "-----BEGIN OPENSSH PRIVATE KEY-----[REDACTED]-----END OPENSSH PRIVATE KEY-----",
         "-----BEGIN RSA PRIVATE KEY-----[REDACTED]-----END RSA PRIVATE KEY-----",
