@@ -69,6 +69,17 @@ Agenmotor makes the outbound connection, so no public PC port or
    create task 202/`awaiting_approval`, no approval token in browser, and
    disconnect/reconnect behavior. Never call approve/reject.
 
+## Local-only and approval guardrails
+
+- `TERRACKIA_LOCAL_ONLY=true` is recognized as the product-level local-only
+  switch; `AGENMOTOR_LOCAL_ONLY` remains a compatible legacy alias.
+- Local-only mode forces the Assistant API bind to `127.0.0.1` and restricts
+  tool execution through the central authorization ledger.
+- Dangerous shell actions and external financial/publication actions remain
+  blocked until their one-use human approval is granted. External agent funding
+  is disabled; the orchestrator only selects in-process `local://` workers or
+  self-assigns to the parent.
+
 ## Reuse audit (2026-12-03)
 
 - [Tasklease](https://github.com/provos/tasklease) is Apache-2.0 and has useful
