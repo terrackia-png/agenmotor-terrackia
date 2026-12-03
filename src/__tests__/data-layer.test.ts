@@ -321,7 +321,7 @@ describe("Installed Tools Loading", () => {
     const tools = loadInstalledTools(db);
     expect(tools.length).toBe(1);
     expect(tools[0].name).toBe("test_tool");
-    expect(tools[0].riskLevel).toBe("caution");
+    expect(tools[0].riskLevel).toBe("dangerous");
   });
 
   it("does not load disabled tools", () => {
