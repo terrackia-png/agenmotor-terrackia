@@ -69,6 +69,24 @@ Agenmotor makes the outbound connection, so no public PC port or
    create task 202/`awaiting_approval`, no approval token in browser, and
    disconnect/reconnect behavior. Never call approve/reject.
 
+## Reuse audit (2026-12-03)
+
+- [Tasklease](https://github.com/provos/tasklease) is Apache-2.0 and has useful
+  leases/fencing patterns, but its documented service setup requires Cloudflare
+  R2 access keys, bills requests, and assumes a paid Workers plan. It is not
+  adopted under Terrackia's zero-spend constraint.
+- [Qwen-Agent](https://github.com/QwenLM/Qwen-Agent) is Apache-2.0 and provides
+  Qwen tool-calling/MCP patterns, but it is a Python agent framework. Importing
+  it here would duplicate the existing TypeScript `UnifiedInferenceClient`
+  and add another runtime. Keep it as a reference, not a new runtime.
+- [Cloudflare Agents SDK](https://github.com/cloudflare/agents) is MIT and is
+  the strongest future reuse candidate: its Lifecycle can be added to an
+  existing SQLite-backed Durable Object without rewriting it as an Agent
+  subclass, and it offers stable WebSockets, State, Scheduler, and MCP
+  capabilities. Block 1 does not add it because the current relay already
+  implements the required single-connector WebSocket path; reconsider it only
+  if a later block needs durable jobs, sessions, or MCP orchestration.
+
 ## Explicitly not done
 
 No deployment, activation, real request, Base44 app import or deployment,
