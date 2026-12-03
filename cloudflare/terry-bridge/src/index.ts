@@ -37,7 +37,7 @@ export default {
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "WEBSOCKET_REQUIRED" });
       const offered = (request.headers.get("sec-websocket-protocol") || "").split(",").map((part) => part.trim());
       if (!env.TERRY_AGENT_CONNECTOR_TOKEN ||
-          !offered.includes(`terry-agent.${env.TERRY_AGENT_CONNECTOR_TOKEN}"))
+          !offered.includes(`terry-agent.${env.TERRY_AGENT_CONNECTOR_TOKEN}`))
         return json(401, { error: "CONNECTOR_UNAUTHORIZED" });
       const id = env.TERRY_RELAY.idFromName("terry-single-agent");
       return env.TERRY_RELAY.get(id).fetch(request);
