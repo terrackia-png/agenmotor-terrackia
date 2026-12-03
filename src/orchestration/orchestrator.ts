@@ -519,11 +519,11 @@ export class Orchestrator {
     }
 
     // Recover stale tasks: workers that died (process restart, sandbox crash)
-    // leave tasks stuck in 'assigned' forever. Detect and reset them.
+    // leave tasks stuck in 'assigned' or 'running'. Detect and reset them.
     if (this.params.isWorkerAlive) {
-      const assignedTasks = getTasksByGoal(this.params.db, goal.id)
-        .filter((t) => t.status === "assigned" && t.assignedTo);
-      for (const task of assignedTasks) {
+      const activeTasks = getTasksByGoal(this.params.db, goal.id)
+        .filter((t) => (t.status === "assigned" || t.status === "running") && t.assignedTo);
+      for (const task of activeTasks) {
         const alive = this.params.isWorkerAlive(task.assignedTo!);
         if (!alive) {
           logger.warn("Recovering stale task from dead worker", {
