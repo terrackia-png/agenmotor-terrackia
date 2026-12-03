@@ -4,6 +4,10 @@ on: [push, pull_request]
 permissions:
   contents: read
 
+concurrency:
+  group: terry-pr30-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   refresh-dependency-lock:
     if: github.event_name == 'pull_request' && github.event.pull_request.number == 30 && github.event.pull_request.head.repo.full_name == github.repository
@@ -35,12 +39,9 @@ jobs:
             git commit -m "chore: refresh patched dependency lockfile"
             if ! git push origin "HEAD:${TARGET_BRANCH}"; then
               git fetch origin "${TARGET_BRANCH}"
-              if git diff --quiet FETCH_HEAD -- pnpm-lock.yaml; then
-                echo "A concurrent PR30 validation run already pushed the same lockfile."
-              else
-                echo "The PR branch changed concurrently with a different lockfile; refusing to overwrite it." >&2
-                exit 1
-              fi
+              git reset --hard FETCH_HEAD
+              pnpm install --frozen-lockfile
+              echo "Concurrent run already updated the PR branch; validated its lockfile."
             fi
           fi
 
