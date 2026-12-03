@@ -50,3 +50,21 @@ jobs:
           path: pnpm-audit.json
           if-no-files-found: ignore
           retention-days: 7
+
+  terry-bridge-security:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Test TERRY Worker and Durable Object relay in isolation
+        run: timeout 120 pnpm exec vitest run src/__tests__/terry-worker-connector.test.ts
+      - name: Run security, injection, policy, and financial tests independently
+        run: timeout 180 pnpm exec vitest run --testNamePattern="security|injection|policy|financial"
