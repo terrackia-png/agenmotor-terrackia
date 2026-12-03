@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { configuredTerrySecrets, sanitizeForBrowser } from "../../base44/shared/browser-sanitize.js";
+ 
+function stringValues(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (!value || typeof value !== "object") return [];
+  return Object.values(value as Record<string, unknown>).flatMap(stringValues);
+}
+
 
 describe("TERRY browser response sanitizer", () => {
   it("removes sensitive keys recursively from nested objects and arrays", () => {
