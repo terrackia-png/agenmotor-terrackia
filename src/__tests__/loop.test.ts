@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { runAgentLoop } from "../agent/loop.js";
+import { runAgentLoop as runAgentLoopCore } from "../agent/loop.js";
 import {
   MockInferenceClient,
   MockConwayClient,
@@ -17,6 +17,41 @@ import {
   noToolResponse,
 } from "./mocks.js";
 import type { AutomatonDatabase, AgentTurn, AgentState } from "../types.js";
+ 
+// Adapt the legacy deterministic mock to the shared Qwen inference contract.
+async function runAgentLoop(options: any): Promise<void> {
+  const { inference, ...loopOptions } = options;
+  const unifiedInference = {
+    chat: async (params: any) => {
+      inference.lowComputeMode = params.tier === "cheap";
+      const response = await inference.chat(params.messages, {
+        tools: params.tools,
+        temperature: params.temperature,
+        maxTokens: params.maxTokens,
+      });
+      return {
+        content: response.message?.content ?? "",
+        toolCalls: response.toolCalls ?? [],
+        usage: {
+          inputTokens: response.usage?.promptTokens ?? 0,
+          outputTokens: response.usage?.completionTokens ?? 0,
+          totalTokens: response.usage?.totalTokens ?? 0,
+        },
+        cost: { inputCostCredits: 0, outputCostCredits: 0, totalCostCredits: 0 },
+        metadata: {
+          providerId: "test",
+          modelId: response.model ?? "mock-model",
+          tier: params.tier,
+          latencyMs: 0,
+          retries: 0,
+          failedProviders: [],
+        },
+      };
+    },
+  };
+  return runAgentLoopCore({ ...loopOptions, unifiedInference } as any);
+}
+
 
 describe("Agent Loop", () => {
   let db: AutomatonDatabase;
