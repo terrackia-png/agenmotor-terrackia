@@ -6,6 +6,7 @@ import { AssistantGateway } from "../assistant/gateway.js";
 import { TerryBridge } from "../orchestration/terry-bridge.js";
 import type { AutomatonDatabase } from "../types.js";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { sanitizeForBrowser } from "../../base44/shared/browser-sanitize.js";
 import worker from "../../cloudflare/terry-bridge/src/index.ts";
 
 describe("TERRY task approval isolation with temporary SQLite", () => {
@@ -26,7 +27,7 @@ describe("TERRY task approval isolation with temporary SQLite", () => {
     directory = undefined;
   });
 
-  it("creates a 202 awaiting_approval task and leaves its SQLite row unchanged without human approval", async () => {
+  it("creates a 202 awaiting_approval task, keeps SQLite unchanged without approval, and sanitizes the browser projection", async () => {
     directory = await mkdtemp(join(tmpdir(), "terry-approval-isolated-"));
     const Database = (await import("better-sqlite3")).default;
     const { MIGRATION_V9 } = await import("../state/schema.js");
@@ -61,24 +62,35 @@ describe("TERRY task approval isolation with temporary SQLite", () => {
       method: "POST", headers,
       body: JSON.stringify({ goalId: "goal-temp-approval", title: "Hold until human approval" }),
     });
-    const payload = await created.json() as { taskId: string; status: string; approvalToken?: string };
+    const payload = await created.json() as { taskId: string; status: string; approvalToken?: string; message?: string };
     expect(created.status).toBe(202);
     expect(payload.status).toBe("awaiting_approval");
-    expect(payload.taskId).toMatch(/^task_/);
+    expect(payload.taskId).toMatch(/^task_[0-7]/);
     expect(payload.approvalToken).toBeTruthy();
+
+    // Exercise the same sanitizer used by the Base44 server adapter before browser serialization.
+    const browserPayload = sanitizeForBrowser({
+      ...payload,
+      debug: [secureToken, bridgeToken, apiToken].join("|"),
+      nested: { approvalToken: payload.approvalToken },
+    }, [secureToken, bridgeToken, apiToken]);
+    const browserJson = JSON.stringify(browserPayload);
+    expect(browserJson).not.toContain(payload.approvalToken!);
+    expect(browserJson).not.toContain(secureToken);
+    expect(browserJson).not.toContain(bridgeToken);
+    expect(browserJson).not.toContain(apiToken);
+    expect(browserJson).not.toContain("approvalToken");
 
     const select = raw.prepare("SELECT * FROM task_graph WHERE id = ?");
     const before = select.get(payload.taskId);
     expect(before.status).toBe("awaiting_approval");
+    const tokenRecord = raw.prepare("SELECT token_hash, expires_at, consumed_at FROM terry_approval_tokens WHERE task_id = ?")
+      .get(payload.taskId);
+    expect(tokenRecord.token_hash).not.toBe(payload.approvalToken);
+    expect(tokenRecord.consumed_at).toBeNull();
+    expect(tokenRecord.expires_at).toBeGreaterThan(Date.now());
     const wakeCountBefore = (raw.prepare("SELECT COUNT(*) AS count FROM wake_events").get() as { count: number }).count;
-
-    await new Promise((resolve) => setTimeout(resolve, 30));
-
-    const after = select.get(payload.taskId);
-    const wakeCountAfter = (raw.prepare("SELECT COUNT(*) AS count FROM wake_events").get() as { count: number }).count;
-    expect(after).toEqual(before);
-    expect(after.status).toBe("awaiting_approval");
-    expect(wakeCountAfter).toBe(wakeCountBefore);
+    expect(wakeCountBefore).toBe(0);
 
     const detail = await fetch(`${base}/v1/tasks/${payload.taskId}`, { headers: { authorization: `Bearer ${apiToken}` } });
     expect(detail.status).toBe(200);
@@ -107,6 +119,9 @@ describe("TERRY task approval isolation with temporary SQLite", () => {
       expect(blocked.status).toBe(404);
     }
     expect(namespace.get).not.toHaveBeenCalled();
+    expect(select.get(payload.taskId)).toEqual(before);
     expect(select.get(payload.taskId).status).toBe("awaiting_approval");
+    expect((raw.prepare("SELECT consumed_at FROM terry_approval_tokens WHERE task_id = ?").get(payload.taskId)).consumed_at).toBeNull();
+    expect((raw.prepare("SELECT COUNT(*) AS count FROM wake_events").get() as { count: number }).count).toBe(wakeCountBefore);
   });
 });
