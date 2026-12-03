@@ -14,7 +14,7 @@ export function validateWorkerUrl(value: string | undefined): string {
 }
 
 export function validateTaskId(value: unknown): string {
-  if (typeof value !== "string" || !/^task_[0-9A-HJKMNP-TV-Z]{26}$/i.test(value)) {
+  if (typeof value !== "string" || !/^task_[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value)) {
     throw new Error("taskId is invalid");
   }
   return value;
