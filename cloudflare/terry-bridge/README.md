@@ -1,61 +1,71 @@
-# TERRY ↔ Agenmotor Cloudflare Worker bridge
+# TERRY ↔ Agenmotor Cloudflare relay (Block 1)
 
-This is a narrow server-to-server HTTPS reverse proxy for the existing
-Agenmotor AssistantGateway. It is intended to receive requests from a Base44
-backend function through a stable `workers.dev` hostname.
+This branch replaces the public-origin reverse proxy with a Cloudflare Worker
+and one SQLite-backed Durable Object relay. The Durable Object accepts one
+outbound Agenmotor WebSocket. Base44 server requests are queued only in memory
+for the duration of the request and forwarded over that socket; no public
+Agenmotor origin, inbound PC port, domain, KV, or R2 is needed.
 
-## Allowed routes
+## Public routes
 
 - `GET /v1/goals`
 - `GET /v1/tasks`
-- `POST /v1/tasks`
+- `GET /v1/tasks/:id` (read-only task detail)
+- `POST /v1/tasks` (task creation only)
 
-All other routes are denied. In particular, the bridge does not expose task
-approval/rejection, tool approvals, chat, wallet, payment, transfer, or other
-write/action endpoints.
+Everything else returns `404 ROUTE_NOT_ALLOWED`, including task approval and
+rejection, tool approval, chat/action routes, wallet, payment, transfer, and
+finance endpoints. Task creation remains subject to Agenmotor's existing
+`awaiting_approval` contract; the relay never approves or starts a worker.
 
-The Worker does not create or approve tasks itself. `POST /v1/tasks` is
-forwarded unchanged to Agenmotor, whose existing contract returns HTTP 202 and
-`awaiting_approval`. No approval route is proxied.
+## Connector authentication and secret ownership
 
-## Required Worker variables/secrets
+- `TERRY_BRIDGE_TOKEN`: Worker secret + Base44 backend secret; authenticates
+  Base44-to-Worker HTTP requests.
+- `TERRY_AGENT_CONNECTOR_TOKEN`: Worker secret + Agenmotor runtime secret;
+  authenticates the outbound WebSocket using a subprotocol header, not a URL.
+- `ASSISTANT_API_TOKEN`: Agenmotor runtime only; sent only from the connector
+  to the local loopback AssistantGateway.
+- `TERRY_SECURE_TOKEN`: Agenmotor runtime only; this connector never reads or
+  transmits it.
 
-- `AGENMOTOR_ORIGIN`: HTTPS origin only, with no path, query, or fragment.
-- `TERRY_BRIDGE_TOKEN`: secret shared only between the Base44 backend and Worker.
-- `ASSISTANT_API_TOKEN`: secret used by the Worker when authenticating to Agenmotor.
+The browser must never call the Worker directly or receive any of these
+secrets. The Worker returns `503 AGENMOTOR_CONNECTOR_OFFLINE` when there is no
+active WebSocket and `504` on connector timeout.
 
-Do not place any of these values in browser code, public repositories, task
-metadata, or logs. `TERRY_SECURE_TOKEN` remains exclusively in Agenmotor's
-runtime environment and is not copied to Cloudflare or Base44.
+## Agenmotor client (opt-in)
 
-The Base44 browser must call its own backend function. That function calls this
-Worker with `Authorization: Bearer <TERRY_BRIDGE_TOKEN>`. The Worker replaces
-that header with `Authorization: Bearer <ASSISTANT_API_TOKEN>` for Agenmotor.
+`src/terry/worker-connector.ts` exports
+`startTerryWorkerConnector()`. It is not auto-started. Runtime bootstrap may
+call it only when `TERRY_REMOTE_BRIDGE_ENABLED=true`, with
+`TERRY_WORKER_URL`, `TERRY_AGENT_CONNECTOR_TOKEN`, and
+`ASSISTANT_API_TOKEN` configured. The default gateway is
+`http://127.0.0.1:8090`; any override must remain a plain HTTP loopback origin.
+The connector reconnects after disconnect and can be stopped through its
+returned handle. It requires Node.js global WebSocket support (Node 22+).
 
-## Critical network prerequisite
+This repository branch does not yet wire the exported start function into the
+active Agenmotor bootstrap: the exact AssistantGateway/runtime entry point is
+not present in the currently inspected source tree. That integration must be
+reviewed against the actual runtime before enabling the flag. Until then the
+connector remains inactive.
 
-The Worker cannot reach `127.0.0.1:8090` on a user's PC. It requires an
-already-running Agenmotor gateway reachable at a public HTTPS origin. This
-repository does not currently identify an active hosted Agenmotor endpoint.
-Until one exists, the Worker deliberately returns
-`503 AGENMOTOR_ENDPOINT_NOT_CONFIGURED` or `502 AGENMOTOR_UNREACHABLE`.
+## Configure/deploy later (not performed)
 
-A stable `workers.dev` hostname is not a tunnel and does not create a route
-into a private machine. Cloudflare Quick Tunnels use temporary
-`trycloudflare.com` hostnames; named Cloudflare Tunnels require a Cloudflare
-zone/domain. This Worker proxy mode therefore remains separate from any future
-host/network decision.
+1. Review the Worker and connector source, then deploy from this directory with
+   Wrangler only after explicit approval.
+2. Configure Worker secrets `TERRY_BRIDGE_TOKEN` and
+   `TERRY_AGENT_CONNECTOR_TOKEN`.
+3. Configure the Agenmotor runtime with
+   `TERRY_REMOTE_BRIDGE_ENABLED=true`,
+   `TERRY_WORKER_URL=https://<worker>.<subdomain>.workers.dev`,
+   `TERRY_AGENT_CONNECTOR_TOKEN`, and existing
+   `ASSISTANT_API_TOKEN`.
+4. Wire the connector start/stop lifecycle into the verified Agenmotor
+   bootstrap. Keep `TERRY_SECURE_TOKEN` local.
+5. Only after the Worker hostname exists, update Base44's existing backend
+   helper to use `TERRY_WORKER_URL` and `TERRY_BRIDGE_TOKEN`. Do not create
+   duplicate functions or use the Base44 AI builder.
 
-## Deploy later (not performed)
-
-1. Create/choose a Cloudflare account on the Free plan.
-2. From this directory, deploy with Wrangler after reviewing this source:
-   `npx wrangler deploy`.
-3. Configure `TERRY_BRIDGE_TOKEN` and `ASSISTANT_API_TOKEN` as Worker secrets.
-4. Set `AGENMOTOR_ORIGIN` only after a real HTTPS Agenmotor endpoint exists.
-5. Record the resulting `https://terry-agenmotor-bridge.<subdomain>.workers.dev`
-   URL in Base44 backend configuration only (never in browser code with secrets).
-
-No account, Worker, hostname, secret, or deployment is created by this source
-commit. Do not deploy until the origin and credentials are available and the
-test plan in `docs/CLOUDFLARE_WORKERS_BRIDGE_BLOCK1.md` is reviewed.
+No account, Worker, secret, hostname, Base44 change, or production deployment
+is created by this source branch.
