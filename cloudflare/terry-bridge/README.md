@@ -71,3 +71,68 @@ without the remote connector.
 
 No account, Worker, secret, hostname, Base44 change, or production deployment
 is created by this source branch.
+
+## Exact environment and secret map (no values committed)
+
+| Variable | Cloudflare Worker | Agenmotor runtime | Base44 backend |
+|---|---|---|---|
+| `TERRY_BRIDGE_TOKEN` | Secret; bearer auth for Base44 HTTP requests | Not used | Secret; same value as Worker |
+| `TERRY_AGENT_CONNECTOR_TOKEN` | Secret; authenticates outbound connector WebSocket | Secret; same value as Worker | Never |
+| `ASSISTANT_API_TOKEN` | Never | Secret; authenticates only to the local AssistantGateway | Never |
+| `TERRY_SECURE_TOKEN` | Never | Secret; local TERRY API only | Never |
+| `TERRY_REMOTE_BRIDGE_ENABLED` | Not used | Boolean opt-in; keep `false` or unset until the controlled test | Never |
+| `TERRY_WORKER_URL` | Not used | HTTPS origin ending in `.workers.dev`; not a secret | Backend configuration; not browser input |
+
+Do not put secret values in `wrangler.toml`, source files, frontend variables,
+query strings, logs, or committed `.env` files. Configure Worker credentials
+with Wrangler's secret store only after an approved deployment. Configure the
+Agenmotor credentials in its runtime secret store. Configure
+`TERRY_BRIDGE_TOKEN` only in Base44's backend secret store. The browser must
+send requests to an existing Base44 backend function; it must not know the
+Worker URL/token pair or call `workers.dev` directly.
+
+The connector is disabled unless the runtime value is exactly
+`TERRY_REMOTE_BRIDGE_ENABLED=true`. Missing/unset/false values do not open a
+WebSocket. Do not enable it as part of this preparation.
+
+## Controlled-test security gates
+
+Before any live handshake, all of these must be true:
+
+1. The Agenmotor AssistantGateway has successfully started and its actual bind
+   address is loopback (`127.0.0.1`, `localhost`, or `::1`). The connector
+   rejects non-loopback, non-HTTP, credential-bearing, or path-bearing local
+   gateway URLs.
+2. `TERRY_WORKER_URL` is an HTTPS Worker origin; the WebSocket uses WSS.
+   Connector authentication is in the WebSocket subprotocol, never the URL.
+3. The Worker accepts only the four documented read/create routes. Approval,
+   rejection, tool-approval, chat, wallet, payment, transfer, publishing, and
+   financial routes remain denied.
+4. Creating a task is not approving it. A task that requires human approval
+   remains `awaiting_approval`; the relay has no approval route and never
+   starts a worker as a side effect of transport.
+5. The one-use `approvalToken` remains exclusively in the trusted server-side
+   approval flow. It must never be forwarded to, stored in, or returned to
+   browser code. A future UI/backend must require an explicit human action;
+   the bearer token alone does not attest a human identity.
+6. `TERRY_SECURE_TOKEN` remains Agenmotor-local and is not read or transmitted
+   by this connector.
+
+## Minimal Base44 backend contract (preparation only)
+
+The Base44 server helper should read `TERRY_WORKER_URL` and
+`TERRY_BRIDGE_TOKEN` from backend-only configuration, validate that the
+configured URL is an HTTPS `.workers.dev` origin, and call only:
+
+- `GET /v1/goals`
+- `GET /v1/tasks`
+- `GET /v1/tasks/:id`
+- `POST /v1/tasks`
+
+It should add `Authorization: Bearer <TERRY_BRIDGE_TOKEN>` server-side,
+forward only the expected JSON body for task creation, use a bounded timeout,
+and return a sanitized status/body to the authenticated app client. It must
+not accept an arbitrary destination URL, pass through arbitrary paths/headers,
+or expose either secret, `TERRY_SECURE_TOKEN`, or `approvalToken` to the
+browser. The existing Base44 helper is outside this repository; no Base44
+source file or secret was changed by this commit.
