@@ -78,6 +78,7 @@ function makeOrchestrator(
     inference?: ReturnType<typeof makeInference>;
     config?: any;
     messaging?: ColonyMessaging;
+    isWorkerAlive?: (address: string) => boolean;
   } = {},
 ): Orchestrator {
   const { messaging } = makeMessaging(db);
@@ -88,6 +89,7 @@ function makeOrchestrator(
     messaging: overrides.messaging ?? messaging,
     inference: overrides.inference ?? (makeInference() as any),
     identity: IDENTITY,
+    isWorkerAlive: overrides.isWorkerAlive,
     config: overrides.config ?? {},
   });
 }
@@ -191,6 +193,31 @@ describe("orchestration/Orchestrator", () => {
       const result = await orc.tick();
       // After classifying (simple goal) -> executing phase saved; result shows executing
       expect(["classifying", "executing"]).toContain(result.phase);
+    });
+
+    it("recovers a running task when its local worker has died", async () => {
+      const goalId = insertGoal(db, { status: "active" });
+      const taskId = insertTask(db, {
+        goalId,
+        status: "running",
+        assignedTo: "local://dead-worker",
+      });
+      setOrchestratorState(db, {
+        phase: "executing",
+        goalId,
+        replanCount: 0,
+        failedTaskId: null,
+        failedError: null,
+      });
+
+      const orc = makeOrchestrator(db, { isWorkerAlive: () => false });
+      await orc.tick();
+
+      const recovered = db.prepare(
+        "SELECT status, assigned_to FROM task_graph WHERE id = ?",
+      ).get(taskId) as { status: string; assigned_to: string | null } | undefined;
+      expect(recovered?.status).toBe("assigned");
+      expect(recovered?.assigned_to).toBe(IDENTITY.address);
     });
 
     it("classifying with simple goal (<=3 steps) transitions to executing", async () => {
