@@ -94,11 +94,11 @@ describe("TERRY opt-in connector lifecycle integration", () => {
 
   it("aborts an in-flight gateway fetch on the connector timeout signal", async () => {
     vi.stubGlobal("WebSocket", LifecycleSocket);
-    const abortController = new AbortController();
+    const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
     vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds: number) => {
       expect(milliseconds).toBe(10_000);
-      queueMicrotask(() => abortController.abort());
-      return abortController.signal;
+      // Keep a real timer-driven AbortSignal, shortened only to keep the test fast.
+      return nativeTimeout(5);
     });
     const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
       const signal = init?.signal;
