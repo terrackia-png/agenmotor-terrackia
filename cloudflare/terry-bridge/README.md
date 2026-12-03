@@ -44,11 +44,13 @@ call it only when `TERRY_REMOTE_BRIDGE_ENABLED=true`, with
 The connector reconnects after disconnect and can be stopped through its
 returned handle. It requires Node.js global WebSocket support (Node 22+).
 
-This repository branch does not yet wire the exported start function into the
-active Agenmotor bootstrap: the exact AssistantGateway/runtime entry point is
-not present in the currently inspected source tree. That integration must be
-reviewed against the actual runtime before enabling the flag. Until then the
-connector remains inactive.
+The active lifecycle is wired in `src/index.ts`: after
+`AssistantGateway.start()` succeeds, Agenmotor checks the explicit opt-in flag
+and verifies the gateway's actual bind host is loopback before starting the
+connector. It passes the actual bound host/port to the connector. Shutdown
+stops connector ingress before draining workers and stopping AssistantGateway.
+Startup/configuration errors fail closed and leave the local runtime running
+without the remote connector.
 
 ## Configure/deploy later (not performed)
 
