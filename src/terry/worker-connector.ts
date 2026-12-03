@@ -53,7 +53,7 @@ export function startTerryWorkerConnector(
     const wsUrl = new URL("/agent/connect", workerUrl);
     wsUrl.protocol = "wss:";
     // The credential is carried in the WebSocket subprotocol header, never the URL.
-    const ws = new WebSocket(wsUrl, ["terry-agent", `terry-agent.${connectorToken}`]);
+    const ws = new WebSocket(wsUrl.toString(), ["terry-agent", `terry-agent.${connectorToken}`]);
     socket = ws;
     ws.addEventListener("message", async (event) => {
       let message: RelayRequest;
