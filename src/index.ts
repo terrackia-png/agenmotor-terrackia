@@ -475,6 +475,8 @@ async function run(): Promise<void> {
   const shutdown = () => {
     logger.info(`[${new Date().toISOString()}] Shutting down...`);
     heartbeat.stop();
+    terryWorkerConnector?.stop();
+    terryWorkerConnector = null;
     db.setAgentState("sleeping");
     void (async () => {
       try {
@@ -484,8 +486,6 @@ async function run(): Promise<void> {
         logger.warn(`Local worker shutdown warning: ${error instanceof Error ? error.message : String(error)}`);
       }
       try {
-        terryWorkerConnector?.stop();
-        terryWorkerConnector = null;
         await assistantGateway?.stop();
       } catch (error) {
         logger.warn(`Assistant API shutdown warning: ${error instanceof Error ? error.message : String(error)}`);
