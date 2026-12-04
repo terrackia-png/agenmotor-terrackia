@@ -200,10 +200,29 @@ describe("ProviderRegistry", () => {
 
   it("fromConfig uses emergencyStopCredits from config", () => {
     const filePath = makeTempConfigFile({
+      providers: [{
+        id: "openai",
+        name: "OpenAI test",
+        baseUrl: "https://api.openai.com/v1",
+        apiKeyEnvVar: "OPENAI_API_KEY",
+        enabled: true,
+        priority: 1,
+        models: [{
+          id: "gpt-4.1",
+          tier: "reasoning",
+          contextWindow: 128000,
+          maxOutputTokens: 8192,
+          costPerInputToken: 2,
+          costPerOutputToken: 8,
+          supportsTools: true,
+          supportsVision: true,
+          supportsStreaming: true,
+        }],
+      }],
       globalRateLimits: {
         emergencyStopCredits: 9999,
       },
-    });
+    });;
 
     process.env.AUTOMATON_CREDITS_BALANCE = "500";
     process.env.AUTOMATON_INFERENCE_TASK_TYPE = "agent_turn";
