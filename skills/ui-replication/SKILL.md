@@ -41,3 +41,15 @@ For each task, create/update:
 - `replication/IMPLEMENTATION_PLAN.md` — components, data/backend scope, assumptions, and acceptance criteria.
 - `replication/QA_REPORT.md` — commands, pass/fail results, viewport comparison, and known gaps.
 - A checkpoint in the existing task system; follow the repository's actual checkpoint format.
+
+## Terrackia product guardrails
+
+When this skill is applied to Terrackia, Agenmotor, TERRY, or the Qwen Constructor UI:
+
+- Use a clean, light interface: white or neutral surfaces, restrained blue accents, clear typography, and compact navigation.
+- Do not introduce pyramid/obelisk imagery, a sci-fi control-room aesthetic, or decorative automation mascots.
+- Keep the product roles distinct: **Qwen is the Constructor**, **Agenmotor is the bridge/runtime**, and **TERRY is the UI, agent, and advisor**.
+- Preserve the main navigation labels: Dashboard, Agentes, Oportunidades, Productos, Tareas, Monetización, Finanzas, and Billetera CTRRA.
+- Do not use the labels “Automaton”, “modo espera”, “no operativo”, or “Zero-Spend” in user-facing product UI.
+- Keep payments, transfers, egresos, publishing, sales release, and risky integrations behind explicit human approval. The interface must never imply autonomous financial authority.
+- Prefer reusing the existing React, Vite, and Lucide components before adding another UI framework or component library.
