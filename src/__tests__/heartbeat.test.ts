@@ -363,7 +363,7 @@ describe("Heartbeat Tasks", () => {
       expect(result.shouldWake).toBe(false);
     });
 
-    it("wakes when has USDC but critically low credits", async () => {
+    it("does not trigger automatic USDC top-up when credits are critically low", async () => {
       const tickCtx = createMockTickContext(db, {
         creditBalance: 0, // critical tier
         usdcBalance: 10.0, // > 5
