@@ -34,4 +34,14 @@ describe("Qwen remote endpoint normalization", () => {
       expect(() => registry.configureQwenRemote()).toThrow(/public HTTPS hostname/);
     }
   });
+  it("uses the Kaggle Qwen model id only as a fallback when discovery is not supplied", () => {
+    vi.stubEnv("QWEN_REMOTE_BASE_URL", "https://qwen.example.trycloudflare.com");
+    vi.stubEnv("QWEN_REMOTE_API_KEY", "test-secret");
+    vi.stubEnv("QWEN_MODEL", "");
+    const registry = ProviderRegistry.fromConfig("/tmp/terrackia-qwen-provider-default-model.json");
+    registry.configureQwenRemote();
+    expect(registry.getProviders().find((provider) => provider.id === "qwen-kaggle")?.models[0]?.id)
+      .toBe("qwen3-30b-a3b");
+  });
+
 });
