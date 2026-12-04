@@ -58,5 +58,6 @@ When this skill is applied to Terrackia, Agenmotor, TERRY, or the Qwen Construct
 - Reuse the existing React/Vite/Lucide stack before adding a new component framework.
 - Keep API keys, approval tokens, and runtime credentials on the local server; never put them in browser bundles or client-side storage.
 - Build the affected UI package and run its local bridge tests before declaring the screen complete.
+- If the app uses the shared root Tailwind/PostCSS config, include that app's HTML and source directories in the Tailwind `content` globs.
 - Show approval-required states explicitly; never make a pending approval look like an executed task.
 - Do not substitute mock health or task data for live status in a production-facing screen.
