@@ -10,15 +10,6 @@ import test from "node:test";
 
 const appDir = dirname(fileURLToPath(import.meta.url));
 
-async function freePort() {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  return port;
-}
-
 async function waitForHealth(url, child) {
   const deadline = Date.now() + 8_000;
   let lastError;
@@ -43,13 +34,13 @@ test("local bridge creates, approves, rejects and reads missions without exposin
 
   let submitted = 0;
   const runtime = createServer(async (req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "ok" }));
+      return;
+    }
     const auth = req.headers.authorization;
     if (auth !== `Bearer ${token}`) {
       res.writeHead(401).end(JSON.stringify({ error: "unauthorized" }));
-      return;
-    }
-    if (req.method === "GET" && req.url === "/health") {
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "ok" }));
       return;
     }
     if (req.method === "POST" && req.url === "/v1/tasks") {
@@ -91,27 +82,48 @@ test("local bridge creates, approves, rejects and reads missions without exposin
   const runtimePort = runtime.address().port;
 
   const qwen = createServer((req, res) => {
+    if (req.headers.authorization !== "Bearer test-only-qwen-health-key") {
+      res.writeHead(401).end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "ok" }));
   });
   qwen.listen(0, "127.0.0.1");
   await once(qwen, "listening");
   const qwenPort = qwen.address().port;
 
-  const apiPort = await freePort();
-  const apiUrl = `http://127.0.0.1:${apiPort}`;
   const child = spawn(process.execPath, ["server.mjs"], {
     cwd: appDir,
     env: {
       ...process.env,
-      QWEN_CONSTRUCTOR_PORT: String(apiPort),
+      QWEN_CONSTRUCTOR_PORT: "0",
+      QWEN_REMOTE_BASE_URL: `http://127.0.0.1:${qwenPort}`,
+      QWEN_REMOTE_API_KEY: "test-only-qwen-health-key",
       AGENMOTOR_RUN_URL: `http://127.0.0.1:${runtimePort}/v1/tasks`,
-      QWEN_HEALTH_URL: `http://127.0.0.1:${qwenPort}/health`,
       TERRY_TOKEN_FILE: tokenFile,
     },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  let childStdout = "";
+  let childStderr = "";
+  child.stdout.setEncoding("utf8").on("data", chunk => { childStdout += chunk; });
+  child.stderr.setEncoding("utf8").on("data", chunk => { childStderr += chunk; });
 
   try {
+    const readyDeadline = Date.now() + 8_000;
+    let apiUrl;
+    while (Date.now() < readyDeadline) {
+      const match = childStdout.match(/Qwen Constructor local: http:\/\/127\.0\.0\.1:(\\d+)/);
+      if (match && Number(match[1]) > 0) {
+        apiUrl = `http://127.0.0.1:${match[1]}`;
+        break;
+      }
+      if (child.exitCode !== null) {
+        throw new Error(`Qwen API exited with code ${child.exitCode}; stdout=${childStdout}; stderr=${childStderr}`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (!apiUrl) throw new Error(`Qwen API did not bind a port; stdout=${childStdout}; stderr=${childStderr}`);
     await waitForHealth(`${apiUrl}/api/health`, child);
     const health = await (await fetch(`${apiUrl}/api/health`)).json();
     assert.equal(health.qwen, true);
