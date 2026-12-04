@@ -132,3 +132,18 @@ jobs:
           src/__tests__/loop.test.ts
           src/__tests__/orchestration/orchestrator.test.ts
           src/__tests__/tool-authorization.test.ts
+
+  runner-smoke:
+    name: runner-smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, windows-2025]
+    steps:
+      - name: Prove hosted runner reaches first command
+        run: |
+          echo "RUNNER_SMOKE_OK"
+          echo "runner=${{ matrix.os }}"
+          echo "event=${{ github.event_name }}"
+          echo "sha=${{ github.sha }}"
