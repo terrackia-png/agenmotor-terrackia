@@ -106,7 +106,7 @@ export async function runAgentLoop(
   const providerRegistry = ProviderRegistry.fromConfig(providersPath);
   providerRegistry.configureQwenRemote();
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
-  const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+  const qwenModelId = process.env.QWEN_MODEL || "qwen3-30b-a3b";
   const qwenToolInference: InferenceClient = {
     chat: async (messages, options) => {
       const result = await unifiedInference.chat({
@@ -130,7 +130,7 @@ export async function runAgentLoop(
       };
     },
     setLowComputeMode: (_enabled: boolean) => {
-      // The main loop selects the local Qwen tier from agent state and credits.
+      // The main loop selects the Qwen tier from agent state and credits.
     },
     getDefaultModel: () => qwenModelId,
   };
@@ -153,7 +153,7 @@ export async function runAgentLoop(
     try {
       planModeController = new PlanModeController(db.raw);
 
-      // No cloud credentials are bridged into the local-only inference registry.
+      // No cloud credentials are bridged into the Kaggle Qwen inference registry.
       // unifiedInference is initialized once above and shared by all agent roles.
       const agentTracker = new SimpleAgentTracker(db);
       const funding = new SimpleFundingProtocol(conway, identity, db);
