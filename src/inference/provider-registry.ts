@@ -522,7 +522,7 @@ export class ProviderRegistry {
     // Local-only inference has no external compute spend and must remain
     // available even when Conway credits are low or exhausted.
     const enabledProviders = this.providers.filter((provider) => provider.enabled);
-    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local")) {
+    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local" || provider.id === "qwen-kaggle")) {
       return;
     }
 
