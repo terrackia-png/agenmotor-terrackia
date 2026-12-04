@@ -113,7 +113,7 @@ test("local bridge creates, approves, rejects and reads missions without exposin
     const readyDeadline = Date.now() + 8_000;
     let apiUrl;
     while (Date.now() < readyDeadline) {
-      const match = childStdout.match(/Qwen Constructor local: http:\/\/127\.0\.0\.1:(\\d+)/);
+      const match = childStdout.match(/Qwen Constructor local: http:\/\/127\.0\.0\.1:(\d+)/);
       if (match && Number(match[1]) > 0) {
         apiUrl = `http://127.0.0.1:${match[1]}`;
         break;
