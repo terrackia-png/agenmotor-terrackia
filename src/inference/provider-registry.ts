@@ -240,10 +240,14 @@ export class ProviderRegistry {
     try { parsed = new URL(configuredBaseUrl); }
     catch { throw new Error("QWEN_REMOTE_BASE_URL must be a valid HTTPS URL."); }
     const host = parsed.hostname.toLowerCase();
-    const ipLiteral = /^[0-9.]+$/.test(host) || host.includes(":");
+    // Normalize the DNS root dot before rejecting special-use local names.
+    // Otherwise localhost. and *.localhost could bypass the loopback guard.
+    const normalizedHost = host.replace(/\.$/, "");
+    const ipLiteral = /^[0-9.]+$/.test(normalizedHost) || normalizedHost.includes(":");
     if (
-      parsed.protocol !== "https:" || ipLiteral || !host.includes(".") ||
-      ["localhost", "127.0.0.1", "[::1]"].includes(host) || host.endsWith(".local") ||
+      parsed.protocol !== "https:" || ipLiteral || !normalizedHost.includes(".") ||
+      ["localhost", "127.0.0.1", "[::1]"].includes(normalizedHost) ||
+      normalizedHost.endsWith(".localhost") || normalizedHost.endsWith(".local") ||
       parsed.username || parsed.password || parsed.search || parsed.hash ||
       (parsed.port !== "" && parsed.port !== "443")
     ) {
