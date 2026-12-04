@@ -73,6 +73,26 @@ jobs:
         timeout-minutes: 17
         run: timeout 900 pnpm run test:ci
 
+
+  terry-worker-runtime-integration:
+    needs: refresh-dependency-lock
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/terry-durable-object-ws-relay-block1')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - run: pnpm install --frozen-lockfile
+      - name: Run real Durable Object WebSocket round-trip in local workerd
+        run: pnpm run test:cloudflare
+
   security-audit:
     needs: refresh-dependency-lock
     if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/terry-durable-object-ws-relay-block1')
