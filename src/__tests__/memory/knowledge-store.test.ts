@@ -63,7 +63,7 @@ describe("KnowledgeStore", () => {
       source: "agent-market",
       confidence: 0.9,
       tokenCount: 99,
-      expiresAt: "2026-12-01T00:00:00.000Z",
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     });
 
     const entry = store.get(id);
