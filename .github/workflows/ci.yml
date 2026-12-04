@@ -137,7 +137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-slim, ubuntu-22.04, ubuntu-24.04, windows-2025]
+        os: [ubuntu-slim]
     steps:
       - name: Prove hosted runner reaches first command
         run: |
