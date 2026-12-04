@@ -81,6 +81,7 @@ export interface AgentLoopOptions {
   onStateChange?: (state: AgentState) => void;
   onTurnComplete?: (turn: AgentTurn) => void;
   onWorkerPoolReady?: (pool: LocalWorkerPool) => void;
+  onWake?: () => void;
 }
 
 /**
@@ -201,6 +202,7 @@ export async function runAgentLoop(
         conway,
         workerId: `pool-${identity.name}`,
         maxConcurrentWorkers: config.maxChildren,
+        onWake: options.onWake,
       });
       workerPool = activeWorkerPool;
       options.onWorkerPoolReady?.(activeWorkerPool);

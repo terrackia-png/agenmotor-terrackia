@@ -14,6 +14,7 @@ import type { GoalRow, TaskGraphRow } from "../state/database.js";
 
 export type TaskStatus =
   | "pending"
+  | "awaiting_approval"
   | "assigned"
   | "running"
   | "completed"

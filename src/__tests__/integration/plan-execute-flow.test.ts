@@ -265,7 +265,7 @@ describe("integration/plan-execute-flow", () => {
 
       // Provide an idle agent so task assignment succeeds
       mocks.agentTracker.getIdle.mockReturnValue([
-        { address: "0xchild", name: "Worker", role: "generalist", status: "healthy" },
+        { address: "local://child", name: "Worker", role: "generalist", status: "healthy" },
       ]);
 
       // First tick: assigns the task (inbox empty)
@@ -275,7 +275,7 @@ describe("integration/plan-execute-flow", () => {
 
       // Verify task was assigned
       const tasks = getTasksForGoal(db, goalId);
-      expect(tasks[0].assigned_to).toBe("0xchild");
+      expect(tasks[0].assigned_to).toBe("local://child");
 
       // Second tick: process task result
       mocks.messaging.processInbox.mockResolvedValue([
