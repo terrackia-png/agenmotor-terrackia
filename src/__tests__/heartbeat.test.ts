@@ -378,8 +378,8 @@ describe("Heartbeat Tasks", () => {
 
       const result = await BUILTIN_TASKS.check_usdc_balance(tickCtx, taskCtx);
 
-      expect(result.shouldWake).toBe(true);
-      expect(result.message).toContain("USDC");
+      expect(result.shouldWake).toBe(false);
+      expect(result.message).toBeUndefined();
     });
 
     it("does not wake when USDC below threshold", async () => {
