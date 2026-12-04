@@ -3,12 +3,12 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import test from "node:test";
 
-const appDir = dirname(fileURLToPath(import.meta.url));
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 async function waitForHealth(url, child) {
   const deadline = Date.now() + 8_000;
