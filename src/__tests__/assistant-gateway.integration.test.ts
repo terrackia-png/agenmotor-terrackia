@@ -154,6 +154,7 @@ describe("AssistantGateway HTTP integration", () => {
       text: "Veo una imagen de prueba.",
       model: "local-vision-test",
       provider: "local-vision",
+      queued: false,
     });
     expect(visionFetch).toHaveBeenCalledOnce();
     expect(inferenceChat).not.toHaveBeenCalled();
