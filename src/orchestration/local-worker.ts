@@ -72,9 +72,9 @@ const PROTECTED_WORKSPACE_WRITE_DIRECTORIES = new Set([
 export function isSafeWorkspaceFileMetadata(stats: {
   isFile(): boolean;
   isSymbolicLink(): boolean;
-  nlink: number;
+  nlink: number | bigint;
 }): boolean {
-  return stats.isFile() && !stats.isSymbolicLink() && stats.nlink === 1;
+  return stats.isFile() && !stats.isSymbolicLink() && (stats.nlink === 1 || stats.nlink === 1n);
 }
 
 /** Reject symlinks in every path component before a worker reads a workspace file. */
