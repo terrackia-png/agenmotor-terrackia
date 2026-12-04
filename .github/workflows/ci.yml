@@ -47,7 +47,7 @@ jobs:
 
   build-and-test:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && github.event_name != 'push'
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref != 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -82,7 +82,7 @@ jobs:
 
   windows-node24-sqlite:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && github.event_name != 'push'
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref != 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -117,7 +117,7 @@ jobs:
 
   terrackia-bridge-ui:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && github.event_name != 'push'
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref != 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -144,7 +144,7 @@ jobs:
 
   security-audit:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && github.event_name != 'push'
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref != 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -170,7 +170,7 @@ jobs:
 
   qwen-constructor-ui:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && github.event_name != 'push'
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref != 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
