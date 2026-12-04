@@ -334,3 +334,13 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 ### Seguridad
 
 - [VERIFICADO] Se preservan aprobaciones humanas y Zero-Spend. No se tocaron secretos, permisos ni configuración administrativa.
+
+
+## 2026-12-04 — Evidencia adicional de CI y revisión de roles
+
+- [VERIFICADO] Reconsultados PR #16 y #17: siguen abiertas, en borrador y sin merge, con heads `be3057ea5c3ea43c0f90e5189dcd3f181c99e406` y `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`; bases y cadena apilada conservan el destino solicitado.
+- [VERIFICADO] Se encontraron runs adicionales: #16 [43687312832](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687312832) y #17 [43763251451](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43763251451). Los diez jobs concluyeron failure con `runner_id=0`, nombre de runner vacío y cero pasos. No cuentan como CI ejecutada.
+- [VERIFICADO] Reinspeccionados `scripts/start-terrackia.ps1` y `src/agent/tools.ts` en el head #17: launcher configura Qwen local; el agente principal conserva `write_file` directo hacia `writeWorkspaceFile`, una brecha frente al rol de TERRY como asesor/puente y Qwen como constructor.
+- [BLOQUEADO] Continúan pendientes la integración de ambos PR, CI verde ejecutada, retiro/encaminamiento de la escritura directa de TERRY, rechazo canónico `blocked` desde la UI, protección de borradores y cobertura negativa individual completa de Zero-Spend.
+- [NO PROBADO] No se ejecutaron pruebas en PC, PowerShell, Kaggle ni las dos T4.
+- [VERIFICADO] Se actualizaron únicamente los documentos de seguimiento. No se tocaron código de producto, ramas de desarrollo, secretos, permisos ni configuración administrativa; no hubo merge, despliegue ni operaciones externas/financieras.
