@@ -43,7 +43,7 @@ jobs:
 
   build-and-test:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/fix/terry-worker-e2e-20261128')
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -72,7 +72,7 @@ jobs:
 
   security-audit:
     needs: refresh-dependency-lock
-    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/fix/terry-worker-e2e-20261128')
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
