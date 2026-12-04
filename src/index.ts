@@ -22,8 +22,9 @@ import {
 } from "./heartbeat/config.js";
 import { consumeNextWakeEvent, insertWakeEvent } from "./state/database.js";
 import { runAgentLoop } from "./agent/loop.js";
+import type { LocalWorkerPool } from "./orchestration/local-worker.js";
 import { AssistantGateway } from "./assistant/gateway.js";
-import { JarvisBridge } from "./orchestration/jarvis-bridge.js";
+import { TerryBridge } from "./orchestration/terry-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { loadSkills } from "./skills/loader.js";
@@ -225,30 +226,30 @@ async function run(): Promise<void> {
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
 
-  // Local-only JARVIS gets a persistent random API secret on first startup.
-  // The secret stays on this machine and is never sent to Conway or committed.
-  if (localOnly && !process.env.JARVIS_SECURE_TOKEN) {
-    const secretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
+  // Preserve existing local secrets while migrating their canonical Terry name.
+  if (localOnly) {
+    const secretPath = path.join(getAutomatonDir(), "terry-secure-token");
+    const legacySecretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
     fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: 0o700 });
-    let secureToken: string;
-    if (fs.existsSync(secretPath)) {
-      secureToken = fs.readFileSync(secretPath, "utf8").trim();
-      if (!/^[a-f0-9]{64}$/i.test(secureToken)) {
-        throw new Error("Invalid local JARVIS token file. Remove it and restart to regenerate.");
-      }
-    } else {
-      secureToken = randomBytes(32).toString("hex");
+    let secureToken = process.env.TERRY_SECURE_TOKEN || process.env.JARVIS_SECURE_TOKEN || "";
+    if (!secureToken && fs.existsSync(secretPath)) secureToken = fs.readFileSync(secretPath, "utf8").trim();
+    if (!secureToken && fs.existsSync(legacySecretPath)) secureToken = fs.readFileSync(legacySecretPath, "utf8").trim();
+    if (!secureToken) secureToken = randomBytes(32).toString("hex");
+    if (!/^[a-f0-9]{64}$/i.test(secureToken)) {
+      throw new Error("Invalid local Terry token. Check the current or legacy token file and restart.");
+    }
+    if (!fs.existsSync(secretPath)) {
       fs.writeFileSync(secretPath, secureToken + "\n", { encoding: "utf8", mode: 0o600, flag: "wx" });
     }
-    process.env.JARVIS_SECURE_TOKEN = secureToken;
-    logger.info(`JARVIS API token initialized locally at ${secretPath}; use its contents as the gateway Bearer token.`);
+    process.env.TERRY_SECURE_TOKEN = secureToken;
+    logger.info(`Terry API token initialized locally at ${secretPath}; existing token material was preserved.`);
   }
 
-  // A fresh local database needs an active goal before JARVIS can enqueue tasks.
+  // A fresh local database needs an active goal before Terry can enqueue tasks.
   if (localOnly && db.raw.prepare("SELECT id FROM goals WHERE status = 'active' LIMIT 1").get() === undefined) {
     db.raw.prepare(
       "INSERT INTO goals (id, title, description, status, created_at) VALUES (?, ?, ?, 'active', datetime('now'))",
-    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de JARVIS.");
+    ).run("goal_local_default", "Agenmotor local", "Objetivo local predeterminado para las tareas de Terry.");
   }
 
   // One Qwen-only inference client is shared by the main agent, orchestrator,
@@ -366,15 +367,45 @@ async function run(): Promise<void> {
     logger.info("Local-only mode: remote-sandbox state versioning is disabled.");
   }
 
-  // Start the local assistant API. Optional speech/vision adapters remain
-  // disabled until local Whisper, TTS, or vision endpoints are configured.
+  // Perception wakes the sleeping runtime immediately instead of waiting for
+  // the general heartbeat polling interval.
+  let perceptionWakePending = false;
+  let perceptionWakeResolver: (() => void) | undefined;
+  const notifyPerceptionWake = () => {
+    perceptionWakePending = true;
+    perceptionWakeResolver?.();
+  };
+  const waitForPerceptionWake = (timeoutMs: number): Promise<boolean> => {
+    if (perceptionWakePending && !db.getKV("terry_perception_latest") && !db.getKV("jarvis_perception_latest")) {
+      // The active agent loop already consumed this observation.
+      perceptionWakePending = false;
+    }
+    if (perceptionWakePending) {
+      perceptionWakePending = false;
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (woke: boolean) => {
+        if (timer) clearTimeout(timer);
+        perceptionWakeResolver = undefined;
+        if (woke) perceptionWakePending = false;
+        resolve(woke);
+      };
+      perceptionWakeResolver = () => finish(true);
+      timer = setTimeout(() => finish(false), timeoutMs);
+    });
+  };
+
+  // Start Terry local speech/vision adapters and connect perception to the runtime.
   let assistantGateway: AssistantGateway | undefined;
   try {
     assistantGateway = new AssistantGateway({
       inference: unifiedInference,
       db,
       host: resolveAssistantApiHost(),
-      jarvisBridge: new JarvisBridge({ db: db.raw }),
+      terryBridge: new TerryBridge({ db: db.raw }),
+      onWake: notifyPerceptionWake,
     });
     const assistantStatus = await assistantGateway.start();
     logger.info(
@@ -410,12 +441,21 @@ async function run(): Promise<void> {
     logger.info("Local-only mode: remote heartbeat tasks are disabled.");
   }
 
+  // Keep the active local pool reachable by the process-level shutdown handler.
+  let activeLocalWorkerPool: LocalWorkerPool | undefined;
+
   // Handle graceful shutdown
   const shutdown = () => {
     logger.info(`[${new Date().toISOString()}] Shutting down...`);
     heartbeat.stop();
     db.setAgentState("sleeping");
     void (async () => {
+      try {
+        await activeLocalWorkerPool?.shutdown();
+        logger.info("Local workers stopped and drained.");
+      } catch (error) {
+        logger.warn(`Local worker shutdown warning: ${error instanceof Error ? error.message : String(error)}`);
+      }
       try {
         await assistantGateway?.stop();
       } catch (error) {
@@ -462,6 +502,9 @@ async function run(): Promise<void> {
             `[${new Date().toISOString()}] Turn ${turn.id}: ${turn.toolCalls.length} tools, ${turn.tokenUsage.totalTokens} tokens`,
           );
         },
+        onWorkerPoolReady: (pool) => {
+          activeLocalWorkerPool = pool;
+        },
       });
 
       // Agent loop exited (sleeping or dead)
@@ -489,10 +532,11 @@ async function run(): Promise<void> {
         const checkInterval = Math.min(sleepMs, 30_000);
         let slept = 0;
         while (slept < sleepMs) {
-          await sleep(checkInterval);
-          slept += checkInterval;
+          const wokeByPerception = await waitForPerceptionWake(checkInterval);
+          if (!wokeByPerception) slept += checkInterval;
 
-          // Phase 1.1: Check for wake events from wake_events table (atomic consume)
+          // Wake events are consumed atomically; sensory payload is separately
+          // coalesced in SQLite and consumed by runAgentLoop on the next cycle.
           const wakeEvent = consumeNextWakeEvent(db.raw);
           if (wakeEvent) {
             logger.info(

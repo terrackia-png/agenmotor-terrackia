@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { isLocalOnlyMode, resolveAssistantApiHost } from "../runtime/local-mode.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isLocalOnlyMode, resolveAssistantApiHost, isToolExecutionEnabled, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 
 describe("local-only runtime mode", () => {
   const previous = process.env.AGENMOTOR_LOCAL_ONLY;
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     if (previous === undefined) delete process.env.AGENMOTOR_LOCAL_ONLY;
     else process.env.AGENMOTOR_LOCAL_ONLY = previous;
   });
@@ -39,21 +40,41 @@ describe("local-only runtime mode", () => {
 });
 
 describe("local worker execution gate", () => {
-  it("keeps workers disabled in local-only mode by default", async () => {
-    const { isWorkerExecutionEnabled } = await import("../runtime/local-mode.js");
-    expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(false);
+  it("enables workers behind central authorization in local-only mode", () => {
+    expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(true);
   });
 
-  it("requires explicit Phase 2 opt-in in local-only mode", async () => {
-    const { isWorkerExecutionEnabled } = await import("../runtime/local-mode.js");
+  it("does not use environment overrides to weaken worker authorization", () => {
     expect(isWorkerExecutionEnabled({
       AGENMOTOR_LOCAL_ONLY: "1",
       AGENMOTOR_WORKERS_ENABLED: "1",
     } as NodeJS.ProcessEnv)).toBe(true);
   });
 
-  it("preserves standard runtime behavior outside local-only mode", async () => {
-    const { isWorkerExecutionEnabled } = await import("../runtime/local-mode.js");
+  it.each(["1", "true", "yes"])("keeps central authorization independent of worker env overrides (%s)", (enabled) => {
+    expect(isWorkerExecutionEnabled({
+      AGENMOTOR_LOCAL_ONLY: "1",
+      AGENMOTOR_WORKERS_ENABLED: enabled,
+    } as NodeJS.ProcessEnv)).toBe(true);
+  });
+
+  it("allows the worker pool in local-only mode after central authorization is enabled", () => {
+    expect(isWorkerExecutionEnabled({ AGENMOTOR_LOCAL_ONLY: "1" } as NodeJS.ProcessEnv)).toBe(true);
+  });
+
+  it("keeps the legacy broad tool gate closed in local-only mode", () => {
+    expect(isToolExecutionEnabled({
+      AGENMOTOR_LOCAL_ONLY: "1",
+      AGENMOTOR_TOOLS_ENABLED: "1",
+      AGENMOTOR_TOOL_EXECUTION_ENABLED: "true",
+    } as NodeJS.ProcessEnv)).toBe(false);
+  });
+
+  it("allows tool execution in standard mode", () => {
+    expect(isToolExecutionEnabled({} as NodeJS.ProcessEnv)).toBe(true);
+  });
+
+  it("preserves standard runtime behavior outside local-only mode", () => {
     expect(isWorkerExecutionEnabled({} as NodeJS.ProcessEnv)).toBe(true);
   });
 });

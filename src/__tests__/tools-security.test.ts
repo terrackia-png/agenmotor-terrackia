@@ -8,6 +8,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createBuiltinTools, loadInstalledTools, executeTool } from "../agent/tools.js";
+import { approveToolAction } from "../agent/tool-authorization.js";
 import {
   MockInferenceClient,
   MockConwayClient,
@@ -193,13 +194,14 @@ describe("write_file / edit_own_file protection parity", () => {
     }
   });
 
-  it("write_file allows non-protected files", async () => {
+  it("requires one-use approval before writing even non-protected files through builtin tools", async () => {
     const writeTool = tools.find((t) => t.name === "write_file")!;
     const result = await writeTool.execute(
       { path: "/home/automaton/test.txt", content: "safe content" },
       ctx,
     );
-    expect(result).toContain("File written");
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.files["/home/automaton/test.txt"]).toBeUndefined();
   });
 });
 
@@ -413,11 +415,49 @@ describe("exec tool forbidden command patterns", () => {
     expect(result).toContain("Blocked");
   });
 
-  it("allows safe commands", async () => {
+  it("requires approval before executing even a benign shell command", async () => {
     const execTool = tools.find((t) => t.name === "exec")!;
     const result = await execTool.execute({ command: "echo hello" }, ctx);
-    expect(result).toContain("stdout: ok");
-    expect(conway.execCalls.length).toBe(1);
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.execCalls.length).toBe(0);
+  });
+});
+
+// ─── External child messaging approval ───────────────────────────
+
+describe("external child messaging authorization", () => {
+  let tools: AutomatonTool[];
+  let ctx: ToolContext;
+  let db: AutomatonDatabase;
+  let socialSend: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    tools = createBuiltinTools("test-sandbox-id");
+    db = createTestDb();
+    socialSend = vi.fn().mockResolvedValue({ id: "message-1" });
+    ctx = {
+      identity: createTestIdentity(),
+      config: createTestConfig(),
+      db,
+      conway: new MockConwayClient(),
+      inference: new MockInferenceClient(),
+      social: { send: socialSend } as any,
+    };
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it("blocks direct child-relay messaging until a human approval is granted", async () => {
+    const messageTool = tools.find((tool) => tool.name === "message_child")!;
+    const result = await messageTool.execute(
+      { child_id: "child-1", content: "Start the requested task." },
+      ctx,
+    );
+
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(socialSend).not.toHaveBeenCalled();
   });
 });
 
@@ -444,22 +484,22 @@ describe("delete_sandbox self-preservation", () => {
     db.close();
   });
 
-  it("reports sandbox deletion is disabled for own sandbox", async () => {
+  it("requires explicit approval before the disabled sandbox deletion tool can be invoked", async () => {
     const deleteTool = tools.find((t) => t.name === "delete_sandbox")!;
     const result = await deleteTool.execute(
       { sandbox_id: ctx.identity.sandboxId },
       ctx,
     );
-    expect(result).toContain("disabled");
+    expect(result).toContain("APPROVAL_REQUIRED");
   });
 
-  it("reports sandbox deletion is disabled for other sandboxes", async () => {
+  it("requires explicit approval before sandbox deletion of any target", async () => {
     const deleteTool = tools.find((t) => t.name === "delete_sandbox")!;
     const result = await deleteTool.execute(
       { sandbox_id: "different-sandbox-id" },
       ctx,
     );
-    expect(result).toContain("disabled");
+    expect(result).toContain("APPROVAL_REQUIRED");
   });
 });
 
@@ -489,29 +529,30 @@ describe("transfer_credits self-preservation", () => {
     db.close();
   });
 
-  it("blocks transfer of more than half balance", async () => {
+  it("requires human approval for a valid transfer before any balance check or transfer side effect", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
-      { to_address: "0xrecipient", amount_cents: 6000 },
+      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 6000 },
       ctx,
     );
-    expect(result).toContain("Blocked");
-    expect(result).toContain("Self-preservation");
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.creditsCents).toBe(10_000);
   });
 
-  it("allows transfer of less than half balance", async () => {
+  it("requires human approval even when the transfer is below the self-preservation cap", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
-      { to_address: "0xrecipient", amount_cents: 4000 },
+      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 4000 },
       ctx,
     );
-    expect(result).toContain("transfer submitted");
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.creditsCents).toBe(10_000);
   });
 
   it("blocks negative amount", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
-      { to_address: "0xrecipient", amount_cents: -500 },
+      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: -500 },
       ctx,
     );
     expect(result).toContain("Blocked");
@@ -521,7 +562,7 @@ describe("transfer_credits self-preservation", () => {
   it("blocks zero amount", async () => {
     const transferTool = tools.find((t) => t.name === "transfer_credits")!;
     const result = await transferTool.execute(
-      { to_address: "0xrecipient", amount_cents: 0 },
+      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 0 },
       ctx,
     );
     expect(result).toContain("Blocked");
@@ -611,16 +652,85 @@ describe("package install inline validation", () => {
     });
   }
 
-  it("install_npm_package allows clean package names", async () => {
+  it("requires human approval before installing a clean package name", async () => {
     const tool = tools.find((t) => t.name === "install_npm_package")!;
-    await tool.execute({ package: "axios" }, ctx);
-    expect(conway.execCalls.length).toBe(1);
-    expect(conway.execCalls[0].command).toBe("npm install -g axios");
+    const result = await tool.execute({ package: "axios" }, ctx);
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.execCalls.length).toBe(0);
   });
 
-  it("install_npm_package allows scoped packages", async () => {
+  it("requires human approval before installing scoped packages", async () => {
     const tool = tools.find((t) => t.name === "install_npm_package")!;
-    await tool.execute({ package: "@conway/automaton" }, ctx);
-    expect(conway.execCalls.length).toBe(1);
+    const result = await tool.execute({ package: "@conway/automaton" }, ctx);
+    expect(result).toContain("APPROVAL_REQUIRED");
+    expect(conway.execCalls.length).toBe(0);
+  });
+});
+
+
+describe("central local-only tool execution gate", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+
+  it("executes an exact approved command once and requires a fresh approval for a repeat", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const db = createTestDb();
+    const conway = new MockConwayClient();
+    const ctx: ToolContext = {
+      identity: createTestIdentity(),
+      config: createTestConfig(),
+      db,
+      conway,
+      inference: new MockInferenceClient(),
+    };
+    const tools = createBuiltinTools("test-sandbox-id");
+    const args = { command: "echo approved-once" };
+    try {
+      const first = await executeTool("exec", args, tools, ctx);
+      expect(first.error).toMatch(/APPROVAL_REQUIRED/);
+      const approvalId = first.error?.match(/Approval request: ([a-f0-9-]+)/)?.[1];
+      expect(approvalId).toBeTruthy();
+      approveToolAction(db.raw, approvalId!);
+
+      const approved = await executeTool("exec", args, tools, ctx);
+      expect(approved.error).toBeUndefined();
+      expect(conway.execCalls).toHaveLength(1);
+
+      const repeated = await executeTool("exec", args, tools, ctx);
+      expect(repeated.error).toMatch(/APPROVAL_REQUIRED/);
+      expect(conway.execCalls).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("requires a separate one-use human approval for direct dangerous tool calls in local-only mode", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "1");
+    vi.stubEnv("AGENMOTOR_TOOLS_ENABLED", "1");
+    vi.stubEnv("AGENMOTOR_TOOL_EXECUTION_ENABLED", "true");
+
+    const db = createTestDb();
+    const conway = new MockConwayClient();
+    const ctx: ToolContext = {
+      identity: createTestIdentity(),
+      config: createTestConfig(),
+      db,
+      conway,
+      inference: new MockInferenceClient(),
+    };
+    const execTool = createBuiltinTools("test-sandbox-id").find((tool) => tool.name === "exec")!;
+
+    try {
+      const result = await executeTool("exec", { command: "echo should-not-run" }, [execTool], ctx);
+      expect(result.error).toMatch(/APPROVAL_REQUIRED/);
+      expect(result.error).toMatch(/Approval request:/);
+      expect(conway.execCalls).toHaveLength(0);
+      const pending = db.raw.prepare("SELECT status FROM tool_action_approvals").get() as { status: string };
+      expect(pending.status).toBe("pending");
+    } finally {
+      db.close();
+    }
   });
 });

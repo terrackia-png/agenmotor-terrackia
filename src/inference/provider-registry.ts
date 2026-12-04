@@ -478,9 +478,15 @@ export class ProviderRegistry {
 
   private buildResolvedModel(provider: ProviderConfig, model: ModelConfig): ResolvedModel {
     const apiKey = this.resolveApiKey(provider);
+    const isLocalProvider = provider.id === "local";
+    const configuredTimeout = Number(process.env.QWEN_REQUEST_TIMEOUT_MS);
+    const localTimeout = Number.isFinite(configuredTimeout) && configuredTimeout >= 1_000
+      ? Math.min(Math.floor(configuredTimeout), 600_000)
+      : 120_000;
     const client = new OpenAI({
       apiKey,
       baseURL: provider.baseUrl,
+      ...(isLocalProvider ? { timeout: localTimeout, maxRetries: 0 } : {}),
     });
 
     return {

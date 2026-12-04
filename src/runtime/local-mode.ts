@@ -1,8 +1,8 @@
 /**
  * Explicit runtime mode switches.
  *
- * Local-only mode must be opt-in: ordinary --run behavior remains unchanged.
- * It is intended for local Qwen/llama.cpp inference with no Conway API key.
+ * Local-only mode is opt-in. Local workers are enabled only because their
+ * tool surface is now mediated by the central approval and workspace guards.
  */
 export function isLocalOnlyMode(env: NodeJS.ProcessEnv = process.env): boolean {
   const value = env.AGENMOTOR_LOCAL_ONLY?.trim().toLowerCase();
@@ -19,12 +19,20 @@ export function resolveAssistantApiHost(env: NodeJS.ProcessEnv = process.env): s
 }
 
 /**
- * Worker/orchestrator execution is deliberately held during local-only Phase 1.
- * Phase 2 requires an explicit opt-in after JARVIS task approval is verified.
- * The standard runtime keeps its existing behavior.
+ * Local workers may run in local-only mode now that every worker tool is
+ * routed through the central authorization ledger. Shell execution requires
+ * a one-use human approval; workspace file writes remain path-confined.
  */
 export function isWorkerExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  // Workers are deliberately disabled in local-only mode. An environment
-  // variable must not bypass missing tool authorization or sandboxing.
+  // Worker tools are now guarded individually by the central authorization layer.
+  // No environment variable can disable those per-action checks.
+  return true;
+}
+
+/**
+ * Legacy broad tool gate. Callers must use the central tool authorization
+ * module for least-privilege local actions and one-use approvals.
+ */
+export function isToolExecutionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return !isLocalOnlyMode(env);
 }

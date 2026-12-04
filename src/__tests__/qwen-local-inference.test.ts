@@ -4,12 +4,18 @@ import path from "node:path";
 import { ProviderRegistry } from "../inference/provider-registry.js";
 
 const previousCredits = process.env.AUTOMATON_CREDITS_BALANCE;
+const previousTimeout = process.env.QWEN_REQUEST_TIMEOUT_MS;
 
 afterEach(() => {
   if (previousCredits === undefined) {
     delete process.env.AUTOMATON_CREDITS_BALANCE;
   } else {
     process.env.AUTOMATON_CREDITS_BALANCE = previousCredits;
+  }
+  if (previousTimeout === undefined) {
+    delete process.env.QWEN_REQUEST_TIMEOUT_MS;
+  } else {
+    process.env.QWEN_REQUEST_TIMEOUT_MS = previousTimeout;
   }
 });
 
@@ -42,5 +48,23 @@ describe("Qwen local inference provider", () => {
 
     expect(resolved.provider.id).toBe("local");
     expect(resolved.provider.baseUrl).toMatch(/127\.0\.0\.1:8080\/v1$/);
+  });
+
+  it("uses bounded local request timeouts and disables automatic retries", () => {
+    delete process.env.QWEN_REQUEST_TIMEOUT_MS;
+    const defaultClient = createLocalRegistry().resolveModel("reasoning").client;
+    expect(defaultClient.timeout).toBe(120_000);
+    expect(defaultClient.maxRetries).toBe(0);
+
+    process.env.QWEN_REQUEST_TIMEOUT_MS = "999999";
+    const cappedClient = createLocalRegistry().resolveModel("reasoning").client;
+    expect(cappedClient.timeout).toBe(600_000);
+    expect(cappedClient.maxRetries).toBe(0);
+  });
+
+  it("falls back to a safe timeout for invalid local timeout configuration", () => {
+    process.env.QWEN_REQUEST_TIMEOUT_MS = "not-a-number";
+    const client = createLocalRegistry().resolveModel("reasoning").client;
+    expect(client.timeout).toBe(120_000);
   });
 });

@@ -75,12 +75,12 @@ When `ASSISTANT_API_TOKEN` is set, send `Authorization: Bearer <token>` on POST 
 The gateway supplies the backend contract and local adapters. A microphone/speaker UI, a selected licensed voice, and local Whisper/TTS/Vision model installation remain separate integration/deployment steps. The API reports these optional services as unconfigured until their local endpoints are provided.
 
 
-## JARVIS task and approval API
+## Terry task and approval API
 
-Task endpoints are available only when the runtime wires a `JarvisBridge` and
-`JARVIS_SECURE_TOKEN` is configured. Requests must also pass the gateway bearer
+Task endpoints are available only when the runtime wires a `TerryBridge` and
+`TERRY_SECURE_TOKEN` is configured. Requests must also pass the gateway bearer
 authentication. If `ASSISTANT_API_TOKEN` is not set, the gateway uses
-`JARVIS_SECURE_TOKEN` as its bearer token.
+`TERRY_SECURE_TOKEN` as its bearer token.
 
 - `GET /v1/goals` — list up to 100 active goals (including the local default goal on a fresh local profile).
 - `GET /v1/tasks` — list the latest 100 tasks and their states.
@@ -100,11 +100,25 @@ worker. Only a separate human approval moves a task from `awaiting_approval` to
 before worker execution is considered verified.
 
 
-## First-run local JARVIS setup
+## First-run local Terry setup
 
 In `--run-local` mode, the runtime creates an active default goal
 (`goal_local_default`) when the database has no active goals. It also creates
-a random 256-bit JARVIS API token on first startup and stores it in
-`~/.automaton/jarvis-secure-token`. The token is reused on later starts and is
-not logged or sent to a remote service. Use the file contents as the gateway
-Bearer token. An explicitly supplied `JARVIS_SECURE_TOKEN` takes precedence.
+a random 256-bit Terry API token on first startup and stores it in
+`~/.automaton/terry-secure-token`. The token is reused on later starts and is not logged or sent to a remote service. Use the file contents as the gateway Bearer token. `ASSISTANT_API_TOKEN` is the gateway bearer token when configured; otherwise the gateway uses `TERRY_SECURE_TOKEN` (or the legacy `JARVIS_SECURE_TOKEN` fallback). The bridge uses `TERRY_SECURE_TOKEN`. Existing `JARVIS_SECURE_TOKEN` values and `jarvis-secure-token` files are accepted as migration inputs and copied to the Terry token file without rotation.
+
+
+## Cliente local Terry para Windows
+
+El cliente de consola PowerShell se encuentra en `apps/terry-windows/terry.ps1`. Solo se conecta a HTTP loopback en 127.0.0.1, localhost o ::1. Lee el token desde TERRY_SECURE_TOKEN, ASSISTANT_API_TOKEN o el archivo local de Terry; existe lectura de compatibilidad temporal para el archivo/token anterior. La captura de micrófono usa FFmpeg (DirectShow), la pantalla usa Windows Forms/System.Drawing y la reproducción usa el WAV devuelto por /v1/speech.
+
+La transcripción de audio se envía a /v1/perception/audio, que encola la observación para el ciclo del agente. Después, el cliente usa /v1/chat para generar una respuesta conversacional y /v1/speech para reproducirla; /v1/chat no ejecuta herramientas ni concede aprobaciones. Las capturas visuales se envían a /v1/perception/screenshot. El usuario inicia y detiene explícitamente el cliente; no se instala como servicio ni se inicia automáticamente con Windows.
+
+La captura visual es opt-in. Las imágenes se reducen a un máximo de 1280 px, se codifican como JPEG y se envían al servicio de visión local. El cliente no archiva los archivos de audio o imagen y elimina los temporales tras cada operación. La instalación/configuración de Whisper, visión y TTS sigue siendo responsabilidad del despliegue local.
+
+
+## SQLite identity migration
+
+On startup, `TerryBridge` creates `terry_approval_tokens` and checks for the prior approval table. If the legacy table exists, its task IDs, token hashes, expiry times, and consumed timestamps are copied inside one SQLite transaction before the old table is dropped. If both tables contain the same task ID, the migration keeps the canonical row's hash, uses the earlier expiry, and preserves a consumed timestamp from either row. A failed migration rolls back rather than partially moving the approval state.
+
+The perception queue similarly writes to `terry_perception_latest` and `terry_perception`. A pending context under the former key/source is still consumed and marked complete, preventing observations from being lost during an upgrade.

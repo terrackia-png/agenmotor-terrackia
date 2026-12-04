@@ -7,7 +7,10 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
-import { JarvisBridge } from "../orchestration/jarvis-bridge.js";
+import { TerryBridge } from "../orchestration/terry-bridge.js";
+import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
+import { insertWakeEvent } from "../state/database.js";
+import { queuePerception } from "./perception.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -21,7 +24,8 @@ export interface AssistantGatewayOptions {
   port?: number;
   token?: string;
   fetcher?: typeof fetch;
-  jarvisBridge?: JarvisBridge;
+  terryBridge?: TerryBridge;
+  onWake?: () => void;
 }
 
 interface JsonBody {
@@ -36,6 +40,7 @@ export interface AssistantGatewayStatus {
   speechSynthesisConfigured: boolean;
   visionConfigured: boolean;
   webResearchConfigured: boolean;
+  perceptionPipelineConfigured: boolean;
 }
 
 export function buildAssistantSystemPrompt(): string {
@@ -115,7 +120,8 @@ export class AssistantGateway {
   private readonly port: number;
   private readonly token?: string;
   private readonly fetcher: typeof fetch;
-  private readonly jarvisBridge?: JarvisBridge;
+  private readonly terryBridge?: TerryBridge;
+  private readonly onWake?: () => void;
   private server?: Server;
 
   constructor(options: AssistantGatewayOptions) {
@@ -123,9 +129,10 @@ export class AssistantGateway {
     this.db = options.db;
     this.host = options.host || process.env.ASSISTANT_API_HOST || "127.0.0.1";
     this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
-    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
+    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.TERRY_SECURE_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
     this.fetcher = options.fetcher || fetch;
-    this.jarvisBridge = options.jarvisBridge;
+    this.terryBridge = options.terryBridge;
+    this.onWake = options.onWake;
 
     // Port 0 asks the operating system for an ephemeral port; useful for safe tests.
     if (!Number.isInteger(this.port) || this.port < 0 || this.port > 65535) {
@@ -173,6 +180,7 @@ export class AssistantGateway {
       speechSynthesisConfigured: Boolean(process.env.TTS_BASE_URL),
       visionConfigured: Boolean(process.env.VISION_BASE_URL && process.env.VISION_MODEL),
       webResearchConfigured: Boolean(process.env.SEARXNG_BASE_URL),
+      perceptionPipelineConfigured: Boolean(process.env.WHISPER_BASE_URL || (process.env.VISION_BASE_URL && process.env.VISION_MODEL)),
     };
   }
 
@@ -233,6 +241,12 @@ export class AssistantGateway {
         this.listGoals(response);
       } else if (method === "GET" && pathname === "/v1/tasks") {
         this.listTasks(response);
+      } else if (method === "GET" && pathname === "/v1/tool-approvals") {
+        this.listToolApprovals(response);
+      } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\/approve$/i.test(pathname)) {
+        await this.approveToolAction(request, response, pathname.split("/")[3]);
+      } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\/reject$/i.test(pathname)) {
+        await this.rejectToolAction(request, response, pathname.split("/")[3]);
       } else if (method === "GET" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+$/.test(pathname)) {
         this.getTask(response, pathname.split("/").pop()!);
       } else if (method === "POST" && pathname === "/v1/tasks") {
@@ -247,10 +261,14 @@ export class AssistantGateway {
         await this.chat(request, response);
       } else if (pathname === "/v1/transcribe") {
         await this.transcribe(request, response);
+      } else if (pathname === "/v1/perception/audio") {
+        await this.transcribe(request, response, true);
       } else if (pathname === "/v1/speech") {
         await this.speech(request, response);
       } else if (pathname === "/v1/vision") {
         await this.vision(request, response);
+      } else if (pathname === "/v1/perception/vision" || pathname === "/v1/perception/screenshot") {
+        await this.vision(request, response, true);
       } else if (pathname === "/v1/research") {
         await this.research(request, response);
       } else {
@@ -259,27 +277,58 @@ export class AssistantGateway {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const status = message === "REQUEST_TOO_LARGE" ? 413
-        : message.startsWith("CAPABILITY_NOT_CONFIGURED") || message === "JARVIS_NOT_CONFIGURED" ? 503
+        : message.startsWith("CAPABILITY_NOT_CONFIGURED") || message === "TERRY_NOT_CONFIGURED" ? 503
         : message.startsWith("INVALID_") ? 400
-        : message.startsWith("JARVIS_UNAUTHORIZED") ? 401
+        : message.startsWith("TERRY_UNAUTHORIZED") ? 401
         : message.includes("NOT_FOUND") ? 404
-        : message.includes("AWAITING_APPROVAL") || message.includes("DUPLICATE_TASK") ? 409
+        : message.includes("AWAITING_APPROVAL") || message.includes("DUPLICATE_TASK") || message.includes("TOOL_APPROVAL_NOT_PENDING") ? 409
         : message.includes("EXPIRED") ? 410
-        : message.startsWith("JARVIS_") || message.startsWith("TERRACKIA_") ? 400
+        : message.startsWith("TOOL_APPROVALS_NOT_CONFIGURED") ? 503
+        : message.startsWith("TOOL_APPROVAL_") || message.startsWith("TERRY_") || message.startsWith("TERRACKIA_") ? 400
         : 502;
       writeJson(response, status, { error: message });
     }
   }
 
-  private requireJarvisBridge(): JarvisBridge {
-    if (!this.jarvisBridge || !process.env.JARVIS_SECURE_TOKEN) {
-      throw new Error("JARVIS_NOT_CONFIGURED");
+  private requireTerryBridge(): TerryBridge {
+    if (!this.terryBridge || !(process.env.TERRY_SECURE_TOKEN || process.env.JARVIS_SECURE_TOKEN)) {
+      throw new Error("TERRY_NOT_CONFIGURED");
     }
-    return this.jarvisBridge;
+    return this.terryBridge;
+  }
+
+  private requireToolApprovalChannel(): void {
+    if (!this.token) throw new Error("TOOL_APPROVALS_NOT_CONFIGURED: authenticated API token required");
+  }
+
+  private listToolApprovals(response: ServerResponse): void {
+    this.requireToolApprovalChannel();
+    writeJson(response, 200, { approvals: listToolApprovals(this.db.raw) });
+  }
+
+  private async approveToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string): Promise<void> {
+    this.requireToolApprovalChannel();
+    const body = await readJson(request);
+    if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
+    const approval = approveToolAction(this.db.raw, approvalId);
+    insertWakeEvent(this.db.raw, "tool_approval", `Human approved ${approval.toolName}`, {
+      approvalId,
+      taskId: approval.taskId,
+    });
+    writeJson(response, 200, { approval, message: "One-use approval granted for the exact recorded action; waiting agents have been signalled." });
+  }
+
+  private async rejectToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string): Promise<void> {
+    this.requireToolApprovalChannel();
+    const body = await readJson(request);
+    if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
+    rejectToolAction(this.db.raw, approvalId);
+    insertWakeEvent(this.db.raw, "tool_approval", "Human rejected a pending tool action", { approvalId });
+    writeJson(response, 200, { approvalId, status: "rejected" });
   }
 
   private listGoals(response: ServerResponse): void {
-    this.requireJarvisBridge();
+    this.requireTerryBridge();
     const rows = this.db.raw.prepare(
       "SELECT id, title, description, status, created_at AS createdAt, deadline FROM goals WHERE status = 'active' ORDER BY created_at DESC LIMIT 100",
     ).all();
@@ -287,7 +336,7 @@ export class AssistantGateway {
   }
 
   private listTasks(response: ServerResponse): void {
-    this.requireJarvisBridge();
+    this.requireTerryBridge();
     const rows = this.db.raw.prepare(
       "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt FROM task_graph ORDER BY created_at DESC LIMIT 100",
     ).all();
@@ -295,11 +344,11 @@ export class AssistantGateway {
   }
 
   private getTask(response: ServerResponse, taskId: string): void {
-    this.requireJarvisBridge();
+    this.requireTerryBridge();
     const task = this.db.raw.prepare(
       "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt FROM task_graph WHERE id = ?",
     ).get(taskId);
-    if (!task) throw new Error("JARVIS_TASK_NOT_FOUND");
+    if (!task) throw new Error("TERRY_TASK_NOT_FOUND");
     writeJson(response, 200, { task });
   }
 
@@ -311,8 +360,8 @@ export class AssistantGateway {
     }
     const metadata = body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)
       ? body.metadata as Record<string, unknown> : undefined;
-    const result = await this.requireJarvisBridge().submitTask({
-      token: process.env.JARVIS_SECURE_TOKEN!,
+    const result = await this.requireTerryBridge().submitTask({
+      token: (process.env.TERRY_SECURE_TOKEN ?? process.env.JARVIS_SECURE_TOKEN)!,
       goalId: body.goalId,
       title: body.title.trim(),
       agentRole: typeof body.agentRole === "string" ? body.agentRole.slice(0, 80) : undefined,
@@ -331,13 +380,13 @@ export class AssistantGateway {
 
   private async approveTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
-    const result = this.requireJarvisBridge().approveTask(taskId, token);
+    const result = this.requireTerryBridge().approveTask(taskId, token);
     writeJson(response, 200, result);
   }
 
   private async rejectTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
-    const result = this.requireJarvisBridge().rejectTask(taskId, token);
+    const result = this.requireTerryBridge().rejectTask(taskId, token);
     writeJson(response, 200, result);
   }
 
@@ -415,11 +464,11 @@ export class AssistantGateway {
     });
   }
 
-  private async transcribe(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  private async transcribe(request: IncomingMessage, response: ServerResponse, enqueue = false): Promise<void> {
     const base = process.env.WHISPER_BASE_URL;
     if (!base) throw new Error("CAPABILITY_NOT_CONFIGURED: set WHISPER_BASE_URL to a local Whisper-compatible server.");
     const upstream = assertLoopbackUrl(base, "WHISPER_BASE_URL");
-    const body = await readJson(request);
+    const body = await readJson(request, 34 * 1024 * 1024);
     if (typeof body.audioBase64 !== "string" || !body.audioBase64.trim()) throw new Error("INVALID_AUDIO");
     const audio = Buffer.from(body.audioBase64, "base64");
     if (audio.length === 0 || audio.length > AUDIO_BODY_LIMIT) throw new Error("REQUEST_TOO_LARGE");
@@ -440,7 +489,15 @@ export class AssistantGateway {
     try { parsed = JSON.parse(raw); } catch { parsed = { text: raw }; }
     const text = parsed && typeof parsed === "object" && "text" in parsed
       ? String((parsed as { text: unknown }).text) : raw;
-    writeJson(response, 200, { text, language: body.language || "auto" });
+    const normalizedText = text.trim().slice(0, 6_000);
+    if (enqueue) {
+      queuePerception(this.db, "audio", normalizedText, {
+        language: String(body.language || "auto"),
+        filename,
+      });
+      this.onWake?.();
+    }
+    writeJson(response, 200, { text: normalizedText, language: body.language || "auto", queued: enqueue });
   }
 
   private async speech(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -526,7 +583,7 @@ export class AssistantGateway {
     writeJson(response, 200, { answer: summary.content, sources, model: summary.metadata.modelId, provider: summary.metadata.providerId });
   }
 
-  private async vision(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  private async vision(request: IncomingMessage, response: ServerResponse, enqueue = false): Promise<void> {
     const base = process.env.VISION_BASE_URL;
     const model = process.env.VISION_MODEL;
     if (!base || !model) throw new Error("CAPABILITY_NOT_CONFIGURED: set VISION_BASE_URL and VISION_MODEL to a local vision model server.");
@@ -559,6 +616,11 @@ export class AssistantGateway {
     const parsed = JSON.parse(raw) as { choices?: Array<{ message?: { content?: string } }> };
     const text = parsed.choices?.[0]?.message?.content;
     if (!text) throw new Error("VISION_EMPTY_RESPONSE");
-    writeJson(response, 200, { text, model, provider: "local-vision" });
+    const normalizedText = text.trim().slice(0, 6_000);
+    if (enqueue) {
+      queuePerception(this.db, "vision", normalizedText, { model, mimeType });
+      this.onWake?.();
+    }
+    writeJson(response, 200, { text: normalizedText, model, provider: "local-vision", queued: enqueue });
   }
 }

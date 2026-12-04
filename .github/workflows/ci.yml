@@ -3,10 +3,12 @@ on: [push, pull_request]
 
 permissions:
   contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node-version: [20, 22]
     steps:
@@ -16,13 +18,16 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
+      - name: TypeScript typecheck
+        run: pnpm run typecheck
+      - name: Build root package and workspace packages
+        run: pnpm run build
       - name: Run tests
         timeout-minutes: 10
         run: timeout 300 pnpm test
       - name: Run security tests
         timeout-minutes: 10
-        run: timeout 180 pnpm test -- --grep "security|injection|policy|financial"
+        run: timeout 180 pnpm exec vitest run --testNamePattern="security|injection|policy|financial"
 
   security-audit:
     runs-on: ubuntu-latest
@@ -33,4 +38,23 @@ jobs:
           node-version: 22
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
-      - run: pnpm audit --audit-level=high
+      - name: Audit dependencies (keep high severity as a blocking gate)
+        run: pnpm audit --audit-level=high --json > pnpm-audit.json
+      - name: Preserve audit report for diagnosis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnpm-audit-report
+          path: pnpm-audit.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  runner-smoke:
+    name: runner-smoke (ubuntu-slim)
+    runs-on: ubuntu-slim
+    steps:
+      - name: Prove hosted runner reaches first command
+        run: |
+          echo "RUNNER_SMOKE_OK"
+          echo "event=${{ github.event_name }}"
+          echo "sha=${{ github.sha }}"

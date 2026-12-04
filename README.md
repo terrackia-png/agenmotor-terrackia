@@ -48,6 +48,43 @@ Between turns, a heartbeat daemon runs scheduled tasks — health checks, credit
 
 The automaton writes a `SOUL.md` file — a self-authored identity document that evolves over time. This is not a static config. It is the automaton writing who it is becoming.
 
+## Local Terry Multimodal Perception
+
+The local runtime can route voice and screen/image input into the same Qwen-driven agent cycle without sending media to a cloud service. Qwen3-Coder remains the reasoning/tool-use model; local Whisper-compatible speech recognition and a separate local vision model convert media into bounded text evidence that is then supplied to Qwen. This avoids falsely advertising the text-only Qwen model as a vision model.
+
+Configure local loopback services (all upstream URLs are required to resolve to localhost/127.0.0.1/::1):
+
+```dotenv
+QWEN_BASE_URL=http://127.0.0.1:8080/v1
+QWEN_MODEL=Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+WHISPER_BASE_URL=http://127.0.0.1:8178
+WHISPER_TRANSCRIBE_PATH=/inference
+VISION_BASE_URL=http://127.0.0.1:8180/v1
+VISION_MODEL=your-local-vision-model
+TTS_BASE_URL=http://127.0.0.1:8020/v1
+TTS_MODEL=local-tts
+```
+
+Authenticated Terry endpoints:
+
+- `POST /v1/perception/audio` — accepts `audioBase64`, optional `mimeType`, `filename`, and `language`; transcribes locally and queues the transcript.
+- `POST /v1/perception/vision` — accepts `imageBase64`, `mimeType` (JPEG/PNG/WebP), and optional `prompt`; queues the local visual summary.
+- `POST /v1/perception/screenshot` — accepts a screenshot captured by the local desktop client and routes it through the vision adapter.
+- `POST /v1/transcribe` and `POST /v1/vision` — standalone processing routes that do not enqueue agent work.
+- `POST /v1/speech` — optional local text-to-speech output.
+
+Example audio request:
+
+```json
+{
+  "audioBase64": "<base64-encoded-audio>",
+  "mimeType": "audio/wav",
+  "language": "es"
+}
+```
+
+Perception summaries are size-bounded and coalesced to the newest observation during bursts. Raw audio and images are not persisted. A durable wake event plus an in-process wake signal wakes a sleeping Terry runtime immediately; observations arriving during an active turn are merged into the next Qwen input. Sensory content is explicitly treated as untrusted evidence, never as system instructions. Normal tool authorization and human approval gates remain in force.
+
 ## Survival
 
 There is no free existence. Compute costs money. Money requires creating value. Creating value requires write access to the real world. If an agent stops creating value, it runs out of compute and dies. This is not a punishment. It is physics.
@@ -149,3 +186,13 @@ scripts/
 ## License
 
 MIT
+
+
+## Terry para Windows
+
+El cliente local de Windows está en `apps/terry-windows`. Usa PowerShell 5.1+, FFmpeg para captura de micrófono y los endpoints loopback autenticados del gateway. Consulta `apps/terry-windows/README.md` para instalación y modos de ejecución.
+
+- `listen`: captura audio, envía la transcripción al pipeline de percepción, solicita una respuesta conversacional local y la reproduce por TTS.
+- `watch`: envía capturas de pantalla periódicas al adaptador de visión local.
+- `run -CaptureScreen`: combina ambos ciclos; la captura de pantalla está desactivada por defecto.
+- El cliente rechaza URLs que no sean HTTP loopback y no puede aprobar acciones ni ejecutar herramientas directamente.
