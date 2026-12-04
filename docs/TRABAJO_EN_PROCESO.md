@@ -344,3 +344,37 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 - Zero-Spend: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/policy-rules/financial.ts#L295-L342
 - CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
 - CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+
+## 2026-12-04 — Revisión de PR #16/#17 y nuevo intento de CI
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR [#16](https://github.com/terrackia-png/agenmotor-terrackia/pull/16) sigue abierta, en borrador y sin merge. Head `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`) → base `feat/qwen-builder-runtime-boot-20261115` (`b7b1a849892a14536f37d6f45526b8094cbbed16`).
+- [BLOQUEADO] PR [#17](https://github.com/terrackia-png/agenmotor-terrackia/pull/17) sigue abierta, en borrador y sin merge. Head `fix/terry-approval-qwen-constructor-boundary` (`b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`) → base `fix/qwen-builder-windows-file-verification` (`be3057ea5c3ea43c0f90e5189dcd3f181c99e406`). Ambas PR informan `mergeable=true`; no se usa `main` como destino.
+- [BLOQUEADO] No hay commits nuevos en los heads de #16/#17 desde la última revisión documentada. El repo informa `pushed_at=2026-12-04T05:17:37Z`, pero ese dato del repositorio no demuestra cambios en estas ramas ni modifica sus SHA.
+- [BLOQUEADO] Nuevo run #16 [43687312832](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687312832) y nuevo run #17 [43763251451](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43763251451): los cinco jobs de cada ejecución concluyeron `failure`; cada job informa `runner_id=0`, `runner_name=""` y cero pasos. No son validaciones ejecutadas ni CI aprobada. El run #17 se creó el 15/11/2026 a las 21:21 UTC.
+- [VERIFICADO] En el head #17, `scripts/start-terrackia.ps1` contiene la configuración del runtime local Qwen; también mantiene loopback `127.0.0.1:8080` y arranque llama.cpp local con `-ngl 0`. No demuestra Kaggle/T4 ni disponibilidad remota.
+- [BLOQUEADO] Se reconfirma en `src/agent/tools.ts` que el agente principal expone `write_file` y llama directamente a `writeWorkspaceFile(..., "Main Terry agent workspace write")`. Esto contradice la exclusividad de Qwen como constructor y no pasa por el circuito de aprobación de Qwen/TerryBridge.
+- [BLOQUEADO] Siguen vigentes los hallazgos del 02/12: rechazo inicial de UI sin fila canónica `blocked` en Agenmotor; borradores research/commercial escritos fuera de TerryBridge; cobertura individual incompleta de las seis herramientas Zero-Spend. No se hicieron pruebas dinámicas nuevas.
+- [NO PROBADO] Parser/arranque PowerShell en PC, E2E integral local, endpoint Qwen real y disponibilidad de las dos Tesla T4.
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Consultados metadatos actuales de ambas PR, head/base SHA, estado, borrador, mergeability y los runs asociados a los dos heads.
+- [VERIFICADO] Consultados los diez jobs de los dos runs adicionales: todos carecen de runner asignado y pasos ejecutados.
+- [VERIFICADO] Leídos los tres documentos de seguimiento y contrastada la entrada anterior del 02/12 con evidencia actual. Esta entrada conserva el historial y separa trabajo realizado de trabajo en proceso.
+- [VERIFICADO] No se modificaron código de producto, ramas de desarrollo, PR, secretos, permisos ni configuración administrativa. No hubo merge, despliegue, ejecución local, Kaggle, aprobación de tareas ni operaciones externas/financieras.
+
+### Evidencia
+
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- CI #16 adicional: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687312832
+- CI #17 adicional: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43763251451
+- Herramienta de escritura directa: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/tools.ts
+- Launcher Qwen: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/scripts/start-terrackia.ps1
+
+### Seguridad
+
+- [VERIFICADO] Aprobaciones humanas y Zero-Spend se mantienen como requisitos; no se ejecutaron acciones de aprobación, financieras ni externas. No se tocaron secretos o permisos.
