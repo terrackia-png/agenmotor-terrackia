@@ -4,8 +4,50 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 
+concurrency:
+  group: terrackia-pr23-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  refresh-dependency-lock:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 23 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - name: Resolve dependency overrides and refresh lockfile
+        run: pnpm install --no-frozen-lockfile
+      - name: Commit refreshed lockfile to PR branch
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          if ! git diff --quiet -- pnpm-lock.yaml; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pnpm-lock.yaml
+            git commit -m "chore: refresh patched dependency lockfile"
+            if ! git push origin "HEAD:${TARGET_BRANCH}"; then
+              git fetch origin "${TARGET_BRANCH}"
+              git reset --hard FETCH_HEAD
+              pnpm install --frozen-lockfile
+              echo "Concurrent run already updated the PR branch; validated its lockfile."
+            fi
+          fi
+
   build-and-test:
+    needs: refresh-dependency-lock
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -36,6 +78,8 @@ jobs:
         run: pnpm run test:security
 
   windows-node24-sqlite:
+    needs: refresh-dependency-lock
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,12 +110,19 @@ jobs:
         run: pnpm exec vitest run src/__tests__/sqlite-runtime-lifecycle.test.ts src/__tests__/orchestration/qwen-builder-task-ownership.test.ts
 
   terrackia-bridge-ui:
+    needs: refresh-dependency-lock
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install root PostCSS and patched toolchain dependencies
+        run: pnpm install --frozen-lockfile
       - name: Build Terrackia Base44 web frontend
         run: |
           npm --prefix apps/terrackia-base44-web install --no-audit --no-fund --legacy-peer-deps
@@ -83,6 +134,8 @@ jobs:
           node --check apps/terrackia-base44/bridge/server.mjs
 
   security-audit:
+    needs: refresh-dependency-lock
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -98,18 +151,25 @@ jobs:
       # Block on vulnerabilities in shipped runtime dependencies. Keep the full
       # dependency-tree scan visible as a warning while dev-tool advisories are remediated.
       - name: Audit production dependencies
-        run: pnpm audit --prod --audit-level=high
+        run: pnpm audit --prod --audit-level=low
       - name: Report all dependency advisories
         continue-on-error: true
-        run: pnpm audit --audit-level=high
+        run: pnpm audit --audit-level=low
 
   qwen-constructor-ui:
+    needs: refresh-dependency-lock
+    if: always() && (needs.refresh-dependency-lock.result == 'success' || needs.refresh-dependency-lock.result == 'skipped') && !(github.event_name == 'push' && github.ref == 'refs/heads/feat/qwen-kaggle-remote-constructor')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install root PostCSS and patched toolchain dependencies
+        run: pnpm install --frozen-lockfile
       - name: Install independent Qwen Constructor dependencies
         run: npm --prefix apps/qwen-constructor install --no-audit --no-fund
       - name: Build independent Qwen Constructor UI
