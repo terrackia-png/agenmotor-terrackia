@@ -54,4 +54,14 @@ describe("shared Kaggle Qwen provider", () => {
       expect(() => registry.configureQwenRemote()).toThrow(/public HTTPS hostname/);
     }
   });
+  it("normalizes a trailing /v1/ suffix without duplicating the API path", () => {
+    vi.stubEnv("QWEN_REMOTE_BASE_URL", "https://qwen.example.trycloudflare.com/v1/");
+    vi.stubEnv("QWEN_REMOTE_API_KEY", "test-secret");
+    vi.stubEnv("QWEN_MODEL", "qwen3-30b-a3b");
+    const registry = ProviderRegistry.fromConfig("/tmp/terrackia-qwen-provider-normalized.json");
+    registry.configureQwenRemote();
+    expect(registry.getProviders().find((provider) => provider.id === "qwen-kaggle")?.baseUrl)
+      .toBe("https://qwen.example.trycloudflare.com/v1");
+  });
+
 });
