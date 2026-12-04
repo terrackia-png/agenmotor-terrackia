@@ -120,3 +120,7 @@ Before a hosted Base44 app can call this API, provide a secure network path to
 Agenmotor (TLS, authentication/secret handling, origin allowlist, and service
 availability). Do not put the one-time task approval token or the gateway
 bearer token in browser-visible logs or ordinary task content.
+
+## Client status contract
+
+The UI must preserve the distinction between `pending`, `awaiting_approval`, `running`, `completed`, and `failed`. In particular, `awaiting_approval` is a durable, non-runnable state: no worker execution or external side effect may begin until the one-use approval route succeeds. After approval, the task can return to the runnable queue; `completed` and `failed` are terminal outcomes.
