@@ -82,7 +82,7 @@ export class TerryRelayDurableObject {
         headers: { "Sec-WebSocket-Protocol": "terry-agent" } });
     }
     if (url.pathname !== "/request" || request.method !== "POST") return json(404, { error: "NOT_FOUND" });
-    const socket = this.ctx.getWebSockets().find((candidate) => candidate.readyState === WebSocket.OPEN);
+    const socket = this.ctx.getWebSockets().find((candidate) => candidate.readyState === 1);
     if (!socket) return json(503, { error: "AGENMOTOR_CONNECTOR_OFFLINE" });
 
     const input = await request.json() as { method?: string; path?: string; body?: string };
