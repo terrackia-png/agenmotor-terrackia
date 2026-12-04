@@ -132,6 +132,7 @@ export class AssistantGateway {
   private readonly terryBridge?: TerryBridge;
   private readonly onWake?: () => void;
   private server?: Server;
+  private boundPort?: number;
 
   constructor(options: AssistantGatewayOptions) {
     this.inference = options.inference;
@@ -167,20 +168,21 @@ export class AssistantGateway {
     });
 
     const address = this.server.address();
-    const boundPort = address && typeof address === "object" ? address.port : this.port;
-    return this.status(boundPort);
+    this.boundPort = address && typeof address === "object" ? address.port : this.port;
+    return this.status();
   }
 
   async stop(): Promise<void> {
     if (!this.server) return;
     const server = this.server;
     this.server = undefined;
+    this.boundPort = undefined;
     await new Promise<void>((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());
     });
   }
 
-  status(port = this.port): AssistantGatewayStatus {
+  status(port = this.boundPort ?? this.port): AssistantGatewayStatus {
     return {
       host: this.host,
       port,

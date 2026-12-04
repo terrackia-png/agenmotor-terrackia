@@ -78,6 +78,7 @@ function makeOrchestrator(
     inference?: ReturnType<typeof makeInference>;
     config?: any;
     messaging?: ColonyMessaging;
+    isWorkerAlive?: (address: string) => boolean;
   } = {},
 ): Orchestrator {
   const { messaging } = makeMessaging(db);
@@ -88,6 +89,7 @@ function makeOrchestrator(
     messaging: overrides.messaging ?? messaging,
     inference: overrides.inference ?? (makeInference() as any),
     identity: IDENTITY,
+    isWorkerAlive: overrides.isWorkerAlive,
     config: overrides.config ?? {},
   });
 }
@@ -191,6 +193,31 @@ describe("orchestration/Orchestrator", () => {
       const result = await orc.tick();
       // After classifying (simple goal) -> executing phase saved; result shows executing
       expect(["classifying", "executing"]).toContain(result.phase);
+    });
+
+    it("recovers a running task when its local worker has died", async () => {
+      const goalId = insertGoal(db, { status: "active" });
+      const taskId = insertTask(db, {
+        goalId,
+        status: "running",
+        assignedTo: "local://dead-worker",
+      });
+      setOrchestratorState(db, {
+        phase: "executing",
+        goalId,
+        replanCount: 0,
+        failedTaskId: null,
+        failedError: null,
+      });
+
+      const orc = makeOrchestrator(db, { isWorkerAlive: () => false });
+      await orc.tick();
+
+      const recovered = db.prepare(
+        "SELECT status, assigned_to FROM task_graph WHERE id = ?",
+      ).get(taskId) as { status: string; assigned_to: string | null } | undefined;
+      expect(recovered?.status).toBe("assigned");
+      expect(recovered?.assigned_to).toBe(IDENTITY.address);
     });
 
     it("classifying with simple goal (<=3 steps) transitions to executing", async () => {
@@ -345,25 +372,27 @@ describe("orchestration/Orchestrator", () => {
       const goalId = insertGoal(db);
       const agentTracker = makeAgentTracker({
         getIdle: vi.fn().mockReturnValue([
-          { address: "0xspecialist", name: "Specialist", role: "researcher", status: "healthy" },
-          { address: "0xgeneralist", name: "Generalist", role: "generalist", status: "healthy" },
+          { address: "local://specialist", name: "Specialist", role: "researcher", status: "healthy" },
+          { address: "local://generalist", name: "Generalist", role: "generalist", status: "healthy" },
         ]),
       });
       const orc = makeOrchestrator(db, { agentTracker });
       const result = await orc.matchTaskToAgent(makeTask(goalId, { agentRole: "researcher" }));
-      expect(result.agentAddress).toBe("0xspecialist");
+      expect(result.agentAddress).toBe("local://specialist");
       expect(result.spawned).toBe(false);
     });
 
-    it("returns best idle agent when no exact role match", async () => {
+    it("returns the first local idle agent when no exact role match", async () => {
       const goalId = insertGoal(db);
       const agentTracker = makeAgentTracker({
-        getIdle: vi.fn().mockReturnValue([]),
-        getBestForTask: vi.fn().mockReturnValue({ address: "0xbest", name: "Best" }),
+        getIdle: vi.fn().mockReturnValue([
+          { address: "local://fallback", name: "Fallback", role: "generalist", status: "healthy" },
+          { address: "local://best", name: "Best", role: "analyst", status: "healthy" },
+        ]),
       });
       const orc = makeOrchestrator(db, { agentTracker });
-      const result = await orc.matchTaskToAgent(makeTask(goalId));
-      expect(result.agentAddress).toBe("0xbest");
+      const result = await orc.matchTaskToAgent(makeTask(goalId, { agentRole: "researcher" }));
+      expect(result.agentAddress).toBe("local://fallback");
       expect(result.spawned).toBe(false);
     });
 
@@ -373,13 +402,13 @@ describe("orchestration/Orchestrator", () => {
         getIdle: vi.fn().mockReturnValue([]),
         getBestForTask: vi.fn().mockReturnValue(null),
       });
-      const spawnAgent = vi.fn().mockResolvedValue({ address: "0xspawned", name: "Spawned", sandboxId: "sb-2" });
+      const spawnAgent = vi.fn().mockResolvedValue({ address: "local://spawned", name: "Spawned", sandboxId: "sb-2" });
       const orc = makeOrchestrator(db, {
         agentTracker,
         config: { spawnAgent },
       });
       const result = await orc.matchTaskToAgent(makeTask(goalId));
-      expect(result.agentAddress).toBe("0xspawned");
+      expect(result.agentAddress).toBe("local://spawned");
       expect(result.spawned).toBe(true);
       expect(spawnAgent).toHaveBeenCalledTimes(1);
       expect(agentTracker.register).toHaveBeenCalled();
@@ -390,7 +419,7 @@ describe("orchestration/Orchestrator", () => {
       // Insert a running child into the DB
       db.prepare(
         "INSERT INTO children (id, name, address, sandbox_id, genesis_prompt, creator_message, funded_amount_cents, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(ulid(), "BusyAgent", "0xbusy", "sb-3", "prompt", "msg", 0, "running", new Date().toISOString());
+      ).run(ulid(), "BusyAgent", "local://busy", "sb-3", "prompt", "msg", 0, "running", new Date().toISOString());
 
       const agentTracker = makeAgentTracker({
         getIdle: vi.fn().mockReturnValue([]),
@@ -401,7 +430,7 @@ describe("orchestration/Orchestrator", () => {
         config: { disableSpawn: true },
       });
       const result = await orc.matchTaskToAgent(makeTask(goalId));
-      expect(result.agentAddress).toBe("0xbusy");
+      expect(result.agentAddress).toBe("local://busy");
       expect(result.spawned).toBe(false);
     });
 
@@ -453,31 +482,32 @@ describe("orchestration/Orchestrator", () => {
       };
     }
 
-    it("calls funding.fundChild with at least the default amount", async () => {
+    it("blocks external funding even when a default amount is configured", async () => {
       const goalId = insertGoal(db);
       const funding = makeFunding();
       const orc = makeOrchestrator(db, { funding, config: { defaultTaskFundingCents: 25 } });
-      await orc.fundAgentForTask("0xagent", makeTaskWithCost(goalId, 0));
-      expect(funding.fundChild).toHaveBeenCalledWith("0xagent", 25);
-    });
-
-    it("skips funding when estimated amount and default are both 0", async () => {
-      const goalId = insertGoal(db);
-      const funding = makeFunding();
-      const orc = makeOrchestrator(db, { funding, config: { defaultTaskFundingCents: 0 } });
-      await orc.fundAgentForTask("0xagent", makeTaskWithCost(goalId, 0));
+      await expect(orc.fundAgentForTask("0xagent", makeTaskWithCost(goalId, 0))).rejects.toThrow("External agent funding is disabled");
       expect(funding.fundChild).not.toHaveBeenCalled();
     });
 
-    it("throws when fundChild reports failure", async () => {
+    it("blocks external funding even when estimated and default costs are zero", async () => {
+      const goalId = insertGoal(db);
+      const funding = makeFunding();
+      const orc = makeOrchestrator(db, { funding, config: { defaultTaskFundingCents: 0 } });
+      await expect(orc.fundAgentForTask("0xagent", makeTaskWithCost(goalId, 0))).rejects.toThrow("External agent funding is disabled");
+      expect(funding.fundChild).not.toHaveBeenCalled();
+    });
+
+    it("never invokes a failing external funding provider", async () => {
       const goalId = insertGoal(db);
       const funding = makeFunding({
         fundChild: vi.fn().mockResolvedValue({ success: false }),
       });
       const orc = makeOrchestrator(db, { funding, config: { defaultTaskFundingCents: 25 } });
       await expect(orc.fundAgentForTask("0xagent", makeTaskWithCost(goalId, 25))).rejects.toThrow(
-        "Funding transfer failed for 0xagent",
+        "External agent funding is disabled",
       );
+      expect(funding.fundChild).not.toHaveBeenCalled();
     });
   });
 
