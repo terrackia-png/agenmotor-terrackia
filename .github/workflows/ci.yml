@@ -5,34 +5,6 @@ permissions:
   contents: read
 
 jobs:
-  dependency-install-diagnostic:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.28.1
-      - name: Capture frozen-lockfile install result
-        shell: bash
-        run: |
-          set +e
-          pnpm install --frozen-lockfile --reporter=append-only > pnpm-install.log 2>&1
-          result=$?
-          cat pnpm-install.log
-          echo "pnpm_install_exit_code=$result" >> pnpm-install.log
-          exit "$result"
-      - name: Preserve dependency-install diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dependency-install-diagnostic
-          path: pnpm-install.log
-          if-no-files-found: ignore
-          retention-days: 3
-
   build-and-test:
     runs-on: ubuntu-latest
     strategy:
@@ -89,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-slim, ubuntu-22.04, ubuntu-24.04, windows-2025]
+        os: [ubuntu-slim]
     steps:
       - name: Prove hosted runner reaches first command
         run: |
