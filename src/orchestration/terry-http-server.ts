@@ -117,7 +117,7 @@ export function startTerryHttpServer(config: {
   // It deliberately has no cloud fallback and creates reviewable drafts only.
   const inferenceProvidersPath = join(process.env.HOME || process.cwd(), ".automaton", "inference-providers.json");
   const commercialProviders = ProviderRegistry.fromConfig(inferenceProvidersPath);
-  commercialProviders.configureQwenLocalOnly();
+  commercialProviders.configureQwenRemote();
   const commercialInference = new UnifiedInferenceClient(commercialProviders);
   const commercial = new TerrackiaCommercialEngine(config.db as any, {
     chat: async (input) => {
