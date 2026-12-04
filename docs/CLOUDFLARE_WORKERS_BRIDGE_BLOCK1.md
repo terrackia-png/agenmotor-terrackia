@@ -2,7 +2,7 @@
 
 Status: implementation source committed on an isolated branch; Node 20/22 CI typechecks,
 builds, full test suites, dependency audit, and isolated TERRY security tests passed
-in CI run #2197. Not deployed, not activated, and not yet end-to-end tested.
+in CI run #2199. Not deployed, not activated, and not yet end-to-end tested.
 
 ## Data path
 
@@ -55,7 +55,7 @@ Agenmotor makes the outbound connection, so no public PC port or
    connector. Shutdown stops the connector before stopping AssistantGateway.
    Startup errors fail closed and do not prevent the local runtime from
    continuing.
-2. **Typecheck/tests — passed in CI run #2197:** Node 20 and 22 both completed
+2. **Typecheck/tests — passed in CI run #2199:** Node 20 and 22 both completed
    Agenmotor typecheck, Cloudflare Worker/Durable Object typecheck, workspace builds,
    and the full test suite. The dedicated TERRY relay/security job passed (58/58),
    and the dependency audit reported zero findings. This verifies CI only, not a live network handshake.
