@@ -1,0 +1,7 @@
+name = "terry-agenmotor-bridge"
+main = "src/index.ts"
+compatibility_date = "2026-12-03"
+workers_dev = true
+
+# No custom domain, paid plan, KV, R2, or Durable Object is required
+# for this narrow HTTPS reverse-proxy mode.
