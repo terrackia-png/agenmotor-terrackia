@@ -133,4 +133,8 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => console.log("Qwen Constructor local: http://" + HOST + ":" + PORT));
+server.listen(PORT, HOST, () => {
+  const address = server.address();
+  const boundPort = address && typeof address === "object" ? address.port : PORT;
+  console.log("Qwen Constructor local: http://" + HOST + ":" + boundPort);
+});
