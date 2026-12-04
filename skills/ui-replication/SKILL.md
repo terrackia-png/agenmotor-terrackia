@@ -35,6 +35,13 @@ Before work, identify the reference scope and record the requested new product n
 ## Tool adaptation
 Use the tools actually available in the Qwen/Agenmotor session. The AI Site Cloner project demonstrates a useful pipeline: crawl -> measured recon -> component specs -> build -> responsive pixel-diff QA -> restyle. Its README says it supports URL crawling, interaction-state capture, responsive measurements, resumable runs, and a separate /restyle step. Do not assume its Claude-specific slash commands run under Qwen. Translate the method into this skill and the existing Agenmotor tools. If Playwright/browser tooling or screenshot-diff tooling is absent, report the blocker and do not claim pixel-perfect verification.
 
+### Reusable visual QA components
+
+- **Default, zero-extra-dependency path:** use the Playwright screenshot assertions already available in the existing test stack (for example, `toHaveScreenshot()`). Keep baselines in the repository and require human review before updating them.
+- **Optional advanced path:** evaluate [TestivAI Witness for Playwright](https://github.com/testivai/testivai-oss/tree/main/packages/playwright) when pixel-only diffs create too much noise or the workflow needs DOM/style attribution and machine-readable `results.json`. The upstream project and adapter declare MIT licensing and use Playwright's native APIs; the adapter adds dependencies (including `sharp`), so do not install it or alter the lockfile automatically. First check release stability, Node/Playwright compatibility, bundle impact, and whether the existing Playwright assertions already satisfy the acceptance criteria.
+- TestivAI's own comparison guide recommends keeping Playwright's built-in screenshots when pixel diffs are sufficient. Prefer the smallest working toolchain; adoption is a separate, human-approved dependency decision.
+
+
 ## Deliverables
 For each task, create/update:
 - `replication/REFERENCE_INVENTORY.md` — observed routes, screens, states, viewports, and evidence.
