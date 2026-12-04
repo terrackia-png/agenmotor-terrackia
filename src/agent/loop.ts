@@ -104,7 +104,7 @@ export async function runAgentLoop(
     "inference-providers.json",
   );
   const providerRegistry = ProviderRegistry.fromConfig(providersPath);
-  providerRegistry.configureQwenLocalOnly();
+  providerRegistry.configureQwenRemote();
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
   const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const qwenToolInference: InferenceClient = {
