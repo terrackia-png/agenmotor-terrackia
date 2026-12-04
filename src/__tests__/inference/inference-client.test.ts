@@ -43,7 +43,7 @@ const ORIGINAL_ENV = { ...process.env };
 const BASE_MESSAGES: ChatMessage[] = [{ role: "user", content: "hello" }];
 
 function createDefaultRegistry(): ProviderRegistry {
-  const model = (id: string, tier: ModelTier) => ({
+  const model = (id: string, tier: "reasoning" | "fast" | "cheap") => ({
     id, tier, contextWindow: 128_000, maxOutputTokens: 8_192,
     costPerInputToken: 1, costPerOutputToken: 1,
     supportsTools: true, supportsVision: false, supportsStreaming: true,
