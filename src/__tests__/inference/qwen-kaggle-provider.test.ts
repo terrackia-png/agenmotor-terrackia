@@ -46,6 +46,9 @@ describe("shared Kaggle Qwen provider", () => {
       "http://qwen.example.com",
       "http://127.0.0.1:8080",
       "https://localhost",
+      "https://localhost.",
+      "https://qwen.localhost",
+      "https://qwen.local",
       "https://user:pass@qwen.example.com",
       "https://qwen.example.com:8443",
     ]) {
