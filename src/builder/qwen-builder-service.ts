@@ -59,7 +59,6 @@ export interface BuilderExecutor {
 export interface QwenBuilderConfig {
   workspace: string;
   instructionFile?: string;
-  localOnly: boolean;
   maxIterationsPerTask: number;
 }
 
@@ -83,9 +82,6 @@ export class QwenBuilderService {
   }
 
   async initialize(): Promise<void> {
-    if (!this.config.localOnly) {
-      throw new Error("Qwen Builder requires TERRACKIA_LOCAL_ONLY=true");
-    }
     this.instruction = await fs.readFile(this.instructionPath, "utf8");
     if (!this.instruction.trim()) {
       throw new Error("Builder instruction is empty");
@@ -179,11 +175,11 @@ export class QwenBuilderService {
         throw new Error("Maximum builder iterations exceeded");
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        checkpoint.status = "failed";
-        checkpoint.lastObservation = message;
+        checkpoint.status = "interrupted";
+        checkpoint.lastObservation = `Remote Qwen unavailable or task interrupted: ${message}. Check Kaggle endpoint before resuming.`;
         checkpoint.updatedAt = new Date().toISOString();
         await this.queue.saveCheckpoint(checkpoint);
-        await this.queue.failTask(task.id, message);
+        await this.queue.interruptTask(task.id);
         throw error;
       }
     } finally {

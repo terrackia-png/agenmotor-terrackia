@@ -1,7 +1,5 @@
 [CmdletBinding()]
 param(
-    [string]$LlamaServerPath = "C:\llama.cpp\build\bin\llama-server.exe",
-    [string]$QwenModelPath = "C:\llama.cpp\models\Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
     [switch]$SkipBrowser
 )
 
@@ -142,63 +140,77 @@ try {
     & $Pnpm @PnpmPrefix run build
     if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de Agenmotor; revisá la salida anterior." }
 
-    if (-not (Test-HttpEndpoint "http://127.0.0.1:8080/health")) {
-        Write-PortDiagnostics "http://127.0.0.1:8080/health" "Qwen llama-server antes del arranque"
-        if (-not (Test-Path $LlamaServerPath)) { throw "No existe llama-server.exe: $LlamaServerPath" }
-        if (-not (Test-Path $QwenModelPath)) { throw "No existe el modelo Qwen: $QwenModelPath" }
-        Start-ManagedProcess "Qwen-llama-server" $LlamaServerPath @("-m", $QwenModelPath, "--host", "127.0.0.1", "--port", "8080", "-c", "8192", "-ngl", "0", "--jinja") $RepoRoot
-        if (-not (Wait-HttpEndpoint "http://127.0.0.1:8080/health" 360 "Qwen llama-server")) {
-            throw "Qwen no respondió en el puerto 8080 dentro de 360 segundos."
+    # Qwen inference is remote in Kaggle only. Never start llama.cpp or a local model on Windows.
+    $RemoteBaseUrl = [Environment]::GetEnvironmentVariable("QWEN_REMOTE_BASE_URL", "User")
+    $RemoteApiKey = $null
+    Remove-Item Env:QWEN_REMOTE_API_KEY -ErrorAction SilentlyContinue
+    $qwenSecretFile = Join-Path $StateDir "qwen-remote-api-key.dpapi"
+    if (Test-Path $qwenSecretFile) {
+        $qwenSecure = Get-Content -Path $qwenSecretFile -Raw | ConvertTo-SecureString
+        $qwenPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($qwenSecure)
+        try {
+            $RemoteApiKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($qwenPtr)
+            $env:QWEN_REMOTE_API_KEY = $RemoteApiKey
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($qwenPtr)
+            $qwenSecure = $null
         }
     }
-
-    # Verify that port 8080 is serving the requested Qwen model, not a different local model.
-    $models = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -TimeoutSec 5
-    $expectedModelName = [System.IO.Path]::GetFileName($QwenModelPath)
-    $modelIds = @($models.data | ForEach-Object { [string]$_.id })
-    $modelId = $modelIds | Where-Object { $_ -like ("*" + $expectedModelName + "*") } | Select-Object -First 1
-    if (-not $modelId) {
-        Write-Warning ("[QWEN] El puerto 8080 está saludable, pero /v1/models no anuncia el archivo esperado '{0}'. Modelos detectados: {1}. Se continúa y Agenmotor reportará el desacople." -f $expectedModelName, ($modelIds -join ", "))
-        $modelId = $expectedModelName
+    $script:QwenRemoteReady = $false
+    if ([string]::IsNullOrWhiteSpace($RemoteBaseUrl) -or [string]::IsNullOrWhiteSpace($RemoteApiKey)) {
+        throw "[QWEN] Falta configurar el endpoint HTTPS autenticado de Kaggle. El agente principal y el constructor requieren Qwen remoto; no se iniciará con un proveedor alternativo."
     } else {
-        Write-Host ("[QWEN] Modelo configurado detectado: {0}" -f $modelId)
-    }
-
-    # Probe completion diagnostically. A healthy local endpoint remains usable
-    # even if the advertised model id differs from the configured filename.
-    try {
-        $chatBody = @{
-            model = $modelId
-            messages = @(@{ role = "user"; content = "Responde exactamente QWEN_LOCAL_OK." })
-            max_tokens = 32
-            stream = $false
-        } | ConvertTo-Json -Depth 8 -Compress
-        $chatBytes = [System.Text.Encoding]::UTF8.GetBytes($chatBody)
-        $chatResponse = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/chat/completions" -Method Post -ContentType "application/json; charset=utf-8" -Body $chatBytes -TimeoutSec 180
-        $chatText = [string]$chatResponse.choices[0].message.content
-        if ([string]::IsNullOrWhiteSpace($chatText)) {
-            Write-Warning "[QWEN] Health disponible, pero la prueba de inferencia devolvió contenido vacío."
-        } else {
-            Write-Host ("[QWEN] Inferencia local respondió: {0}" -f ($chatText -replace "\s+", " ").Trim())
+        $RemoteBaseUrl = $RemoteBaseUrl.TrimEnd("/")
+        if ($RemoteBaseUrl.EndsWith("/v1")) { $RemoteBaseUrl = $RemoteBaseUrl.Substring(0, $RemoteBaseUrl.Length - 3) }
+        $remoteUri = $null
+        if (-not [Uri]::TryCreate($RemoteBaseUrl, [UriKind]::Absolute, [ref]$remoteUri) -or $remoteUri.Scheme -ne "https") {
+            throw "QWEN_REMOTE_BASE_URL debe ser un hostname HTTPS público de Kaggle."
         }
-    } catch {
-        Write-Warning ("[QWEN] El endpoint está saludable, pero falló la prueba de inferencia: {0}. Se continúa el arranque para diagnóstico." -f $_.Exception.Message)
+        $remoteHeaders = @{ Authorization = "Bearer $RemoteApiKey" }
+        $models = Invoke-RestMethod -Uri "$RemoteBaseUrl/v1/models" -Headers $remoteHeaders -TimeoutSec 20
+        if (-not $models.data -or $models.data.Count -lt 1 -or [string]::IsNullOrWhiteSpace([string]$models.data[0].id)) {
+            throw "El endpoint remoto respondió, pero no anunció un identificador de modelo válido."
+        }
+        $env:QWEN_REMOTE_BASE_URL = $RemoteBaseUrl
+        $env:QWEN_REMOTE_API_KEY = $RemoteApiKey
+        $env:QWEN_MODEL = [string]$models.data[0].id
+        $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
+        $script:QwenRemoteReady = $true
+        Write-Host "[QWEN] Endpoint remoto Kaggle validado; modelos anunciados: $($models.data.Count). No se inicia inferencia local."
     }
+    $env:TERRACKIA_LOCAL_ONLY = "true"
+    Remove-Item Env:QWEN_BASE_URL -ErrorAction SilentlyContinue
 
     # Native V8/better-sqlite3 cleanup hooks cannot be safely disabled by an env flag.
     # Keep SQLite lifecycle intact; never advertise a bypass that does not exist.
     Write-Host "[SQLITE] Modo local: ciclo de vida nativo estándar; sin bypass de hooks V8."
-    $env:TERRACKIA_LOCAL_ONLY = "true"
     $env:TERRY_TOKEN_FILE = Join-Path $env:AGENMOTOR_HOME "terry-secure-token"
-    $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
+    $env:TERRACKIA_QWEN_BUILDER_ENABLED = if ($script:QwenRemoteReady) { "true" } else { "false" }
     $env:TERRACKIA_QWEN_BUILDER_WORKSPACE = $RepoRoot
     $env:TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE = "INSTRUCCION_QWEN_BUILDER.md"
-    $env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
-    $env:QWEN_MODEL = $QwenModelPath
-    # Enable the Qwen constructor against the same Terrackia SQLite database.
-    $env:TERRACKIA_QWEN_BUILDER_ENABLED = "true"
-    $env:TERRACKIA_QWEN_BUILDER_WORKSPACE = $RepoRoot
-    $env:TERRACKIA_QWEN_BUILDER_INSTRUCTION_FILE = "INSTRUCCION_QWEN_BUILDER.md"
+    $env:TERRACKIA_WORKSPACE_ROOT = $RepoRoot
+    $env:TERRACKIA_GITHUB_REPO = "terrackia-png/agenmotor-terrackia"
+    $currentBranch = (& git -C $RepoRoot branch --show-current 2>$null).Trim()
+    if ($currentBranch -and $currentBranch -notin @("main", "master")) {
+        $env:TERRACKIA_GITHUB_BRANCH = $currentBranch
+    } else {
+        $env:TERRACKIA_GITHUB_BRANCH = "main"
+        Write-Warning "[GITHUB] La rama local es main/master o no pudo detectarse; se bloquea el puente GitHub de Qwen."
+    }
+    $githubSecretFile = Join-Path $StateDir "github-readonly-token.dpapi"
+    if (Test-Path $githubSecretFile) {
+        $githubSecure = Get-Content -Path $githubSecretFile -Raw | ConvertTo-SecureString
+        $githubPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($githubSecure)
+        try {
+            $env:TERRACKIA_GITHUB_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($githubPtr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($githubPtr)
+            $githubSecure = $null
+        }
+    } else {
+        Remove-Item Env:TERRACKIA_GITHUB_TOKEN -ErrorAction SilentlyContinue
+        Write-Warning "[GITHUB] No hay token de solo lectura configurado. Ejecutá scripts\\configure-qwen-github-readonly.ps1."
+    }
     $env:TERRY_HTTP_PORT = "8788"
 
     $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
@@ -207,7 +219,7 @@ try {
         Write-PortDiagnostics "http://127.0.0.1:8788/health" "Agenmotor/Terry API antes del arranque"
         $SupervisorPath = Join-Path $RepoRoot "run-terrackia.cjs"
         if (-not (Test-Path $SupervisorPath)) { throw "No se encontró el supervisor local: $SupervisorPath" }
-        $AgenmotorPid = Start-ManagedProcess "Agenmotor-supervisor" $Node @("run-terrackia.cjs", "--run-local") $RepoRoot
+        $AgenmotorPid = Start-ManagedProcess "Agenmotor-supervisor" $Node @("run-terrackia.cjs", "--run") $RepoRoot
         # Do not block the approval console on a native SQLite startup failure.
         $AgenmotorReady = Wait-HttpEndpoint "http://127.0.0.1:8788/health" 90 "Agenmotor/Terry API"
         if (-not $AgenmotorReady) {
@@ -255,7 +267,7 @@ try {
         }
     }
 
-    $QwenReady = Test-HttpEndpoint "http://127.0.0.1:8080/health"
+    $QwenReady = [bool]$script:QwenRemoteReady
     $AgenmotorReady = Test-HttpEndpoint "http://127.0.0.1:8788/health"
     $ApprovalUiReady = Test-HttpEndpoint "http://127.0.0.1:5173/"
 
@@ -282,7 +294,7 @@ try {
 
     Write-Host ""
     Write-Host "=== VERIFICACIÓN DE PUERTOS ==="
-    if ($QwenReady) { Write-Host "[OK] 8080 Qwen llama-server" } else { Write-Warning "[NO OK] 8080 Qwen llama-server" }
+    if ($QwenReady) { Write-Host "[OK] Qwen remoto Kaggle (HTTPS)" } else { Write-Warning "[PENDIENTE] Qwen remoto Kaggle; constructor deshabilitado" }
     if ($AgenmotorReady) { Write-Host "[OK] 8788 Agenmotor/Terry API" } else { Write-Warning "[PENDIENTE] 8788 Agenmotor/Terry API; supervisor/logs activos para diagnóstico" }
     if ($ApprovalUiReady) { Write-Host "[OK] 5173 Consola de aprobaciones" } else { Write-Warning "[NO OK] 5173 Consola de aprobaciones" }
 
@@ -295,7 +307,7 @@ try {
     } else {
         Write-Host "Interfaz Base44: no iniciada (requiere Base44 CLI, Deno y enlace previo)."
     }
-    Write-Host "Qwen llama.cpp:                   http://127.0.0.1:8080"
+    if ($QwenReady) { Write-Host ("Qwen remoto Kaggle:                " + $RemoteBaseUrl) } else { Write-Warning "Qwen remoto Kaggle: no configurado." }
     if ($QwenConstructorReady) { Write-Host "Qwen Constructor independiente: http://127.0.0.1:4179 [OK]" } else { Write-Warning "Qwen Constructor: no iniciado; revisar logs." }
     if ($AgenmotorReady) { Write-Host "Agenmotor/Terry API:    http://127.0.0.1:8788/health [OK]" } else { Write-Warning "Agenmotor/Terry API: inicializando en segundo plano; revisar logs/PID." }
     Write-Host ("Logs: {0}" -f $LogDir)

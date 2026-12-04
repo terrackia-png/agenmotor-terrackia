@@ -56,7 +56,7 @@ describe("Qwen builder approval lifecycle", () => {
           verificationDetails: "Test executor verification passed",
         };
       },
-    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 3 });
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", maxIterationsPerTask: 3 });
 
     await service.initialize();
     await service.runOnce();
@@ -84,7 +84,7 @@ describe("Qwen builder approval lifecycle", () => {
           awaitingApproval: true,
         };
       },
-    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 2 });
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", maxIterationsPerTask: 2 });
 
     await service.initialize();
     await service.runOnce();
@@ -105,7 +105,7 @@ describe("Qwen builder approval lifecycle", () => {
           awaitingApproval: true,
         };
       },
-    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", localOnly: true, maxIterationsPerTask: 2 });
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", maxIterationsPerTask: 2 });
 
     await service.initialize();
     await service.runOnce();
@@ -116,4 +116,20 @@ describe("Qwen builder approval lifecycle", () => {
     expect(JSON.parse(checkpoint.checkpoint_json).status).toBe("awaiting_approval");
     expect(await queue.nextTask()).toBeNull();
   });
+  it("preserves an interrupted checkpoint when the Kaggle inference request fails", async () => {
+    setup();
+    const queue = new SqliteBuilderQueue(db!);
+    const service = new QwenBuilderService(queue, {
+      async execute() {
+        throw new Error("Kaggle endpoint temporarily unavailable");
+      },
+    }, { workspace: process.cwd(), instructionFile: "INSTRUCCION_QWEN_BUILDER.md", maxIterationsPerTask: 3 });
+
+    await service.initialize();
+    await expect(service.runOnce()).rejects.toThrow("Kaggle endpoint temporarily unavailable");
+    expect(db!.prepare("SELECT status FROM task_graph WHERE id='task-1'").get()).toEqual({ status: "blocked" });
+    expect(queue.getCheckpoint("task-1")?.status).toBe("interrupted");
+    expect(queue.getCheckpoint("task-1")?.lastObservation).toContain("Check Kaggle endpoint before resuming");
+  });
+
 });

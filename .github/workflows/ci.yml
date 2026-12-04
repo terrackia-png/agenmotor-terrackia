@@ -1,8 +1,12 @@
 name: CI
-on: [push, pull_request, workflow_dispatch]
+on: [pull_request, workflow_dispatch]
 
 permissions:
   contents: read
+
+concurrency:
+  group: terrackia-pr23-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
@@ -15,6 +19,9 @@ jobs:
         node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.number == 23 && github.event.pull_request.head.ref || (github.ref_name == 'feat/qwen-kaggle-remote-constructor' && github.ref_name) || github.sha }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.1
@@ -39,6 +46,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.number == 23 && github.event.pull_request.head.ref || (github.ref_name == 'feat/qwen-kaggle-remote-constructor' && github.ref_name) || github.sha }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.1
@@ -69,9 +79,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.number == 23 && github.event.pull_request.head.ref || (github.ref_name == 'feat/qwen-kaggle-remote-constructor' && github.ref_name) || github.sha }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install root PostCSS and patched toolchain dependencies
+        run: pnpm install --frozen-lockfile
       - name: Build Terrackia Base44 web frontend
         run: |
           npm --prefix apps/terrackia-base44-web install --no-audit --no-fund --legacy-peer-deps
@@ -86,6 +104,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.number == 23 && github.event.pull_request.head.ref || (github.ref_name == 'feat/qwen-kaggle-remote-constructor' && github.ref_name) || github.sha }}
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.1
@@ -98,18 +119,26 @@ jobs:
       # Block on vulnerabilities in shipped runtime dependencies. Keep the full
       # dependency-tree scan visible as a warning while dev-tool advisories are remediated.
       - name: Audit production dependencies
-        run: pnpm audit --prod --audit-level=high
+        run: pnpm audit --prod --audit-level=low
       - name: Report all dependency advisories
         continue-on-error: true
-        run: pnpm audit --audit-level=high
+        run: pnpm audit --audit-level=low
 
   qwen-constructor-ui:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.number == 23 && github.event.pull_request.head.ref || (github.ref_name == 'feat/qwen-kaggle-remote-constructor' && github.ref_name) || github.sha }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install root PostCSS and patched toolchain dependencies
+        run: pnpm install --frozen-lockfile
       - name: Install independent Qwen Constructor dependencies
         run: npm --prefix apps/qwen-constructor install --no-audit --no-fund
       - name: Build independent Qwen Constructor UI
@@ -130,3 +159,18 @@ jobs:
             $errors | ForEach-Object { Write-Error $_.ToString() }
             exit 1
           }
+
+  runner-smoke:
+    name: runner-smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-slim]
+    steps:
+      - name: Prove hosted runner reaches first command
+        run: |
+          echo "RUNNER_SMOKE_OK"
+          echo "runner=${{ matrix.os }}"
+          echo "event=${{ github.event_name }}"
+          echo "sha=${{ github.sha }}"

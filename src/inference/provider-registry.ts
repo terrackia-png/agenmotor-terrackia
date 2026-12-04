@@ -55,15 +55,15 @@ const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
-    preferredProvider: "local",
+    preferredProvider: "openai",
     fallbackOrder: [],
   },
   fast: {
-    preferredProvider: "local",
+    preferredProvider: "openai",
     fallbackOrder: [],
   },
   cheap: {
-    preferredProvider: "local",
+    preferredProvider: "openai",
     fallbackOrder: [],
   },
 };
@@ -204,21 +204,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     priority: 3,
     enabled: false,
   },
-  {
-    id: "local",
-    name: "Local llama.cpp (Qwen3-Coder)",
-    baseUrl: process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1",
-    apiKeyEnvVar: "QWEN_API_KEY",
-    models: [
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "reasoning", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "fast", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "cheap", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
-    ],
-    maxRequestsPerMinute: 100,
-    maxTokensPerMinute: 200000,
-    priority: 1,
-    enabled: true,
-  },
+
 ];
 
 export class ProviderRegistry {
@@ -243,51 +229,55 @@ export class ProviderRegistry {
     this.emergencyStopCredits = emergencyStopCredits;
   }
 
-  configureQwenLocalOnly(): void {
-    const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
-    const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
-    const normalizedBaseUrl = configuredBaseUrl.replace(/\/+$/, "");
-    const baseUrl = normalizedBaseUrl.endsWith("/v1")
-      ? normalizedBaseUrl
-      : `${normalizedBaseUrl}/v1`;
-    let parsedBaseUrl: URL;
-    try {
-      parsedBaseUrl = new URL(baseUrl);
-    } catch {
-      throw new Error("QWEN_BASE_URL must be a valid loopback HTTP URL.");
-    }
+  /** Configure the single authenticated Kaggle Qwen endpoint for every inference tier. */
+  configureQwenRemote(): void {
+    const configuredBaseUrl = process.env.QWEN_REMOTE_BASE_URL?.trim();
+    const apiKey = process.env.QWEN_REMOTE_API_KEY?.trim();
+    if (!configuredBaseUrl) throw new Error("QWEN_REMOTE_BASE_URL is required for remote Kaggle Qwen.");
+    if (!apiKey) throw new Error("QWEN_REMOTE_API_KEY is required; refusing unauthenticated Qwen access.");
+
+    let parsed: URL;
+    try { parsed = new URL(configuredBaseUrl); }
+    catch { throw new Error("QWEN_REMOTE_BASE_URL must be a valid HTTPS URL."); }
+    const host = parsed.hostname.toLowerCase();
+    const ipLiteral = /^[0-9.]+$/.test(host) || host.includes(":");
     if (
-      parsedBaseUrl.protocol !== "http:" ||
-      !["127.0.0.1", "localhost", "[::1]"].includes(parsedBaseUrl.hostname)
+      parsed.protocol !== "https:" || ipLiteral || !host.includes(".") ||
+      ["localhost", "127.0.0.1", "[::1]"].includes(host) || host.endsWith(".local") ||
+      parsed.username || parsed.password || parsed.search || parsed.hash ||
+      (parsed.port !== "" && parsed.port !== "443")
     ) {
-      throw new Error("QWEN_BASE_URL must use loopback HTTP in local-only mode.");
+      throw new Error("QWEN_REMOTE_BASE_URL must be a public HTTPS hostname without credentials, query, or nonstandard port.");
     }
 
-    let local = this.providers.find((provider) => provider.id === "local");
-    if (!local) {
-      local = {
-        id: "local",
-        name: "Local llama.cpp (Qwen3-Coder)",
+    const path = parsed.pathname.replace(/\/+$/, "").replace(/\/v1$/i, "");
+    const baseUrl = parsed.origin + path + "/v1";
+    const modelId = process.env.QWEN_MODEL?.trim() || "qwen3-30b-a3b";
+    let qwen = this.providers.find((provider) => provider.id === "qwen-kaggle");
+    if (!qwen) {
+      qwen = {
+        id: "qwen-kaggle",
+        name: "Qwen Kaggle (remote)",
         baseUrl,
-        apiKeyEnvVar: "QWEN_API_KEY",
+        apiKeyEnvVar: "QWEN_REMOTE_API_KEY",
         models: [],
         maxRequestsPerMinute: 100,
         maxTokensPerMinute: 200000,
         priority: 0,
         enabled: true,
       };
-      this.providers.push(local);
+      this.providers.push(qwen);
     }
 
-    local.name = "Local llama.cpp (Qwen3-Coder)";
-    local.baseUrl = baseUrl;
-    local.apiKeyEnvVar = "QWEN_API_KEY";
-    local.priority = 0;
-    local.enabled = true;
-    local.models = (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+    qwen.name = "Qwen Kaggle (remote)";
+    qwen.baseUrl = baseUrl;
+    qwen.apiKeyEnvVar = "QWEN_REMOTE_API_KEY";
+    qwen.priority = 0;
+    qwen.enabled = true;
+    qwen.models = (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
       id: modelId,
       tier,
-      contextWindow: 8192,
+      contextWindow: 4096,
       maxOutputTokens: 4096,
       costPerInputToken: 0,
       costPerOutputToken: 0,
@@ -297,14 +287,11 @@ export class ProviderRegistry {
     }));
 
     for (const provider of this.providers) {
-      if (provider.id !== "local") {
-        provider.enabled = false;
-      }
+      if (provider.id !== "qwen-kaggle") provider.enabled = false;
     }
-
-    this.tierDefaults.reasoning = { preferredProvider: "local", fallbackOrder: [] };
-    this.tierDefaults.fast = { preferredProvider: "local", fallbackOrder: [] };
-    this.tierDefaults.cheap = { preferredProvider: "local", fallbackOrder: [] };
+    this.tierDefaults.reasoning = { preferredProvider: "qwen-kaggle", fallbackOrder: [] };
+    this.tierDefaults.fast = { preferredProvider: "qwen-kaggle", fallbackOrder: [] };
+    this.tierDefaults.cheap = { preferredProvider: "qwen-kaggle", fallbackOrder: [] };
   }
 
   overrideBaseUrl(providerId: string, baseUrl: string): void {
@@ -494,10 +481,6 @@ export class ProviderRegistry {
       return configured;
     }
 
-    if (provider.id === "local") {
-      return "local";
-    }
-
     return `missing-${provider.apiKeyEnvVar.toLowerCase()}`;
   }
 
@@ -539,7 +522,7 @@ export class ProviderRegistry {
     // Local-only inference has no external compute spend and must remain
     // available even when Conway credits are low or exhausted.
     const enabledProviders = this.providers.filter((provider) => provider.enabled);
-    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local")) {
+    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local" || provider.id === "qwen-kaggle")) {
       return;
     }
 
