@@ -48,6 +48,8 @@ describe("shared Kaggle Qwen provider", () => {
       "https://localhost",
       "https://user:pass@qwen.example.com",
       "https://qwen.example.com:8443",
+      "https://qwen.example.com?token=embedded",
+      "https://qwen.example.com#credential-fragment",
     ]) {
       vi.stubEnv("QWEN_REMOTE_BASE_URL", url);
       const registry = ProviderRegistry.fromConfig("/tmp/terrackia-qwen-provider-invalid.json");
