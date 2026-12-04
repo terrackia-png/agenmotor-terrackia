@@ -1,4 +1,5 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
+import { evictDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 const BRIDGE_TOKEN = "bridge-test-token";
@@ -44,6 +45,46 @@ describe("TERRY relay in the real Workers runtime", () => {
       });
     } finally {
       socket.close(1000, "integration test complete");
+    }
+  });
+
+  it("keeps the Agenmotor connector alive across Durable Object hibernation", async () => {
+    const handshake = await worker.fetch(new Request("https://relay.example/agent/connect", {
+      headers: {
+        upgrade: "websocket",
+        "sec-websocket-protocol": `terry-agent, terry-agent.${CONNECTOR_TOKEN}`,
+      },
+    }));
+    expect(handshake.status).toBe(101);
+    const socket = handshake.webSocket;
+    if (!socket) throw new Error("Expected the Durable Object to return a WebSocket");
+    socket.accept();
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as { type?: string; id?: string };
+      if (message.type !== "request" || !message.id) return;
+      socket.send(JSON.stringify({
+        type: "response",
+        id: message.id,
+        status: 200,
+        contentType: "application/json",
+        body: btoa(JSON.stringify({ tasks: [{ id: "task-after-eviction", status: "pending" }] })),
+      }));
+    });
+
+    try {
+      const id = env.TERRY_RELAY.idFromName("terry-single-agent");
+      const stub = env.TERRY_RELAY.get(id);
+      await evictDurableObject(stub);
+
+      const response = await worker.fetch(new Request("https://relay.example/v1/tasks", {
+        headers: { authorization: `Bearer ${BRIDGE_TOKEN}` },
+      }));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        tasks: [{ id: "task-after-eviction", status: "pending" }],
+      });
+    } finally {
+      socket.close(1000, "hibernation test complete");
     }
   });
 
