@@ -48,3 +48,13 @@ jobs:
           path: pnpm-audit.json
           if-no-files-found: ignore
           retention-days: 7
+
+  runner-smoke:
+    name: runner-smoke (ubuntu-slim)
+    runs-on: ubuntu-slim
+    steps:
+      - name: Prove hosted runner reaches first command
+        run: |
+          echo "RUNNER_SMOKE_OK"
+          echo "event=${{ github.event_name }}"
+          echo "sha=${{ github.sha }}"
