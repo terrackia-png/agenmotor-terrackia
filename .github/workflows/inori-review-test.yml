@@ -43,7 +43,27 @@ jobs:
           github_token: ${{ github.token }}
           coding_plan: false
           language: en
+          skip_draft: false
+          on_update: keep
           max_diff_chars: 20000
           batch_diff_chars: 20000
           max_requests: 2
           review_concurrency: 1
+          custom_instructions: |
+            Review only changed code and directly affected behavior. Report concrete,
+            reproducible defects, regressions, security issues, incorrect assumptions,
+            and missing tests. Do not invent issues or request defensive boilerplate.
+
+            Preserve Terrackia safety invariants:
+            - TERRACKIA_LOCAL_ONLY=true and ZERO_SPEND_LOCAL_ONLY behavior.
+            - Human approval for payments, transfers, expenses, publishing, sales,
+              paid integrations, and other sensitive or risky operations.
+            - requireHumanApproval, approval-token validation, awaiting_approval,
+              authorization boundaries, secret handling, and local-only protections.
+            - No autonomous financial actions and no secrets/tokens exposed to clients.
+            - Qwen is Constructor, Agenmotor is bridge/runtime, TERRY is UI/advisor.
+            - Never propose merging, deploying, publishing, changing wallets/payments,
+              or bypassing human approval as a fix.
+
+            Each finding must identify an exact changed line, impact, and minimal safe
+            remediation. If no actionable defect exists, say so plainly.
