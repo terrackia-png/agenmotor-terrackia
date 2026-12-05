@@ -344,3 +344,22 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 - [BLOQUEADO] Continúan pendientes la integración de ambos PR, CI verde ejecutada, retiro/encaminamiento de la escritura directa de TERRY, rechazo canónico `blocked` desde la UI, protección de borradores y cobertura negativa individual completa de Zero-Spend.
 - [NO PROBADO] No se ejecutaron pruebas en PC, PowerShell, Kaggle ni las dos T4.
 - [VERIFICADO] Se actualizaron únicamente los documentos de seguimiento. No se tocaron código de producto, ramas de desarrollo, secretos, permisos ni configuración administrativa; no hubo merge, despliegue ni operaciones externas/financieras.
+
+
+## 2026-12-05 — Evidencia de revisión GitHub
+
+### TRABAJO REALIZADO
+- [VERIFICADO] Confirmados PR #16/#17 abiertos, draft, no merged y con la cadena de bases/head esperada; SHA actuales: #16 `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`, #17 `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`.
+- [VERIFICADO] Reconfirmados en el head #17 el launcher Qwen/local-only, la escritura directa `write_file` del agente TERRY y la condición de rechazo temprano que puede no registrar `blocked` en Agenmotor.
+- [VERIFICADO] Run [47474377196](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/47474377196) inspeccionado como señal general de Actions, pero corresponde a otra rama y no se atribuye a #16/#17; jobs sin pasos/logs.
+- [VERIFICADO] Actualización limitada a los dos documentos de seguimiento. Sin cambios en producto, ramas de desarrollo, PR, secretos, permisos o infraestructura.
+
+### TRABAJO EN PROCESO
+- [BLOQUEADO] Esperar CI realmente ejecutada y verde para ambos PR; no hay evidencia nueva de CI atribuible a sus heads.
+- [BLOQUEADO] Resolver escritura directa de TERRY y rechazo canónico temprano `blocked` antes de habilitar la integración.
+- [NO PROBADO] Prueba integral única en PC y disponibilidad/inferencia Kaggle/T4.
+
+### Evidencia
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Run de Actions de otra rama: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/47474377196
