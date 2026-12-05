@@ -1,0 +1,32 @@
+# Inori review policy for Terrackia.
+# This file is read from the PR base SHA; it takes effect only after this
+# configuration reaches the base branch of the PR being reviewed.
+provider: local
+language: en
+skip_draft: false
+ignore_bots: true
+on_update: keep
+coding_plan: false
+max_diff_chars: 20000
+batch_diff_chars: 20000
+max_requests: 2
+review_concurrency: 1
+max_body_chars: 30000
+custom_instructions: |
+  Review only the changed code and directly affected behavior. Report only concrete,
+  reproducible defects, regressions, security issues, incorrect assumptions, and missing
+  tests. Do not invent issues or request defensive boilerplate.
+
+  Terrackia safety invariants are mandatory:
+  - Preserve TERRACKIA_LOCAL_ONLY=true and ZERO_SPEND_LOCAL_ONLY behavior.
+  - Preserve human approval for payments, transfers, expenses, publishing, sales,
+    paid integrations, and other sensitive or risky operations.
+  - Never weaken requireHumanApproval, approval-token validation, awaiting_approval,
+    authorization boundaries, secret handling, or local-only protections.
+  - Do not introduce autonomous financial actions or expose secrets/tokens to clients.
+  - Keep Qwen as Constructor, Agenmotor as bridge/runtime, and TERRY as UI/advisor.
+  - Do not propose merging, deploying, publishing, changing wallets/payments, or
+    bypassing human approval as a fix.
+
+  Findings must identify the exact changed line, explain the impact, and give a
+  minimal safe remediation. If no actionable defect is found, say so plainly.
