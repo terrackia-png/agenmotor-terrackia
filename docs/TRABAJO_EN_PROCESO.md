@@ -378,3 +378,30 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 ### Seguridad
 
 - [VERIFICADO] Aprobaciones humanas y Zero-Spend se mantienen como requisitos; no se ejecutaron acciones de aprobación, financieras ni externas. No se tocaron secretos o permisos.
+
+
+## 2026-12-05 — Revisión de PR #16/#17 y señal reciente de Actions
+
+### TRABAJO EN PROCESO
+- [BLOQUEADO] PR #16 continúa abierta/draft, head `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`, base `b7b1a849892a14536f37d6f45526b8094cbbed16`; PR #17 continúa abierta/draft, head `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`, base `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`. Ninguna está merged; ambos informan mergeable=true.
+- [BLOQUEADO] No se obtuvo una ejecución nueva de CI asociada inequívocamente a los heads de #16/#17. Los runs recientes del 05/12 consultados pertenecen a `chore/inori-review-integration-test`, no a estas PR; no deben contabilizarse como CI de #16/#17.
+- [BLOQUEADO] Señal de infraestructura reciente: run [47474377196](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/47474377196), rama `chore/inori-review-integration-test`, terminó failure; sus tres jobs devuelven `steps=null` y `logs_url=null` (dos failure, uno cancelled). No hay evidencia de ejecución útil ni se atribuye a #16/#17.
+- [VERIFICADO] El launcher en head #17 mantiene `TERRACKIA_LOCAL_ONLY=true`, `TERRACKIA_QWEN_BUILDER_ENABLED=true`, Qwen loopback `127.0.0.1:8080` y llama.cpp con `-ngl 0`; esto no prueba Kaggle/T4.
+- [BLOQUEADO] Se reconfirma que `src/agent/tools.ts` expone `write_file` en el agente principal y escribe con `writeWorkspaceFile(..., "Main Terry agent workspace write")`; TERRY conserva escritura directa fuera de Qwen/TerryBridge.
+- [BLOQUEADO] El rechazo UI llama al endpoint canónico de Agenmotor solo cuando ya existen `agenmotorTaskId` y `approvalToken`; en rechazo temprano puede quedar solo `rejected` en la consola, sin fila backend `blocked`.
+- [NO PROBADO] No se ejecutaron pruebas locales, PowerShell en PC, inferencia Qwen real ni Kaggle/T4.
+
+### TRABAJO REALIZADO
+- [VERIFICADO] Reconsultados metadatos/diffs de #16 y #17, comparaciones de las ramas apiladas y tres documentos de seguimiento (incluida la plantilla).
+- [VERIFICADO] Inspeccionados launcher, herramienta/loop de TERRY y endpoint de rechazo en el head #17.
+- [VERIFICADO] Consultado run reciente ajeno a #16/#17 y sus jobs para distinguir actividad general de Actions de CI pertinente a las PR.
+- [VERIFICADO] Solo se actualizaron documentos de seguimiento; sin cambios de producto, ramas de desarrollo, PR, secretos, permisos, merges, despliegues ni operaciones externas/financieras.
+
+### Evidencia
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Comparaciones: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification y https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- Run reciente no atribuible a las PR: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/47474377196
+
+### Seguridad
+- [VERIFICADO] Se mantienen aprobaciones humanas y Zero-Spend como condiciones; no se modificaron secretos, permisos ni configuración administrativa.
