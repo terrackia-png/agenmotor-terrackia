@@ -1,0 +1,49 @@
+name: Inori Review (Terrackia test)
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: inori-terrackia-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    if: contains(fromJSON('[8,23,26,27,28,29,30]'), github.event.pull_request.number)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      INORI_API_KEY: ${{ secrets.QWEN_REMOTE_API_KEY }}
+      INORI_ENDPOINT: ${{ vars.INORI_ENDPOINT }}
+    steps:
+      - name: Check Qwen endpoint credentials
+        id: credentials
+        shell: bash
+        run: |
+          if [ -z "$INORI_API_KEY" ] || [ -z "$INORI_ENDPOINT" ]; then
+            echo "::warning::Inori skipped: configure Actions secret QWEN_REMOTE_API_KEY and Actions variable INORI_ENDPOINT with a stable OpenAI-compatible Qwen endpoint."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Review pull request with Inori
+        if: steps.credentials.outputs.ready == 'true'
+        uses: VOD-Studio/inori@f9c3535738d04b2a087ca56b306c9041e9e396b9
+        with:
+          provider: local
+          llm_model: Qwen3-30B-A3B
+          llm_endpoint: ${{ env.INORI_ENDPOINT }}
+          llm_api_key: ${{ env.INORI_API_KEY }}
+          github_token: ${{ github.token }}
+          coding_plan: false
+          language: en
+          max_diff_chars: 20000
+          batch_diff_chars: 20000
+          max_requests: 2
+          review_concurrency: 1
