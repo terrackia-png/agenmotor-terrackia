@@ -405,3 +405,29 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 
 ### Seguridad
 - [VERIFICADO] Se mantienen aprobaciones humanas y Zero-Spend como condiciones; no se modificaron secretos, permisos ni configuración administrativa.
+
+
+## 2026-12-06 — Revisión diaria de integración y fronteras de seguridad
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR #16 y #17 continúan abiertos, en borrador y sin merge. La pila conserva las bases correctas; todavía no hay integración ni condición para la prueba integral local.
+- [BLOQUEADO] Los runs asociados a los heads actuales siguen en failure sin ejecución real: jobs con `runner_id=0`, `steps=null`/listas vacías y `logs_url=null`. Los estados combinados de ambos commits no contienen checks.
+- [BLOQUEADO] El agente principal conserva la herramienta `write_file`, cuya implementación llama directamente a `writeWorkspaceFile`; no está limitada al puente de aprobación ni a Qwen.
+- [BLOQUEADO] El rechazo de la consola, cuando aún no existe `agenmotorTaskId` y token backend, solo marca `rejected` en el estado local; no crea una tarea canónica `blocked` en Agenmotor.
+- [NO PROBADO] No se ejecutaron pruebas locales, PowerShell, Kaggle/T4 ni E2E vivo en esta revisión. El launcher apunta a Qwen loopback `127.0.0.1:8080`; la configuración no demuestra disponibilidad remota.
+
+### Evidencia
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+- Launcher Qwen: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/scripts/start-terrackia.ps1
+- Escritura directa del agente: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/tools.ts
+- Rechazo UI: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/apps/terrackia-base44/bridge/server.mjs
+
+### Seguridad
+- [VERIFICADO] La política Zero-Spend en local-only deniega `transfer_credits`, `fund_child`, `x402_fetch`, `topup`, `create_payment` y `start_checkout`.
+- [VERIFICADO] La exclusividad de `local_write` se aplica en el filtro del orquestador y en el dispatch directo de LocalWorkerPool.
+- [BLOQUEADO] La escritura directa de TERRY y el rechazo UI sin tarea backend siguen contradiciendo el contrato arquitectónico requerido.
+- [VERIFICADO] No se modificaron ramas de producto, secretos, permisos ni configuración administrativa; no hubo merge, despliegue ni operaciones externas/financieras.
