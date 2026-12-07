@@ -431,3 +431,34 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 - [VERIFICADO] La exclusividad de `local_write` se aplica en el filtro del orquestador y en el dispatch directo de LocalWorkerPool.
 - [BLOQUEADO] La escritura directa de TERRY y el rechazo UI sin tarea backend siguen contradiciendo el contrato arquitectónico requerido.
 - [VERIFICADO] No se modificaron ramas de producto, secretos, permisos ni configuración administrativa; no hubo merge, despliegue ni operaciones externas/financieras.
+
+
+## 2026-12-07 — Revisión de pila Qwen, CI y cambios adyacentes
+
+### TRABAJO EN PROCESO
+
+- [BLOQUEADO] PR #16 sigue abierta y en borrador. Comparación exacta: `fix/qwen-builder-windows-file-verification` sobre `feat/qwen-builder-runtime-boot-20261115`, 16 commits ahead / 0 behind; merge-base = SHA de la rama destino. No se usa `main`.
+- [BLOQUEADO] PR #17 sigue abierta y en borrador. Comparación exacta: `fix/terry-approval-qwen-constructor-boundary` sobre `fix/qwen-builder-windows-file-verification`, 17 commits ahead / 0 behind; merge-base = SHA de la rama destino intermedia.
+- [BLOQUEADO] Los heads consultados no devuelven runs de workflow asociados por SHA abreviado y sus estados combinados devuelven cero checks. No hay evidencia de CI verde ni de ejecución reciente; los runs históricos documentados no deben presentarse como nuevos.
+- [BLOQUEADO] La revisión del bridge confirma que el rechazo temprano no crea la tarea backend: el endpoint `/api/approvals/:id/reject` llama a Agenmotor solo si ya existen `agenmotorTaskId` y `approvalToken`, mientras el backend task se crea recién en la rama de aprobación. La UI registra `rejected` local, no el estado canónico `blocked`.
+- [BLOQUEADO] En el head de PR #17, `src/agent/tools.ts` todavía expone `write_file` y escribe directamente con `writeWorkspaceFile`; además, `src/agent/system-prompt.ts` conserva instrucciones que permiten a TERRY editar archivos y coordinar workers. Esto contradice la separación TERRY asesor/puente y Qwen constructor.
+- [VERIFICADO] El launcher de la rama intermedia sí configura `TERRACKIA_LOCAL_ONLY=true`, `TERRACKIA_QWEN_BUILDER_ENABLED=true`, workspace e instrucción Qwen; levanta llama.cpp en loopback 8080 con `-ngl 0`. Es configuración de arranque, no prueba de ejecución en PC ni Kaggle/T4.
+- [VERIFICADO] El LocalWorkerPool llama a `assertTaskCanRunInLocalWorker(...)` con el flag de Qwen; la comparación de PR #16 incluye los cambios de propiedad de tareas y pruebas correspondientes.
+- [BLOQUEADO] PR #18 agrega una UI independiente Qwen Constructor y bridge loopback; su propia descripción advierte que los tokens pendientes viven en memoria y que reiniciar el bridge pierde aprobaciones pendientes. Sigue draft y su CI no está validada.
+- [BLOQUEADO] PR #19 propone pool de proveedores gratuitos y adaptador opcional Supabase; permanece draft. Su descripción reconoce que el uso de cuentas Free no garantiza cero facturación si el proveedor cambia límites/planes, y que la memoria remota requiere opt-in y secretos de servicio.
+
+### Evidencia
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- PR #18 (UI Qwen adyacente): https://github.com/terrackia-png/agenmotor-terrackia/pull/18
+- PR #19 (pool proveedores/memoria opcional): https://github.com/terrackia-png/agenmotor-terrackia/pull/19
+- Compare #16: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification
+- Compare #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- Launcher: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/qwen-builder-windows-file-verification/scripts/start-terrackia.ps1
+- Herramienta write_file: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/tools.ts
+- Prompt TERRY: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/src/agent/system-prompt.ts
+- Rechazo del bridge: https://github.com/terrackia-png/agenmotor-terrackia/blob/fix/terry-approval-qwen-constructor-boundary/apps/terrackia-base44/bridge/server.mjs
+
+### Seguridad
+- [VERIFICADO] Se preservó Zero-Spend y aprobación humana: esta revisión fue de lectura más actualización de documentación; no hubo ejecución de tareas, cambios de producto, merges, despliegues, operaciones externas ni cambios de secretos/permisos.
+- [NO PROBADO] No se ejecutó PowerShell, Qwen, Kaggle/T4 ni E2E local en esta revisión.
