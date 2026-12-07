@@ -21,3 +21,8 @@ dist
 node_modules/
 dist/
 coverage/
+
+*.bak
+*.orig
+*.rej
+artifacts/
