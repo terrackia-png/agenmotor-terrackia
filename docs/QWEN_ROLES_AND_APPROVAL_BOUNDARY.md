@@ -23,6 +23,7 @@ Regla de arquitectura: el constructor **no** es una variante del cerebro; tiene 
 
 ## 3. Un solo runtime por base de datos (fencing)
 **[implementado]** `src/runtime/lease.ts`: lease con `owner` + `epoch` monótono. Un segundo runtime vivo es **rechazado y el proceso termina** (no solo se omite la recuperación). Un runtime congelado (SIGSTOP, suspensión) cuyo lease fue tomado por otro conserva un `epoch` viejo: `assertHeld()` lanza `LeaseLostError` antes de asignar/lanzar nada, el heartbeat no puede recuperarlo, y el proceso sale. `Orchestrator.tick()` re-lanza `LeaseLostError` **sin** marcar la meta como fallida ni guardar estado.
+Cobertura: la lógica de lease/fence/orchestrator tiene tests unitarios (con mutación); el `process.exit(1)` del arranque en `src/index.ts` (segundo runtime rechazado / lease perdido) **no** tiene test automático ni se ejecutó con dos procesos reales. **[pendiente]** prueba de dos procesos.
 Alcance honesto: el fencing protege el Orchestrator (asignación, spawn, recuperación). Un worker local ya lanzado por el runtime congelado es un hilo del mismo proceso y se detiene con él; no hay workers fuera de proceso en este modo. Una carrera entre el `assertHeld()` y la escritura siguiente es posible solo dentro de la misma milésima de segundo en que otro runtime toma el lease; SQLite serializa las escrituras, pero la comprobación no está dentro de la misma transacción que cada UPDATE de tarea. **[pendiente]** moverla a esas transacciones si se quiere eliminar esa ventana.
 
 ## 4. Meta activa sin tareas y `awaiting_approval`
