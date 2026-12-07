@@ -86,6 +86,15 @@ function writeJson(response: ServerResponse, status: number, body: unknown): voi
   response.end(JSON.stringify(body));
 }
 
+function parseStoredTaskResult(value: unknown): unknown {
+  if (typeof value !== "string" || value.length === 0) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 async function readJson(request: IncomingMessage, limit = JSON_BODY_LIMIT): Promise<JsonBody> {
   const chunks: Buffer[] = [];
   let total = 0;
@@ -252,9 +261,9 @@ export class AssistantGateway {
       } else if (method === "POST" && pathname === "/v1/tasks") {
         await this.submitTask(request, response);
       } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/approve$/.test(pathname)) {
-        this.approveTask(request, response, pathname.split("/")[3]);
+        await this.approveTask(request, response, pathname.split("/")[3]);
       } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/reject$/.test(pathname)) {
-        this.rejectTask(request, response, pathname.split("/")[3]);
+        await this.rejectTask(request, response, pathname.split("/")[3]);
       } else if (method !== "POST") {
         writeJson(response, 405, { error: "METHOD_NOT_ALLOWED" });
       } else if (pathname === "/v1/chat") {
@@ -315,6 +324,7 @@ export class AssistantGateway {
       approvalId,
       taskId: approval.taskId,
     });
+    this.onWake?.();
     writeJson(response, 200, { approval, message: "One-use approval granted for the exact recorded action; waiting agents have been signalled." });
   }
 
@@ -324,6 +334,7 @@ export class AssistantGateway {
     if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
     rejectToolAction(this.db.raw, approvalId);
     insertWakeEvent(this.db.raw, "tool_approval", "Human rejected a pending tool action", { approvalId });
+    this.onWake?.();
     writeJson(response, 200, { approvalId, status: "rejected" });
   }
 
@@ -338,18 +349,23 @@ export class AssistantGateway {
   private listTasks(response: ServerResponse): void {
     this.requireTerryBridge();
     const rows = this.db.raw.prepare(
-      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt FROM task_graph ORDER BY created_at DESC LIMIT 100",
-    ).all();
-    writeJson(response, 200, { tasks: rows });
+      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt, result FROM task_graph ORDER BY created_at DESC LIMIT 100",
+    ).all() as Array<Record<string, unknown>>;
+    writeJson(response, 200, {
+      tasks: rows.map((task) => ({ ...task, result: parseStoredTaskResult(task.result) })),
+    });
   }
 
   private getTask(response: ServerResponse, taskId: string): void {
     this.requireTerryBridge();
     const task = this.db.raw.prepare(
-      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt FROM task_graph WHERE id = ?",
+      "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt, result FROM task_graph WHERE id = ?",
     ).get(taskId);
     if (!task) throw new Error("TERRY_TASK_NOT_FOUND");
-    writeJson(response, 200, { task });
+    const taskRecord = task as Record<string, unknown>;
+    writeJson(response, 200, {
+      task: { ...taskRecord, result: parseStoredTaskResult(taskRecord.result) },
+    });
   }
 
   private async submitTask(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -381,12 +397,16 @@ export class AssistantGateway {
   private async approveTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
     const result = this.requireTerryBridge().approveTask(taskId, token);
+    insertWakeEvent(this.db.raw, "terry_task", "Human-approved task queued for Agenmotor", { taskId });
+    this.onWake?.();
     writeJson(response, 200, result);
   }
 
   private async rejectTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
     const token = await this.readApprovalToken(request);
     const result = this.requireTerryBridge().rejectTask(taskId, token);
+    insertWakeEvent(this.db.raw, "terry_task", "Human rejected task", { taskId });
+    this.onWake?.();
     writeJson(response, 200, result);
   }
 

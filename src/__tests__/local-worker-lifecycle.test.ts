@@ -278,6 +278,9 @@ describe("LocalWorkerPool lifecycle", () => {
     expect(pool.getSnapshot()).toMatchObject([{ taskId: "task-1", status: "running" }]);
     expect(() => pool.spawn(createTask("task-2"))).toThrow(/capacity reached/i);
 
+    // Let the deferred worker enter its inference call before testing cancellation.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(inference.chat).toHaveBeenCalledOnce();
     expect(pool.cancelTask("task-1")).toBe(1);
     expect(pool.getSnapshot()[0]?.status).toBe("stopping");
     await pool.waitForIdle();
