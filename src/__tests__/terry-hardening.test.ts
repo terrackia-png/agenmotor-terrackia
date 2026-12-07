@@ -189,3 +189,31 @@ describe("connector: bounded response streaming", () => {
     expect(new TextDecoder().decode(out!)).toBe("hello");
   });
 });
+
+describe("connector: readBoundedBody uses a single bounded buffer (regression)", () => {
+  it("copies each chunk on arrival: a producer that REUSES its chunk buffer still yields correct bytes", async () => {
+    // Old code retained chunk references and concatenated at the end (2x memory) -> every
+    // retained chunk aliased the same reused buffer and the output was corrupted.
+    const reused = new Uint8Array(4);
+    let i = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) { if (i >= 3) return c.close(); reused.fill(65 + i++); c.enqueue(reused); },
+    });
+    const out = await readBoundedBody(new Response(body), 100);
+    expect(new TextDecoder().decode(out!)).toBe("AAAABBBBCCCC");
+  });
+  it("never allocates beyond maxBytes and returns a view over ONE buffer", async () => {
+    const out = (await readBoundedBody(new Response(new Uint8Array(900), { headers: { "content-length": "900" } }), 1000))!;
+    expect(out.byteLength).toBe(900);
+    expect(out.buffer.byteLength).toBeLessThanOrEqual(1000);
+  });
+  it("a lying (small) content-length cannot exceed the bound: the cut is exact and returns null", async () => {
+    const body = new ReadableStream<Uint8Array>({ pull(c) { c.enqueue(new Uint8Array(300)); } });
+    const res = new Response(body, { headers: { "content-length": "10" } });
+    expect(await readBoundedBody(res, 1000)).toBeNull();
+  });
+  it("body of exactly maxBytes is accepted, maxBytes+1 is rejected", async () => {
+    expect((await readBoundedBody(new Response(new Uint8Array(1000)), 1000))!.byteLength).toBe(1000);
+    expect(await readBoundedBody(new Response(new Uint8Array(1001)), 1000)).toBeNull();
+  });
+});

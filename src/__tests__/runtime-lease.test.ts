@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acquireRuntimeLease, refreshRuntimeLease, defaultIsPidAlive } from "../runtime/lease.js";
+import { acquireRuntimeLease, refreshRuntimeLease, defaultIsPidAlive, RuntimeLeaseGuard, LeaseLostError, isRuntimeLeaseHeld } from "../runtime/lease.js";
 import { recoverOrphanedTasks } from "../orchestration/task-graph.js";
 import { TerryBridge } from "../orchestration/terry-bridge.js";
 
@@ -36,10 +36,10 @@ describe("runtime lease (protects active jobs from boot recovery)", () => {
   });
   it("refresh keeps ownership and never steals a lease back", async () => {
     const raw = await db();
-    acquireRuntimeLease(raw, { pid: 100, now: 1000 });
-    expect(refreshRuntimeLease(raw, { pid: 100, now: 2000 })).toBe(true);
+    const a = acquireRuntimeLease(raw, { pid: 100, now: 1000 }).handle!;
+    expect(refreshRuntimeLease(raw, a, 2000)).toBe(true);
     acquireRuntimeLease(raw, { pid: 200, now: 3000, isPidAlive: () => false });
-    expect(refreshRuntimeLease(raw, { pid: 100, now: 4000 })).toBe(false);
+    expect(refreshRuntimeLease(raw, a, 4000)).toBe(false);
   });
   it("defaultIsPidAlive: own pid alive, impossible pid dead", () => {
     expect(defaultIsPidAlive(process.pid)).toBe(true);
@@ -59,3 +59,42 @@ describe("runtime lease (protects active jobs from boot recovery)", () => {
     delete process.env.TERRY_SECURE_TOKEN;
   });
 });
+
+describe("runtime lease fencing (paused runtime must not resume operating)", () => {
+  it("epoch increases on every takeover; same owner keeps its epoch", async () => {
+    const raw = await db();
+    const a = acquireRuntimeLease(raw, { pid: 100, owner: "A", now: 1000 }).handle!;
+    expect(acquireRuntimeLease(raw, { pid: 100, owner: "A", now: 2000 }).handle!.epoch).toBe(a.epoch);
+    const b = acquireRuntimeLease(raw, { pid: 200, owner: "B", now: 40_000, isPidAlive: () => true }).handle!;
+    expect(b.epoch).toBe(a.epoch + 1);
+  });
+  it("FROZEN runtime A (heartbeat stale, pid alive) is superseded by B; on resume A cannot refresh and assertHeld throws", async () => {
+    const raw = await db();
+    const a = acquireRuntimeLease(raw, { pid: 100, owner: "A", now: 1000 }).handle!;
+    let lost = 0;
+    const guardA = new RuntimeLeaseGuard(raw, a, () => { lost++; });
+    expect(() => guardA.assertHeld()).not.toThrow();
+    // A is SIGSTOPped > 30 s; B takes over although A's pid is still alive.
+    const b = acquireRuntimeLease(raw, { pid: 200, owner: "B", now: 1000 + 31_000, isPidAlive: () => true });
+    expect(b.acquired).toBe(true);
+    // A resumes: the fence must stop it BEFORE any side effect, and the heartbeat must not steal back.
+    expect(() => guardA.assertHeld()).toThrow(LeaseLostError);
+    expect(guardA.beat(1000 + 32_000)).toBe(false);
+    expect(lost).toBe(1);
+    expect(isRuntimeLeaseHeld(raw, b.handle!)).toBe(true);
+    expect(refreshRuntimeLease(raw, b.handle!, 1000 + 33_000)).toBe(true);
+  });
+  it("A paused but NOT superseded keeps its lease on resume (no false positive)", async () => {
+    const raw = await db();
+    const a = acquireRuntimeLease(raw, { pid: 100, owner: "A", now: 1000 }).handle!;
+    const guardA = new RuntimeLeaseGuard(raw, a);
+    expect(guardA.beat(1000 + 120_000)).toBe(true);
+    expect(() => guardA.assertHeld()).not.toThrow();
+  });
+  it("legacy lease without owner/epoch is treated as a foreign holder", async () => {
+    const raw = await db();
+    raw.prepare("INSERT INTO kv (key,value) VALUES ('runtime.lease', ?)").run(JSON.stringify({ pid: 100, heartbeatAt: 1000 }));
+    expect(acquireRuntimeLease(raw, { pid: 200, owner: "B", now: 2000, isPidAlive: () => true }).acquired).toBe(false);
+  });
+});
+

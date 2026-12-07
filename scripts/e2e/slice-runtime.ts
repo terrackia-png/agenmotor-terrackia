@@ -11,7 +11,7 @@ import { SimpleAgentTracker } from "../../src/orchestration/simple-tracker.js";
 import { ColonyMessaging } from "../../src/orchestration/messaging.js";
 import { createDatabase } from "../../src/state/database.js";
 import { LocalWorkerPool } from "../../src/orchestration/local-worker.js";
-import { acquireRuntimeLease, refreshRuntimeLease, LEASE_HEARTBEAT_MS } from "../../src/runtime/lease.js";
+import { acquireRuntimeLease, RuntimeLeaseGuard } from "../../src/runtime/lease.js";
 import { recoverOrphanedTasks } from "../../src/orchestration/task-graph.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "../../src/terry/worker-connector.js";
 
@@ -27,7 +27,8 @@ raw.prepare("INSERT OR IGNORE INTO goals (id, title, description, status, create
 const lease = acquireRuntimeLease(raw);
 emit("LEASE", lease);
 emit("RECOVERED", lease.acquired ? recoverOrphanedTasks(raw) : { skipped: true, retried: [], failed: [] });
-setInterval(() => refreshRuntimeLease(raw), LEASE_HEARTBEAT_MS).unref();
+const leaseGuard = lease.handle ? new RuntimeLeaseGuard(raw, lease.handle, () => { emit("LEASE_LOST", {}); process.exit(3); }) : undefined;
+leaseGuard?.start();
 
 const releaseFile = env.E2E_RELEASE_FILE!;
 const model = {
@@ -45,6 +46,8 @@ const pool = new LocalWorkerPool({ db: raw, inference: model, conway: {} as any,
 const identity = { name: "e2e-parent", address: "0xE2E0000000000000000000000000000000000001", account: {}, creatorAddress: "0x0000000000000000000000000000000000000000", sandboxId: "", apiKey: "", createdAt: new Date().toISOString() } as any;
 const transport = { deliver: async () => {}, getRecipients: () => [] };
 const orchestrator = new Orchestrator({
+  leaseFence: leaseGuard,
+  requireApprovalForDerivedTasks: true,
   db: raw,
   agentTracker: new SimpleAgentTracker(db),
   funding: { fundChild: async () => ({ success: false }), recallCredits: async () => ({ success: false, amountCents: 0 }), getBalance: async () => 0 } as any,

@@ -60,19 +60,26 @@ export async function readBoundedBody(response: Response, maxBytes: number): Pro
   }
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  // ONE bounded buffer: each chunk is copied into it on arrival and then dropped, so peak
+  // memory is <= maxBytes (plus one chunk), never chunks[] + a second concatenated copy.
+  // Capacity: exact when content-length is trustworthy, else grows geometrically up to maxBytes.
+  let capacity = Number.isFinite(declared) && declared >= 0 ? Math.min(declared, maxBytes) : Math.min(maxBytes, 16_384);
+  let buf = new Uint8Array(capacity);
   let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (total + value.byteLength > maxBytes) { await reader.cancel().catch(() => {}); return null; }
+    if (total + value.byteLength > capacity) {
+      capacity = Math.min(maxBytes, Math.max(capacity * 2, total + value.byteLength));
+      const grown = new Uint8Array(capacity);
+      grown.set(buf.subarray(0, total));
+      buf = grown;
+    }
+    buf.set(value, total);
     total += value.byteLength;
-    if (total > maxBytes) { await reader.cancel().catch(() => {}); return null; }
-    chunks.push(value);
   }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
-  return out;
+  return buf.subarray(0, total); // a view over the single buffer: no extra copy
 }
 
 export function isRelayAllowedRoute(method: string, pathname: string): boolean {

@@ -1,3 +1,4 @@
+import { LeaseLostError } from "../runtime/lease.js";
 import type { Database } from "better-sqlite3";
 import { ulid } from "ulid";
 import type { AutomatonIdentity } from "../types.js";
@@ -102,9 +103,25 @@ export class Orchestrator {
     config: any;
     /** Check if a worker agent is still alive. Used to recover stale tasks. */
     isWorkerAlive?: (address: string) => boolean;
+    /** Fencing: a runtime that lost the DB lease must not assign, spawn or recover tasks. */
+    leaseFence?: { assertHeld(): void };
+    /**
+     * Human-approval gate for tasks the Orchestrator DERIVES from an active goal (no TERRY submission).
+     * When true they are created in 'awaiting_approval' (never 'pending'), so nothing is assigned,
+     * spawned or executed until a human approves each one through the one-use token channel.
+     * Set to true whenever TERRACKIA_LOCAL_ONLY=true. Plan auto-review does NOT bypass it.
+     */
+    requireApprovalForDerivedTasks?: boolean;
   }) {}
 
+  private derivedStatus<T extends string>(status: T): T | "awaiting_approval" {
+    return this.params.requireApprovalForDerivedTasks ? "awaiting_approval" : status;
+  }
+
   async tick(): Promise<OrchestratorTickResult> {
+    // Fence before ANY state read/write. Throws (does not mark the goal failed) so a
+    // resumed, superseded runtime stops instead of fighting the new owner.
+    this.params.leaseFence?.assertHeld();
     const counters: TickCounters = {
       tasksAssigned: 0,
       tasksCompleted: 0,
@@ -161,6 +178,8 @@ export class Orchestrator {
         }
       }
     } catch (error) {
+      // A superseded runtime must not write ANYTHING (no goal failure, no state save).
+      if (error instanceof LeaseLostError) throw error;
       const err = normalizeError(error);
       logger.error("Orchestrator tick failed", err, {
         phase: state.phase,
@@ -389,7 +408,7 @@ export class Orchestrator {
         goalId: goal.id,
         title: goal.title,
         description: goal.description,
-        status: "pending",
+        status: this.derivedStatus("pending"),
         assignedTo: null,
         agentRole: "generalist",
         priority: 50,
@@ -470,7 +489,7 @@ export class Orchestrator {
       };
     }
 
-    decomposeGoal(this.params.db, goal.id, plannerOutputToTasks(goal.id, output));
+    decomposeGoal(this.params.db, goal.id, plannerOutputToTasks(goal.id, output).map((t) => ({ ...t, status: this.derivedStatus(t.status) })));
     this.persistPlannerOutput(goal.id, output, "plan");
 
     return {
@@ -775,7 +794,7 @@ export class Orchestrator {
 
     updateGoalStatus(this.params.db, goal.id, "active");
 
-    decomposeGoal(this.params.db, goal.id, plannerOutputToTasks(goal.id, output));
+    decomposeGoal(this.params.db, goal.id, plannerOutputToTasks(goal.id, output).map((t) => ({ ...t, status: this.derivedStatus(t.status) })));
     this.persistPlannerOutput(goal.id, output, "replan");
 
     return {
@@ -916,6 +935,7 @@ export class Orchestrator {
   }
 
   private async trySpawnAgent(task: TaskNode): Promise<AgentAssignment | null> {
+    this.params.leaseFence?.assertHeld(); // re-check right before the side effect (tick may have been long)
     if (this.params.config?.disableSpawn === true) {
       return null;
     }

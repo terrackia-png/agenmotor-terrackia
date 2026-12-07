@@ -42,7 +42,7 @@ import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "./terry/worker-connector.js";
 import { recoverOrphanedTasks } from "./orchestration/task-graph.js";
-import { acquireRuntimeLease, refreshRuntimeLease, LEASE_HEARTBEAT_MS } from "./runtime/lease.js";
+import { acquireRuntimeLease, RuntimeLeaseGuard, type LeaseFence } from "./runtime/lease.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -229,20 +229,29 @@ async function run(): Promise<void> {
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
 
-  // Crash recovery (e.g. kill -9): tasks left 'assigned'/'running' by a dead process.
-  try {
-    // Only recover when no OTHER live runtime owns this database: otherwise we would
-    // re-queue tasks that a healthy process is still executing.
+  // Single-writer runtime lease with fencing. A second runtime on the same database is
+  // refused (fail-closed): it would race the first one on task claims and orphan recovery.
+  let leaseFence: LeaseFence | undefined;
+  {
     const lease = acquireRuntimeLease(db.raw);
-    if (!lease.acquired) {
-      logger.error(`Another live Agenmotor runtime (pid ${lease.holderPid}) holds this database; skipping orphan recovery. Stop it before starting a second runtime.`);
-    } else {
-      const heartbeat = setInterval(() => { if (!refreshRuntimeLease(db.raw)) logger.error("Runtime lease was taken by another process."); }, LEASE_HEARTBEAT_MS);
-      heartbeat.unref();
-      const recovered = recoverOrphanedTasks(db.raw);
-      if (recovered.retried.length || recovered.failed.length) {
-        logger.warn(`Recovered orphaned tasks at boot: ${recovered.retried.length} re-queued, ${recovered.failed.length} failed`);
-      }
+    if (!lease.acquired || !lease.handle) {
+      logger.error(`Another live Agenmotor runtime (pid ${lease.holderPid}) holds this database. Stop it before starting a second runtime. Exiting without touching any task.`);
+      process.exit(1);
+    }
+    const guard = new RuntimeLeaseGuard(db.raw, lease.handle, () => {
+      logger.error("Runtime lease lost (taken over while this process was paused or stalled). Exiting without executing further tasks.");
+      process.exit(1);
+    });
+    guard.start();
+    leaseFence = guard;
+  }
+
+  // Crash recovery (e.g. kill -9): tasks left 'assigned'/'running' by a dead process.
+  // Safe here because we hold the lease: no other live runtime can be executing them.
+  try {
+    const recovered = recoverOrphanedTasks(db.raw);
+    if (recovered.retried.length || recovered.failed.length) {
+      logger.warn(`Recovered orphaned tasks at boot: ${recovered.retried.length} re-queued, ${recovered.failed.length} failed`);
     }
   } catch (error) {
     logger.warn(`Orphaned-task recovery failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -539,6 +548,8 @@ async function run(): Promise<void> {
 
       // Run the agent loop
       await runAgentLoop({
+        leaseFence,
+        requireApprovalForDerivedTasks: localOnly,
         identity,
         config,
         db,

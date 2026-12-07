@@ -69,6 +69,10 @@ const MAX_CONSECUTIVE_ERRORS = 5;
 const MAX_REPETITIVE_TURNS = 3;
 
 export interface AgentLoopOptions {
+  /** Fencing: asserted before the orchestrator assigns/spawns work. */
+  leaseFence?: { assertHeld(): void };
+  /** TERRACKIA_LOCAL_ONLY: goal-derived tasks wait in awaiting_approval for a human. */
+  requireApprovalForDerivedTasks?: boolean;
   identity: AutomatonIdentity;
   config: AutomatonConfig;
   db: AutomatonDatabase;
@@ -208,6 +212,8 @@ export async function runAgentLoop(
       options.onWorkerPoolReady?.(activeWorkerPool);
 
       orchestrator = new Orchestrator({
+        leaseFence: options.leaseFence,
+        requireApprovalForDerivedTasks: options.requireApprovalForDerivedTasks,
         db: db.raw,
         agentTracker,
         funding,

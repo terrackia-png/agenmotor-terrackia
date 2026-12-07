@@ -79,6 +79,8 @@ function makeOrchestrator(
     config?: any;
     messaging?: ColonyMessaging;
     isWorkerAlive?: (address: string) => boolean;
+    leaseFence?: { assertHeld(): void };
+    requireApprovalForDerivedTasks?: boolean;
   } = {},
 ): Orchestrator {
   const { messaging } = makeMessaging(db);
@@ -90,6 +92,8 @@ function makeOrchestrator(
     inference: overrides.inference ?? (makeInference() as any),
     identity: IDENTITY,
     isWorkerAlive: overrides.isWorkerAlive,
+    leaseFence: overrides.leaseFence,
+    requireApprovalForDerivedTasks: overrides.requireApprovalForDerivedTasks,
     config: overrides.config ?? {},
   });
 }
@@ -805,5 +809,87 @@ describe("Orchestrator: dead workers and hung self-assigned tasks", () => {
       expect(out.join("")).toContain("Recovering stale task from dead worker");
       expect((db.prepare("SELECT status FROM task_graph WHERE id=?").get(id) as any).status).not.toBe("failed");
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("Orchestrator: lease fencing (superseded runtime must not operate)", () => {
+  it("tick() throws LeaseLostError and writes NOTHING (goal stays active, no state saved, no spawn)", async () => {
+    const { LeaseLostError } = await import("../../runtime/lease.js");
+    const db = createInMemoryDb();
+    const goalId = insertGoal(db);
+    db.prepare(`INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at) VALUES ('tf', ?, 't', 'd', 'pending', 'generalist', datetime('now'))`).run(goalId);
+    setOrchestratorState(db, { phase: "executing", goalId, replanCount: 0, failedTaskId: null, failedError: null });
+    const before = (db.prepare("SELECT value FROM kv WHERE key='orchestrator.state'").get() as any).value;
+    const spawn = vi.fn();
+    const orc = makeOrchestrator(db, { config: { spawnAgent: spawn }, leaseFence: { assertHeld() { throw new LeaseLostError(); } } });
+    await expect(orc.tick()).rejects.toBeInstanceOf(LeaseLostError);
+    expect(spawn).not.toHaveBeenCalled();
+    expect((db.prepare("SELECT status FROM goals WHERE id=?").get(goalId) as any).status).toBe("active");
+    expect((db.prepare("SELECT status FROM task_graph WHERE id='tf'").get() as any).status).toBe("pending");
+    expect((db.prepare("SELECT value FROM kv WHERE key='orchestrator.state'").get() as any).value).toBe(before);
+  });
+  it("a fence that is held lets the tick run normally", async () => {
+    const db = createInMemoryDb();
+    insertGoal(db);
+    const assertHeld = vi.fn();
+    const orc = makeOrchestrator(db, { leaseFence: { assertHeld } });
+    await orc.tick();
+    expect(assertHeld).toHaveBeenCalled();
+  });
+});
+
+describe("Orchestrator: goal without tasks + human approval (TERRACKIA_LOCAL_ONLY semantics)", () => {
+  const status = (db: BetterSqlite3.Database, goalId: string) =>
+    (db.prepare("SELECT id, status, assigned_to FROM task_graph WHERE goal_id=?").all(goalId) as any[]);
+  const planJson = JSON.stringify({
+    analysis: "a", strategy: "s", customRoles: [], risks: [], estimatedTotalCostCents: 50, estimatedTimeMinutes: 10,
+    tasks: [{ title: "T1", description: "first", agentRole: "generalist", dependencies: [], estimatedCostCents: 50, priority: 50, timeoutMs: 60000 }],
+  });
+
+  it("flag ON, simple goal: the derived task is created in awaiting_approval and is NEVER assigned/spawned across ticks", async () => {
+    const db = createInMemoryDb();
+    const goalId = insertGoal(db, { title: "Short", description: "Brief" });
+    const spawn = vi.fn();
+    const orc = makeOrchestrator(db, { inference: makeInference({ estimatedSteps: 2 }) as any, config: { spawnAgent: spawn }, requireApprovalForDerivedTasks: true });
+    for (let i = 0; i < 5; i++) await orc.tick();
+    const rows = status(db, goalId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: "awaiting_approval", assigned_to: null });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+  it("flag ON, planned goal: every planner task is held in awaiting_approval even though plan review is 'auto'", async () => {
+    const db = createInMemoryDb();
+    const goalId = insertGoal(db, { title: "Complex", description: "multi" });
+    setOrchestratorState(db, { phase: "planning", goalId, replanCount: 0, failedTaskId: null, failedError: null });
+    const spawn = vi.fn();
+    const orc = makeOrchestrator(db, { inference: { chat: vi.fn().mockResolvedValue({ content: planJson, usage: {} }) } as any, config: { spawnAgent: spawn }, requireApprovalForDerivedTasks: true });
+    for (let i = 0; i < 5; i++) await orc.tick();
+    expect(status(db, goalId).every((r) => r.status === "awaiting_approval" && r.assigned_to === null)).toBe(true);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+  it("flag OFF keeps the upstream behaviour (derived task is pending and runs) — documents what the flag changes", async () => {
+    const db = createInMemoryDb();
+    const goalId = insertGoal(db, { title: "Short", description: "Brief" });
+    const orc = makeOrchestrator(db, { inference: makeInference({ estimatedSteps: 2 }) as any, config: { disableSpawn: true } });
+    await orc.tick(); await orc.tick();
+    expect(status(db, goalId)[0].status).toBe("pending");
+  });
+  it("human approval releases it exactly once via the one-use token channel; then it is executed", async () => {
+    const { TerryBridge } = await import("../../orchestration/terry-bridge.js");
+    const db = createInMemoryDb();
+    const goalId = insertGoal(db, { title: "Short", description: "Brief" });
+    const spawn = vi.fn().mockResolvedValue({ address: "local://w1", name: "w", sandboxId: "s" });
+    const orc = makeOrchestrator(db, { inference: makeInference({ estimatedSteps: 2 }) as any, config: { spawnAgent: spawn }, requireApprovalForDerivedTasks: true });
+    await orc.tick(); await orc.tick();
+    const id = status(db, goalId)[0].id;
+    expect(spawn).not.toHaveBeenCalled();
+    const bridge = new TerryBridge({ db });
+    const { approvalToken } = bridge.reissueApprovalToken(id);
+    expect(bridge.approveTask(id, approvalToken!).status).toBe("accepted");
+    expect(status(db, goalId)[0].status).toBe("pending");
+    expect(() => bridge.approveTask(id, approvalToken!)).toThrow(/NOT_AWAITING_APPROVAL|TOKEN_USED/);
+    await orc.tick(); await orc.tick();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(status(db, goalId)[0].assigned_to).not.toBeNull();
   });
 });

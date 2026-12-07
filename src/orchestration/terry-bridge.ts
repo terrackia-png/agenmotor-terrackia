@@ -187,10 +187,17 @@ export class TerryBridge {
     if (!task) throw new Error("TERRY_TASK_NOT_FOUND");
     if (task.status !== "awaiting_approval") throw new Error("TERRY_TASK_NOT_AWAITING_APPROVAL");
     const row = this.db.prepare("SELECT consumed_at FROM terry_approval_tokens WHERE task_id = ?").get(taskId) as { consumed_at: number | null } | undefined;
-    if (!row || row.consumed_at !== null) throw new Error("TERRY_APPROVAL_ALREADY_CONSUMED");
+    if (row && row.consumed_at !== null) throw new Error("TERRY_APPROVAL_ALREADY_CONSUMED");
     const approvalToken = randomBytes(32).toString("hex");
-    this.db.prepare("UPDATE terry_approval_tokens SET token_hash = ?, expires_at = ? WHERE task_id = ? AND consumed_at IS NULL")
-      .run(hashToken(approvalToken), Date.now() + this.approvalTokenTtlMs, taskId);
+    if (!row) {
+      // Task derived by the Orchestrator from a goal (no TERRY submission): it was held in
+      // awaiting_approval without a token. The approval channel issues its first one-use token here.
+      this.db.prepare("INSERT INTO terry_approval_tokens (task_id, token_hash, expires_at, consumed_at) VALUES (?, ?, ?, NULL)")
+        .run(taskId, hashToken(approvalToken), Date.now() + this.approvalTokenTtlMs);
+    } else {
+      this.db.prepare("UPDATE terry_approval_tokens SET token_hash = ?, expires_at = ? WHERE task_id = ? AND consumed_at IS NULL")
+        .run(hashToken(approvalToken), Date.now() + this.approvalTokenTtlMs, taskId);
+    }
     return { taskId, status: "awaiting_approval", approvalToken,
       message: "Nuevo token de aprobación de un solo uso emitido; el anterior quedó invalidado." };
   }
