@@ -42,7 +42,8 @@ import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "./terry/worker-connector.js";
 import { recoverOrphanedTasks } from "./orchestration/task-graph.js";
-import { acquireRuntimeLease, RuntimeLeaseGuard, type LeaseFence } from "./runtime/lease.js";
+import type { LeaseFence } from "./runtime/lease.js";
+import { startRuntimeLease } from "./runtime/lease-bootstrap.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -231,20 +232,8 @@ async function run(): Promise<void> {
 
   // Single-writer runtime lease with fencing. A second runtime on the same database is
   // refused (fail-closed): it would race the first one on task claims and orphan recovery.
-  let leaseFence: LeaseFence | undefined;
-  {
-    const lease = acquireRuntimeLease(db.raw);
-    if (!lease.acquired || !lease.handle) {
-      logger.error(`Another live Agenmotor runtime (pid ${lease.holderPid}) holds this database. Stop it before starting a second runtime. Exiting without touching any task.`);
-      process.exit(1);
-    }
-    const guard = new RuntimeLeaseGuard(db.raw, lease.handle, () => {
-      logger.error("Runtime lease lost (taken over while this process was paused or stalled). Exiting without executing further tasks.");
-      process.exit(1);
-    });
-    guard.start();
-    leaseFence = guard;
-  }
+  const leaseFence: LeaseFence | undefined = startRuntimeLease(db.raw, { log: logger, exit: (code) => process.exit(code) });
+  if (!leaseFence) process.exit(1); // unreachable in production (exit above); keeps the type narrow
 
   // Crash recovery (e.g. kill -9): tasks left 'assigned'/'running' by a dead process.
   // Safe here because we hold the lease: no other live runtime can be executing them.

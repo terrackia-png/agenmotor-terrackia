@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database } from "better-sqlite3";
+import { ensureToolApprovalSchema } from "../agent/tool-authorization.js";
 
 /**
  * Single-writer runtime lease with FENCING, stored in the shared SQLite `kv` table.
@@ -84,6 +85,50 @@ export function isRuntimeLeaseHeld(db: Database, handle: LeaseHandle): boolean {
 
 export interface LeaseFence { assertHeld(): void }
 
+/** True for our own error and for the SQLite abort raised by the DB-level fence trigger. */
+export function isLeaseLostError(error: unknown): boolean {
+  return error instanceof LeaseLostError || (error instanceof Error && /LEASE_LOST/.test(error.message));
+}
+
+const FENCED_TABLE_TRIGGERS: Array<{ table: string; ops: Array<"INSERT" | "UPDATE" | "DELETE">; when?: string }> = [
+  { table: "task_graph", ops: ["INSERT", "UPDATE", "DELETE"] },
+  { table: "goals", ops: ["INSERT", "UPDATE", "DELETE"] },
+  // Orchestrator state only; the lease row itself must stay writable for heartbeats/takeover.
+  { table: "kv", ops: ["INSERT", "UPDATE"], when: "NEW.key LIKE 'orchestrator.%'" },
+  // A superseded runtime must not consume or grant approvals (it could otherwise run an approved side effect).
+  { table: "tool_action_approvals", ops: ["INSERT", "UPDATE"] },
+  { table: "terry_approval_tokens", ops: ["INSERT", "UPDATE"] },
+];
+
+/**
+ * DB-LEVEL FENCING. Closes the window between assertHeld() and the write that follows it:
+ * a per-connection TEMP trigger makes every write to task_graph / goals / orchestrator kv
+ * abort with LEASE_LOST unless the stored lease still names THIS connection's owner and epoch.
+ * The check runs inside the same statement/transaction as the write, and SQLite serialises
+ * writers, so a takeover can never interleave between "check" and "write".
+ * TEMP objects are per-connection: other runtimes' connections are unaffected.
+ */
+export function installDbFence(db: Database, handle: LeaseHandle): void {
+  // Triggers can only attach to existing tables: make sure the approval tables exist (idempotent, same DDL as their owners).
+  ensureToolApprovalSchema(db as never);
+  db.exec("CREATE TABLE IF NOT EXISTS terry_approval_tokens (task_id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER)");
+  db.exec("CREATE TEMP TABLE IF NOT EXISTS fence_identity (owner TEXT NOT NULL, epoch INTEGER NOT NULL)");
+  db.exec("DELETE FROM temp.fence_identity");
+  db.prepare("INSERT INTO temp.fence_identity (owner, epoch) VALUES (?, ?)").run(handle.owner, handle.epoch);
+  const held = `EXISTS (SELECT 1 FROM main.kv k, temp.fence_identity f WHERE k.key = '${LEASE_KEY}' ` +
+    `AND json_extract(k.value, '$.owner') = f.owner AND json_extract(k.value, '$.epoch') = f.epoch)`;
+  for (const { table, ops, when } of FENCED_TABLE_TRIGGERS) {
+    for (const op of ops) {
+      const name = `fence_${table}_${op.toLowerCase()}`;
+      const guard = when && op !== "DELETE" ? `${when} AND ` : "";
+      db.exec(`DROP TRIGGER IF EXISTS temp.${name}`);
+      db.exec(`CREATE TEMP TRIGGER ${name} BEFORE ${op} ON main.${table} FOR EACH ROW
+        WHEN ${guard}NOT ${held}
+        BEGIN SELECT RAISE(ABORT, 'LEASE_LOST: runtime lease taken over; write refused'); END`);
+    }
+  }
+}
+
 export class RuntimeLeaseGuard implements LeaseFence {
   private lost = false;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -110,6 +155,7 @@ export class RuntimeLeaseGuard implements LeaseFence {
 
   start(intervalMs: number = LEASE_HEARTBEAT_MS): void {
     if (this.timer) return;
+    installDbFence(this.db, this.handle);
     this.timer = setInterval(() => { this.beat(); }, intervalMs);
     this.timer.unref?.();
   }

@@ -217,3 +217,58 @@ describe("connector: readBoundedBody uses a single bounded buffer (regression)",
     expect(await readBoundedBody(new Response(new Uint8Array(1001)), 1000)).toBeNull();
   });
 });
+
+describe("connector: readBoundedBody allocation profile (no growth sequence)", () => {
+  function trackAllocations<T>(minSize: number, fn: () => Promise<T>): Promise<{ result: T; sizes: number[] }> {
+    const sizes: number[] = [];
+    const Original = globalThis.Uint8Array;
+    globalThis.Uint8Array = new Proxy(Original, {
+      construct(target, args, newTarget) {
+        if (typeof args[0] === "number" && args[0] >= minSize) sizes.push(args[0]);
+        return Reflect.construct(target, args, newTarget);
+      },
+    }) as typeof Uint8Array;
+    return fn().then((result) => ({ result, sizes })).finally(() => { globalThis.Uint8Array = Original; });
+  }
+  const streamOf = (chunks: number, size: number) => {
+    let i = 0;
+    return new ReadableStream<Uint8Array>({ pull(c) { if (i >= chunks) return c.close(); c.enqueue(new Uint8Array(size).fill(i++ % 251)); } });
+  };
+
+  it("chunked body (NO content-length): exactly ONE allocation of maxBytes — no 16K,32K,64K... growth sequence, and bytes are intact", async () => {
+    const MAX = 700_000;
+    const { result, sizes } = await trackAllocations(4096, () => readBoundedBody(new Response(streamOf(500, 1000)), MAX));
+    expect(sizes).toEqual([MAX]);
+    expect(result!.byteLength).toBe(500_000);
+    expect(result![0]).toBe(0); expect(result![1000]).toBe(1); expect(result![499_999]).toBe(499 % 251);
+  });
+  it("declared content-length: ONE exact allocation (no over-reservation)", async () => {
+    const res = new Response(new Uint8Array(50_000), { headers: { "content-length": "50000" } }); // built outside the tracker
+    const { result, sizes } = await trackAllocations(4096, () => readBoundedBody(res, 700_000));
+    expect(sizes).toEqual([50_000]);
+    expect(result!.byteLength).toBe(50_000);
+  });
+  it("a body longer than a wrong content-length jumps ONCE to maxBytes (declared + max, never a doubling chain)", async () => {
+    const res = new Response(streamOf(20, 1000), { headers: { "content-length": "5000" } });
+    const { result, sizes } = await trackAllocations(4096, () => readBoundedBody(res, 100_000));
+    expect(sizes).toEqual([5000, 100_000]);
+    expect(result!.byteLength).toBe(20_000);
+    expect(result![19_999]).toBe(19 % 251);
+  });
+  it("compressed responses (content-encoding) ignore the compressed content-length", async () => {
+    const res = new Response(streamOf(20, 1000), { headers: { "content-length": "300", "content-encoding": "gzip" } });
+    const { result, sizes } = await trackAllocations(4096, () => readBoundedBody(res, 100_000));
+    expect(sizes).toEqual([100_000]);
+    expect(result!.byteLength).toBe(20_000);
+  });
+  it("over the limit without content-length: cancelled, null, and never more than ONE maxBytes allocation", async () => {
+    let cancelled = false;
+    let i = 0;
+    const body = new ReadableStream<Uint8Array>({ pull(c) { i++; c.enqueue(new Uint8Array(1000)); }, cancel() { cancelled = true; } });
+    const { result, sizes } = await trackAllocations(4096, () => readBoundedBody(new Response(body), 700_000));
+    expect(result).toBeNull();
+    expect(cancelled).toBe(true);
+    expect(sizes).toEqual([700_000]);
+    expect(i).toBeLessThan(710);
+  });
+});

@@ -60,19 +60,22 @@ export async function readBoundedBody(response: Response, maxBytes: number): Pro
   }
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
-  // ONE bounded buffer: each chunk is copied into it on arrival and then dropped, so peak
-  // memory is <= maxBytes (plus one chunk), never chunks[] + a second concatenated copy.
-  // Capacity: exact when content-length is trustworthy, else grows geometrically up to maxBytes.
-  let capacity = Number.isFinite(declared) && declared >= 0 ? Math.min(declared, maxBytes) : Math.min(maxBytes, 16_384);
-  let buf = new Uint8Array(capacity);
+  // ONE bounded buffer, allocated once. Zero-filled typed arrays are lazily committed by the OS,
+  // so reserving maxBytes up front costs address space, not resident memory, and it removes the
+  // geometric-growth reallocations (old + new live at the same time, peak ~1.5x) of a growing buffer.
+  //  - content-length present and no content-encoding: allocate exactly that (<= maxBytes).
+  //  - otherwise (chunked / compressed): allocate maxBytes once.
+  //  - a body longer than a (wrong) declared length jumps ONCE to maxBytes; it never doubles.
+  const encoded = !!response.headers.get("content-encoding");
+  const exact = !encoded && Number.isFinite(declared) && declared >= 0;
+  let buf = new Uint8Array(exact ? Math.min(declared, maxBytes) : maxBytes);
   let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     if (total + value.byteLength > maxBytes) { await reader.cancel().catch(() => {}); return null; }
-    if (total + value.byteLength > capacity) {
-      capacity = Math.min(maxBytes, Math.max(capacity * 2, total + value.byteLength));
-      const grown = new Uint8Array(capacity);
+    if (total + value.byteLength > buf.byteLength) {
+      const grown = new Uint8Array(maxBytes);
       grown.set(buf.subarray(0, total));
       buf = grown;
     }

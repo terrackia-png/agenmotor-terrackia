@@ -893,3 +893,25 @@ describe("Orchestrator: goal without tasks + human approval (TERRACKIA_LOCAL_ONL
     expect(status(db, goalId)[0].assigned_to).not.toBeNull();
   });
 });
+
+describe("Orchestrator: DB-level fence refuses a resumed runtime even when assertHeld() is bypassed", () => {
+  it("tick() of a superseded runtime rethrows LEASE_LOST and leaves goal/task/orchestrator state untouched", async () => {
+    const { acquireRuntimeLease, installDbFence } = await import("../../runtime/lease.js");
+    const db = createInMemoryDb();
+    const goalId = insertGoal(db);
+    db.prepare(`INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at) VALUES ('tz', ?, 't', 'd', 'pending', 'generalist', datetime('now'))`).run(goalId);
+    setOrchestratorState(db, { phase: "executing", goalId, replanCount: 0, failedTaskId: null, failedError: null });
+    const before = (db.prepare("SELECT value FROM kv WHERE key='orchestrator.state'").get() as any).value;
+    const mine = acquireRuntimeLease(db, { pid: 1, owner: "A", now: 1000 }).handle!;
+    installDbFence(db, mine);
+    // Another runtime took the lease (simulated by rewriting the row with a newer epoch).
+    db.prepare("UPDATE kv SET value=? WHERE key='runtime.lease'").run(JSON.stringify({ owner: "B", pid: 2, epoch: mine.epoch + 1, heartbeatAt: Date.now() }));
+    const spawn = vi.fn().mockResolvedValue({ address: "local://w", name: "w", sandboxId: "s" });
+    // The in-process fence is deliberately a no-op: only the SQLite fence protects here (the "frozen between check and write" case).
+    const orc = makeOrchestrator(db, { config: { spawnAgent: spawn }, leaseFence: { assertHeld() { /* stale check passed */ } } });
+    await expect(orc.tick()).rejects.toThrow(/LEASE_LOST/);
+    expect((db.prepare("SELECT status FROM task_graph WHERE id='tz'").get() as any).status).toBe("pending");
+    expect((db.prepare("SELECT status FROM goals WHERE id=?").get(goalId) as any).status).toBe("active");
+    expect((db.prepare("SELECT value FROM kv WHERE key='orchestrator.state'").get() as any).value).toBe(before);
+  });
+});

@@ -1,4 +1,4 @@
-import { LeaseLostError } from "../runtime/lease.js";
+import { isLeaseLostError } from "../runtime/lease.js";
 import type { Database } from "better-sqlite3";
 import { ulid } from "ulid";
 import type { AutomatonIdentity } from "../types.js";
@@ -179,7 +179,7 @@ export class Orchestrator {
       }
     } catch (error) {
       // A superseded runtime must not write ANYTHING (no goal failure, no state save).
-      if (error instanceof LeaseLostError) throw error;
+      if (isLeaseLostError(error)) throw error;
       const err = normalizeError(error);
       logger.error("Orchestrator tick failed", err, {
         phase: state.phase,

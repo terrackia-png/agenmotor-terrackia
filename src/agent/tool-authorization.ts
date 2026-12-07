@@ -211,9 +211,10 @@ export function authorizeToolAction(
   db: Database.Database,
   toolName: string,
   args: Record<string, unknown>,
-  options: { actor?: string; taskId?: string; allowLocalWrite?: boolean; allowSafeLocalExec?: boolean; forceApproval?: boolean } = {},
+  options: { actor?: string; taskId?: string; allowSafeLocalExec?: boolean; forceApproval?: boolean } = {},
 ): { allowed: true } | { allowed: false; reason: string; approvalId?: string } {
-  if (toolName === "write_file" && options.allowLocalWrite) return { allowed: true };
+  // write_file has NO bypass: every file write needs a one-use human approval bound to the exact
+  // path + content + task (hashToolAction). Path confinement is checked by the caller BEFORE asking.
   if (toolName === "exec" && options.allowSafeLocalExec && isSafeLocalCommand(String(args.command ?? ""))) {
     return { allowed: true };
   }

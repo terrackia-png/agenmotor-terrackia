@@ -11,7 +11,7 @@ import { SimpleAgentTracker } from "../../src/orchestration/simple-tracker.js";
 import { ColonyMessaging } from "../../src/orchestration/messaging.js";
 import { createDatabase } from "../../src/state/database.js";
 import { LocalWorkerPool } from "../../src/orchestration/local-worker.js";
-import { acquireRuntimeLease, RuntimeLeaseGuard } from "../../src/runtime/lease.js";
+import { startRuntimeLease } from "../../src/runtime/lease-bootstrap.js";
 import { recoverOrphanedTasks } from "../../src/orchestration/task-graph.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "../../src/terry/worker-connector.js";
 
@@ -24,11 +24,16 @@ const raw = db.raw;
 raw.exec(`CREATE TABLE IF NOT EXISTS wake_events (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT DEFAULT '{}', consumed_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));`);
 raw.prepare("INSERT OR IGNORE INTO goals (id, title, description, status, created_at) VALUES ('goal-e2e','E2E goal','vertical slice','active',datetime('now'))").run();
 
-const lease = acquireRuntimeLease(raw);
-emit("LEASE", lease);
-emit("RECOVERED", lease.acquired ? recoverOrphanedTasks(raw) : { skipped: true, retried: [], failed: [] });
-const leaseGuard = lease.handle ? new RuntimeLeaseGuard(raw, lease.handle, () => { emit("LEASE_LOST", {}); process.exit(3); }) : undefined;
-leaseGuard?.start();
+// Same bootstrap as src/index.ts: second live runtime => exit(1); lost lease => exit(1); DB-level fence installed.
+const leaseGuard = startRuntimeLease(raw, {
+  log: { error: (m) => emit("LEASE_ERROR", m) },
+  exit: (code) => { emit("LEASE_EXIT", { code }); process.exit(code); },
+  heartbeatMs: env.E2E_LEASE_HEARTBEAT_MS ? Number(env.E2E_LEASE_HEARTBEAT_MS) : undefined,
+  lease: env.E2E_LEASE_STALE_MS ? { staleMs: Number(env.E2E_LEASE_STALE_MS) } : undefined,
+});
+if (!leaseGuard) process.exit(1);
+emit("LEASE", { acquired: true, epoch: leaseGuard.handle.epoch });
+emit("RECOVERED", recoverOrphanedTasks(raw));
 
 const releaseFile = env.E2E_RELEASE_FILE!;
 const model = {

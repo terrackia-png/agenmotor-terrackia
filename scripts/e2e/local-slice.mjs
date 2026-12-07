@@ -8,7 +8,7 @@
  */
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:https";
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,10 +74,10 @@ const relayPort = server.address().port;
 // ---- runtime process management
 const dbFile = join(dir, "slice.sqlite"), release = join(dir, "RELEASE");
 let child = null, gatewayPort = 0; const logs = []; let recovered = null;
-async function startRuntime({ trustRelayCert = true } = {}) {
+async function startRuntime({ trustRelayCert = true, extraEnv = {} } = {}) {
   recovered = null; gatewayPort = 0;
   child = spawn(process.execPath, ["--import", "tsx", "scripts/e2e/slice-runtime.ts"], { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: {
-    ...process.env, TERRACKIA_LOCAL_ONLY: "true", NODE_TLS_REJECT_UNAUTHORIZED: undefined, ...(trustRelayCert ? { NODE_EXTRA_CA_CERTS: join(dir, "c.pem") } : { NODE_EXTRA_CA_CERTS: undefined }), E2E_DB: dbFile, E2E_RELEASE_FILE: release,
+    ...process.env, TERRACKIA_LOCAL_ONLY: "true", NODE_TLS_REJECT_UNAUTHORIZED: undefined, ...(trustRelayCert ? { NODE_EXTRA_CA_CERTS: join(dir, "c.pem") } : { NODE_EXTRA_CA_CERTS: undefined }), E2E_DB: dbFile, E2E_RELEASE_FILE: release, E2E_LEASE_HEARTBEAT_MS: "500", E2E_LEASE_STALE_MS: "3000", ...extraEnv,
     TERRY_SECURE_TOKEN: T.secure, ASSISTANT_API_TOKEN: T.api, ASSISTANT_APPROVAL_TOKEN: T.approval,
     TERRY_REMOTE_BRIDGE_ENABLED: "true", TERRY_WORKER_URL: `https://127.0.0.1:${relayPort}`, TERRY_AGENT_CONNECTOR_TOKEN: T.connector } });
   const onData = (d) => { for (const line of d.toString().split("\n")) { if (!line) continue; logs.push(line); if (process.env.E2E_DEBUG) console.log("  [rt] " + line.slice(0, 200));
@@ -158,6 +158,41 @@ try {
   await local(`/v1/tasks/${t2}/approve`, T.approval, { method: "POST", body: JSON.stringify({ approvalToken: tok2.approvalToken }) });
   await until(() => dbRow(t2).status === "completed", 30000, "second task completion");
   check("a second approved task on the same goal also runs to completion via the real Orchestrator", dbRow(t2).status === "completed");
+
+
+  // 7c. LEASE / FENCING with real processes.
+  const apiTokenOf = () => ({ TERRY_SECURE_TOKEN: T.secure, ASSISTANT_API_TOKEN: T.api, ASSISTANT_APPROVAL_TOKEN: T.approval });
+  const second = spawn(process.execPath, ["--import", "tsx", "scripts/e2e/slice-runtime.ts"], { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: {
+    ...process.env, ...apiTokenOf(), TERRACKIA_LOCAL_ONLY: "true", NODE_EXTRA_CA_CERTS: join(dir, "c.pem"), E2E_DB: dbFile, E2E_RELEASE_FILE: release } });
+  let secondOut = ""; second.stdout.on("data", (d) => { secondOut += d; }); second.stderr.on("data", (d) => { secondOut += d; });
+  const secondCode = await Promise.race([new Promise((r) => second.once("exit", (c) => r(c))), new Promise((r) => setTimeout(() => r("timeout"), 60000))]);
+  if (secondCode === "timeout") second.kill("SIGKILL");
+  check("a SECOND live runtime on the same DB is refused: exit code 1, no READY, did not touch tasks", secondCode === 1 && !secondOut.includes("@@READY") && secondOut.includes("@@LEASE_EXIT"), { secondCode });
+  check("the first runtime keeps operating after the refused second start", dbRow(t2).status === "completed" && !!agent);
+
+  if (process.platform === "win32") {
+    console.log("  (skipping frozen-runtime scenario: SIGSTOP/SIGCONT not available on Windows)");
+  } else {
+    rmSync(release, { force: true });
+    const t3 = JSON.parse((await relay("POST", "/v1/tasks", JSON.stringify({ goalId: "goal-e2e", title: "E2E frozen-runtime task" }))).text).taskId;
+    const tok3 = await (await local(`/v1/tasks/${t3}/approval-token`, T.approval, { method: "POST", body: "{}" })).json();
+    await local(`/v1/tasks/${t3}/approve`, T.approval, { method: "POST", body: JSON.stringify({ approvalToken: tok3.approvalToken }) });
+    await until(() => ["assigned", "running"].includes(dbRow(t3).status), 30000, "third task running on runtime A");
+    const frozen = child; const frozenLogs = logs.length;
+    let frozenExit = null; frozen.once("exit", (c) => { frozenExit = c; });
+    frozen.kill("SIGSTOP");                       // runtime A is frozen (VM suspend / long stall); its pid stays alive
+    await new Promise((r) => setTimeout(r, 4000)); // > stale threshold (3 s): A's heartbeat is stale
+    await startRuntime();                          // runtime B takes over the lease
+    check("runtime B took over from the FROZEN runtime A and recovered its orphaned task", recovered?.retried?.includes(t3), recovered);
+    const beforeResume = dbRow(t3);
+    frozen.kill("SIGCONT");                        // A resumes with a stale epoch
+    await until(() => frozenExit !== null, 30000, "frozen runtime A to exit after resuming");
+    check("resumed runtime A exits with code 1 (lease lost) instead of operating", frozenExit === 1, { frozenExit });
+    check("A's task state was not corrupted by the resumed runtime (B owns it, retryCount incremented once)", dbRow(t3).retryCount === beforeResume.retryCount && dbRow(t3).retryCount === 1, dbRow(t3));
+    writeFileSync(release, "go");
+    await until(() => dbRow(t3).status === "completed", 30000, "third task completion on runtime B");
+    check("the task completes exactly once under runtime B", dbRow(t3).status === "completed" && dbRow(t3).retryCount === 1);
+  }
 
   // 8. global invariants over every frame
   const all = frames.map((f) => f.s).join("\n");
