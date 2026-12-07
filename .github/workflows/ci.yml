@@ -1,5 +1,5 @@
 name: CI
-on: [pull_request]
+on: [push, pull_request]
 
 permissions:
   contents: read
@@ -10,12 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [22, 24]
+        node-version: [20, 22]
     steps:
       - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
@@ -36,16 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - name: Audit dependencies (keep high severity as a blocking gate)
-        run: pnpm audit --audit-level=low --json > pnpm-audit.json
+        run: pnpm audit --audit-level=high --json > pnpm-audit.json
       - name: Preserve audit report for diagnosis
         if: always()
         uses: actions/upload-artifact@v4
@@ -56,16 +50,11 @@ jobs:
           retention-days: 7
 
   runner-smoke:
-    name: runner-smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-slim]
+    name: runner-smoke (ubuntu-slim)
+    runs-on: ubuntu-slim
     steps:
       - name: Prove hosted runner reaches first command
         run: |
           echo "RUNNER_SMOKE_OK"
-          echo "runner=${{ matrix.os }}"
           echo "event=${{ github.event_name }}"
           echo "sha=${{ github.sha }}"
