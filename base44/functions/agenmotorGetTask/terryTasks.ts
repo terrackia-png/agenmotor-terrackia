@@ -1,6 +1,6 @@
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.20";
 import { configuredTerrySecrets, sanitizeForBrowser } from "./browser-sanitize.ts";
-import { validateTaskId, validateWorkerUrl } from "./terryValidation.ts";
+import { isAuthorizedOperator, validateTaskId, validateWorkerUrl } from "./terryValidation.ts";
 
 const SAFE_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
@@ -17,6 +17,7 @@ async function authenticate(request: Request): Promise<Response | null> {
     const base44 = createClientFromRequest(request);
     const user = await base44.auth.me();
     if (!user) return json(401, { error: "UNAUTHENTICATED" });
+    if (!isAuthorizedOperator(user, Deno.env.get("TERRY_ALLOWED_USER_EMAILS"))) return json(403, { error: "FORBIDDEN" });
     return null;
   } catch {
     return json(401, { error: "UNAUTHENTICATED" });

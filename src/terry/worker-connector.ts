@@ -6,6 +6,51 @@
 type RelayRequest = { type: "request"; id: string; method: "GET" | "POST"; path: string; body?: string };
 type RelayResponse = { type: "response"; id: string; status: number; contentType: string; body: string };
 
+export const HEARTBEAT_INTERVAL_MS = 30_000;
+/** Stay below Cloudflare's 1 MiB WebSocket message cap after base64 (4/3) + JSON framing. */
+export const MAX_RELAY_RESPONSE_BYTES = 700_000;
+
+/**
+ * Remote bridge must use a human-approval credential distinct from the one the
+ * connector holds, otherwise the relay-reachable credential could approve tasks.
+ */
+export function remoteBridgeApprovalSeparationError(env: NodeJS.ProcessEnv): string | null {
+  if (!env.ASSISTANT_APPROVAL_TOKEN) return "ASSISTANT_APPROVAL_TOKEN must be set (distinct from ASSISTANT_API_TOKEN) before enabling the remote bridge";
+  if (env.ASSISTANT_APPROVAL_TOKEN === env.ASSISTANT_API_TOKEN) return "ASSISTANT_APPROVAL_TOKEN must differ from ASSISTANT_API_TOKEN";
+  return null;
+}
+
+/**
+ * Removes any approvalToken from a JSON response so it never leaves the machine.
+ * Drops keys named approvalToken/approval_token at any depth and redacts any
+ * remaining 64-hex string that equals a removed token. Non-JSON is scanned as text.
+ */
+export function stripApprovalTokens(bytes: ArrayBuffer | Uint8Array): Uint8Array {
+  const raw = new TextDecoder().decode(bytes);
+  const removed = new Set<string>();
+  const scrub = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(scrub);
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (/^approval[_-]?token$/i.test(k)) { if (typeof v === "string") removed.add(v); continue; }
+        out[k] = scrub(v);
+      }
+      return out;
+    }
+    return value;
+  };
+  let text: string;
+  try { text = JSON.stringify(scrub(JSON.parse(raw))); } catch { text = raw; }
+  for (const token of removed) text = text.split(token).join("[redacted]");
+  text = text.replace(/("?approval[_-]?token"?\s*[:=]\s*"?)[a-f0-9]{64}/gi, "$1[redacted]");
+  return new TextEncoder().encode(text);
+}
+
+export function isRelayAllowedRoute(method: string, pathname: string): boolean {
+  return safePath(method, pathname);
+}
+
 function safePath(method: string, pathname: string): boolean {
   return (method === "GET" && (pathname === "/v1/goals" || pathname === "/v1/tasks" ||
     /^\/v1\/tasks\/[A-Za-z0-9_-]{1,128}$/.test(pathname))) ||
@@ -75,8 +120,16 @@ export function startTerryWorkerConnector(
         const result: RelayResponse = {
           type: "response", id: message.id, status: upstream.status,
           contentType: upstream.headers.get("content-type") || "application/json",
-          body: encodeBase64(await upstream.arrayBuffer()),
+          body: "",
         };
+        const payload = stripApprovalTokens(await upstream.arrayBuffer());
+        if (payload.byteLength > MAX_RELAY_RESPONSE_BYTES) {
+          result.status = 502;
+          result.contentType = "application/json";
+          result.body = encodeBase64(new TextEncoder().encode('{"error":"RESPONSE_TOO_LARGE_FOR_RELAY"}').buffer);
+        } else {
+          result.body = encodeBase64(payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength) as ArrayBuffer);
+        }
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(result));
       } catch {
         const result: RelayResponse = { type: "response", id: message.id, status: 502,
@@ -85,7 +138,17 @@ export function startTerryWorkerConnector(
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(result));
       }
     });
-    ws.addEventListener("close", scheduleReconnect);
+    // Heartbeat: the DO answers "ping" with "pong" without waking; no pong => reconnect.
+    let gotPong = true;
+    const heartbeat = setInterval(() => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (!gotPong) { try { ws.close(4001, "heartbeat timeout"); } catch { /* ignore */ } return; }
+      gotPong = false;
+      try { ws.send("ping"); } catch { /* close handler reconnects */ }
+    }, HEARTBEAT_INTERVAL_MS);
+    heartbeat.unref?.();
+    ws.addEventListener("message", (event) => { if (String(event.data) === "pong") gotPong = true; });
+    ws.addEventListener("close", () => { clearInterval(heartbeat); scheduleReconnect(); });
     ws.addEventListener("error", () => ws.close());
   };
   const scheduleReconnect = () => {

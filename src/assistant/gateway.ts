@@ -16,6 +16,22 @@ const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
 const CHAT_MESSAGE_LIMIT = 40;
 const TEXT_LIMIT = 12_000;
+// Listings are relayed over a WebSocket with a 1 MiB message cap: bound each row.
+const LIST_RESULT_MAX_CHARS = 4096;
+const LIST_RESULT_PREVIEW_CHARS = 1024;
+const LIST_DESCRIPTION_MAX_CHARS = 1000;
+type AuthScope = "approval" | "task";
+
+function summarizeResultForList(value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  const text = JSON.stringify(value);
+  if (text.length <= LIST_RESULT_MAX_CHARS) return value;
+  return { truncated: true, originalLength: text.length, preview: text.slice(0, LIST_RESULT_PREVIEW_CHARS) };
+}
+function isApprovalRoute(method: string, pathname: string): boolean {
+  return pathname.startsWith("/v1/tool-approvals")
+    || (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/(approve|reject|approval-token)$/.test(pathname));
+}
 
 export interface AssistantGatewayOptions {
   inference: UnifiedInferenceClient;
@@ -23,6 +39,7 @@ export interface AssistantGatewayOptions {
   host?: string;
   port?: number;
   token?: string;
+  approvalToken?: string;
   fetcher?: typeof fetch;
   terryBridge?: TerryBridge;
   onWake?: () => void;
@@ -128,6 +145,7 @@ export class AssistantGateway {
   private readonly host: string;
   private readonly port: number;
   private readonly token?: string;
+  private readonly approvalCredential?: string;
   private readonly fetcher: typeof fetch;
   private readonly terryBridge?: TerryBridge;
   private readonly onWake?: () => void;
@@ -140,6 +158,10 @@ export class AssistantGateway {
     this.host = options.host || process.env.ASSISTANT_API_HOST || "127.0.0.1";
     this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
     this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.TERRY_SECURE_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
+    this.approvalCredential = options.approvalToken ?? process.env.ASSISTANT_APPROVAL_TOKEN ?? undefined;
+    if (this.approvalCredential && this.approvalCredential === this.token) {
+      throw new Error("ASSISTANT_APPROVAL_TOKEN must differ from ASSISTANT_API_TOKEN.");
+    }
     this.fetcher = options.fetcher || fetch;
     this.terryBridge = options.terryBridge;
     this.onWake = options.onWake;
@@ -195,10 +217,27 @@ export class AssistantGateway {
     };
   }
 
-  private authorized(request: IncomingMessage): boolean {
-    if (!this.token) return isLoopbackHost(this.host);
+  /**
+   * "approval": may approve/reject. "task": may read/create only. Single-token
+   * (legacy) deployments keep one credential that has approval scope.
+   */
+  private authScope(request: IncomingMessage): AuthScope | null {
     const header = request.headers.authorization || "";
-    return header.startsWith("Bearer ") && safeEqual(header.slice(7), this.token);
+    const presented = header.startsWith("Bearer ") ? header.slice(7) : "";
+    if (this.approvalCredential && presented && safeEqual(presented, this.approvalCredential)) return "approval";
+    if (!this.token) return this.approvalCredential ? null : (isLoopbackHost(this.host) ? "approval" : null);
+    if (presented && safeEqual(presented, this.token)) return this.approvalCredential ? "task" : "approval";
+    return null;
+  }
+
+  /** DNS-rebinding guard: on loopback binds, only loopback Host headers (or an explicit allowlist) are served. */
+  private hostAllowed(request: IncomingMessage): boolean {
+    if (!isLoopbackHost(this.host)) return true;
+    const raw = (request.headers.host || "").toLowerCase();
+    const hostname = raw.startsWith("[") ? raw.slice(0, raw.indexOf("]") + 1) : raw.split(":")[0];
+    if (["127.0.0.1", "localhost", "[::1]"].includes(hostname)) return true;
+    const extra = (process.env.ASSISTANT_ALLOWED_HOSTS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
+    return extra.includes(hostname) || extra.includes(raw);
   }
 
   private applyCors(request: IncomingMessage, response: ServerResponse): boolean {
@@ -227,6 +266,10 @@ export class AssistantGateway {
     const method = request.method || "GET";
     const pathname = new URL(request.url || "/", "http://127.0.0.1").pathname;
 
+    if (!this.hostAllowed(request)) {
+      writeJson(response, 421, { error: "HOST_NOT_ALLOWED" });
+      return;
+    }
     if (!this.applyCors(request, response)) {
       writeJson(response, 403, { error: "ORIGIN_NOT_ALLOWED" });
       return;
@@ -242,8 +285,13 @@ export class AssistantGateway {
       return;
     }
 
-    if (!this.authorized(request)) {
+    const scope = this.authScope(request);
+    if (!scope) {
       writeJson(response, 401, { error: "UNAUTHORIZED" });
+      return;
+    }
+    if (scope !== "approval" && isApprovalRoute(method, pathname)) {
+      writeJson(response, 403, { error: "APPROVAL_SCOPE_REQUIRED" });
       return;
     }
 
@@ -261,7 +309,10 @@ export class AssistantGateway {
       } else if (method === "GET" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+$/.test(pathname)) {
         this.getTask(response, pathname.split("/").pop()!);
       } else if (method === "POST" && pathname === "/v1/tasks") {
-        await this.submitTask(request, response);
+        await this.submitTask(request, response, scope);
+      } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/approval-token$/.test(pathname)) {
+        const reissued = this.requireTerryBridge().reissueApprovalToken(pathname.split("/")[3]);
+        writeJson(response, 200, reissued);
       } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/approve$/.test(pathname)) {
         await this.approveTask(request, response, pathname.split("/")[3]);
       } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/reject$/.test(pathname)) {
@@ -354,7 +405,11 @@ export class AssistantGateway {
       "SELECT id, goal_id AS goalId, title, description, status, assigned_to AS assignedTo, agent_role AS agentRole, priority, created_at AS createdAt, started_at AS startedAt, completed_at AS completedAt, result FROM task_graph ORDER BY created_at DESC LIMIT 100",
     ).all() as Array<Record<string, unknown>>;
     writeJson(response, 200, {
-      tasks: rows.map((task) => ({ ...task, result: parseStoredTaskResult(task.result) })),
+      tasks: rows.map((task) => ({
+        ...task,
+        description: typeof task.description === "string" ? task.description.slice(0, LIST_DESCRIPTION_MAX_CHARS) : task.description,
+        result: summarizeResultForList(parseStoredTaskResult(task.result)),
+      })),
     });
   }
 
@@ -370,7 +425,7 @@ export class AssistantGateway {
     });
   }
 
-  private async submitTask(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  private async submitTask(request: IncomingMessage, response: ServerResponse, scope: AuthScope): Promise<void> {
     const body = await readJson(request);
     if (typeof body.goalId !== "string" || !body.goalId.trim()
       || typeof body.title !== "string" || !body.title.trim() || body.title.length > 300) {
@@ -385,6 +440,12 @@ export class AssistantGateway {
       agentRole: typeof body.agentRole === "string" ? body.agentRole.slice(0, 80) : undefined,
       metadata,
     });
+    if (scope === "task" && this.approvalCredential) {
+      // The approval token must only be obtainable through the human approval channel.
+      const { approvalToken: _omitted, ...safe } = result;
+      writeJson(response, 202, { ...safe, message: "Tarea guardada en awaiting_approval. La aprobación humana requiere el canal local de aprobación." });
+      return;
+    }
     writeJson(response, 202, result);
   }
 

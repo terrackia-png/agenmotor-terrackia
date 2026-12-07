@@ -40,7 +40,8 @@ import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
-import { startTerryWorkerConnector } from "./terry/worker-connector.js";
+import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "./terry/worker-connector.js";
+import { recoverOrphanedTasks } from "./orchestration/task-graph.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -226,6 +227,16 @@ async function run(): Promise<void> {
   // Initialize database
   const dbPath = resolvePath(config.dbPath);
   const db = createDatabase(dbPath);
+
+  // Crash recovery (e.g. kill -9): tasks left 'assigned'/'running' by a dead process.
+  try {
+    const recovered = recoverOrphanedTasks(db.raw);
+    if (recovered.retried.length || recovered.failed.length) {
+      logger.warn(`Recovered orphaned tasks at boot: ${recovered.retried.length} re-queued, ${recovered.failed.length} failed`);
+    }
+  } catch (error) {
+    logger.warn(`Orphaned-task recovery failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 
   // Preserve existing local secrets while migrating their canonical Terry name.
   if (localOnly) {
@@ -418,7 +429,11 @@ async function run(): Promise<void> {
     // successfully started its own loopback AssistantGateway. It never
     // exposes TERRY_SECURE_TOKEN; the connector authenticates locally with
     // ASSISTANT_API_TOKEN and the Worker with TERRY_AGENT_CONNECTOR_TOKEN.
-    if (process.env.TERRY_REMOTE_BRIDGE_ENABLED === "true") {
+    const separationError = process.env.TERRY_REMOTE_BRIDGE_ENABLED === "true"
+      ? remoteBridgeApprovalSeparationError(process.env) : null;
+    if (separationError) {
+      logger.warn(`TERRY remote connector remains disabled (fail-closed): ${separationError}`);
+    } else if (process.env.TERRY_REMOTE_BRIDGE_ENABLED === "true") {
       const gatewayHost = assistantStatus.host.toLowerCase();
       const isLoopbackGateway = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(gatewayHost);
       if (!isLoopbackGateway) {

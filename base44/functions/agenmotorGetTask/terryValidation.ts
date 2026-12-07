@@ -19,3 +19,14 @@ export function validateTaskId(value: unknown): string {
   }
   return value;
 }
+
+/**
+ * Only the configured operator(s) may use the TERRY bridge, not "any logged-in user".
+ * TERRY_ALLOWED_USER_EMAILS is a comma-separated allowlist; when unset, only role "admin" qualifies.
+ */
+export function isAuthorizedOperator(user: { email?: string; role?: string } | null | undefined, allowedEmails: string | undefined): boolean {
+  if (!user) return false;
+  const allow = (allowedEmails || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
+  if (allow.length > 0) return typeof user.email === "string" && allow.includes(user.email.toLowerCase());
+  return user.role === "admin";
+}

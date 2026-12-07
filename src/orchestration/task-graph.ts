@@ -699,3 +699,23 @@ function resolveReference(reference: string | null | undefined, map: Map<string,
 
   return map.get(reference) ?? reference;
 }
+
+/**
+ * Crash recovery for the single-process runtime. Call once at boot, before any
+ * worker is started: any task still 'assigned'/'running' belonged to a process
+ * that no longer exists (e.g. kill -9). Retry when retries remain, otherwise
+ * mark failed. 'awaiting_approval' is never touched (human gate stays closed).
+ */
+export function recoverOrphanedTasks(db: Database): { retried: string[]; failed: string[] } {
+  const rows = db.prepare(
+    "SELECT id FROM task_graph WHERE status IN ('assigned','running')",
+  ).all() as Array<{ id: string }>;
+  const retried: string[] = [];
+  const failed: string[] = [];
+  for (const { id } of rows) {
+    failTask(db, id, "Interrupted: the Agenmotor runtime restarted while this task was in progress.", true);
+    const after = getTaskById(db, id);
+    (after?.status === "failed" ? failed : retried).push(id);
+  }
+  return { retried, failed };
+}

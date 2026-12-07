@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AssistantGateway } from "../assistant/gateway.js";
+import { TerryBridge } from "../orchestration/terry-bridge.js";
+import { recoverOrphanedTasks } from "../orchestration/task-graph.js";
+import { getTaskById } from "../state/database.js";
+import { isRelayAllowedRoute, stripApprovalTokens, remoteBridgeApprovalSeparationError } from "../terry/worker-connector.js";
+import { isAuthorizedOperator } from "../../base44/shared/terryValidation.js";
+import type { AutomatonDatabase } from "../types.js";
+import type { UnifiedInferenceClient } from "../inference/inference-client.js";
+
+const TOKEN = "t".repeat(24), APPROVAL = "a".repeat(24), SECURE = "s".repeat(24);
+const HEX = "ab".repeat(32);
+
+async function makeDb() {
+  const Database = (await import("better-sqlite3")).default;
+  const { MIGRATION_V9 } = await import("../state/schema.js");
+  const raw = new Database(":memory:");
+  raw.exec(MIGRATION_V9);
+  raw.exec(`CREATE TABLE IF NOT EXISTS wake_events (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT DEFAULT '{}', consumed_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+  raw.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES ('g1','G','d','active',datetime('now'))").run();
+  return raw;
+}
+
+describe("security: connector never leaks approval tokens", () => {
+  it("drops approvalToken / approval_token at any depth and redacts text occurrences", () => {
+    const out = new TextDecoder().decode(stripApprovalTokens(new TextEncoder().encode(JSON.stringify({
+      taskId: "t1", approvalToken: HEX, nested: { list: [{ approval_token: HEX, ok: 1 }], note: `x ${HEX} y` },
+    }))));
+    expect(out).not.toContain(HEX);
+    expect(JSON.parse(out).nested.list[0]).toEqual({ ok: 1 });
+    expect(JSON.parse(out).taskId).toBe("t1");
+  });
+  it("redacts a token inside non-JSON text", () => {
+    const out = new TextDecoder().decode(stripApprovalTokens(new TextEncoder().encode(`approvalToken: ${HEX}`)));
+    expect(out).not.toContain(HEX);
+  });
+  it("only relays the 4 read/create routes; approval routes are not relayable", () => {
+    expect(isRelayAllowedRoute("GET", "/v1/goals")).toBe(true);
+    expect(isRelayAllowedRoute("POST", "/v1/tasks")).toBe(true);
+    for (const [m, p] of [["POST", "/v1/tasks/task_1/approve"], ["POST", "/v1/tasks/task_1/reject"],
+      ["POST", "/v1/tasks/task_1/approval-token"], ["GET", "/v1/tool-approvals"], ["POST", "/v1/chat"], ["DELETE", "/v1/tasks"]] as const)
+      expect(isRelayAllowedRoute(m, p), `${m} ${p}`).toBe(false);
+  });
+  it("fails closed unless a distinct approval credential exists", () => {
+    expect(remoteBridgeApprovalSeparationError({ ASSISTANT_API_TOKEN: "a" } as any)).toMatch(/must be set/);
+    expect(remoteBridgeApprovalSeparationError({ ASSISTANT_API_TOKEN: "a", ASSISTANT_APPROVAL_TOKEN: "a" } as any)).toMatch(/differ/);
+    expect(remoteBridgeApprovalSeparationError({ ASSISTANT_API_TOKEN: "a", ASSISTANT_APPROVAL_TOKEN: "b" } as any)).toBeNull();
+  });
+});
+
+describe("security: gateway token scopes and Host validation", () => {
+  let gateway: AssistantGateway, raw: any, base: string;
+  beforeEach(async () => {
+    raw = await makeDb();
+    vi.stubEnv("TERRY_SECURE_TOKEN", SECURE);
+    gateway = new AssistantGateway({
+      inference: { chat: vi.fn() } as unknown as UnifiedInferenceClient,
+      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      host: "127.0.0.1", port: 0, token: TOKEN, approvalToken: APPROVAL, terryBridge: new TerryBridge({ db: raw }),
+    });
+    base = `http://127.0.0.1:${(await gateway.start()).port}`;
+  });
+  afterEach(async () => { await gateway.stop(); raw.close(); vi.unstubAllEnvs(); });
+  const call = (path: string, token: string, init: RequestInit = {}) => fetch(base + path, {
+    ...init, headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...(init.headers as any) },
+  });
+
+  it("task scope: 202 has NO approvalToken; approve/reject/approval-token/tool-approvals => 403", async () => {
+    const res = await call("/v1/tasks", TOKEN, { method: "POST", body: JSON.stringify({ goalId: "g1", title: "Do thing" }) });
+    expect(res.status).toBe(202);
+    const body = await res.json() as any;
+    expect(body.status).toBe("awaiting_approval");
+    expect(JSON.stringify(body)).not.toMatch(/approvalToken|[a-f0-9]{64}/);
+    for (const [m, p] of [["POST", `/v1/tasks/${body.taskId}/approve`], ["POST", `/v1/tasks/${body.taskId}/reject`],
+      ["POST", `/v1/tasks/${body.taskId}/approval-token`], ["GET", "/v1/tool-approvals"]]) {
+      const r = await call(p, TOKEN, { method: m, body: m === "POST" ? JSON.stringify({ approvalToken: HEX }) : undefined });
+      expect(r.status, `${m} ${p}`).toBe(403);
+      expect(await r.json()).toEqual({ error: "APPROVAL_SCOPE_REQUIRED" });
+    }
+    expect(getTaskById(raw, body.taskId)?.status).toBe("awaiting_approval");
+  });
+
+  it("approval scope can obtain a token, and that token approves exactly once", async () => {
+    const created = await (await call("/v1/tasks", TOKEN, { method: "POST", body: JSON.stringify({ goalId: "g1", title: "Do thing" }) })).json() as any;
+    const tok = await (await call(`/v1/tasks/${created.taskId}/approval-token`, APPROVAL, { method: "POST", body: "{}" })).json() as any;
+    expect(tok.approvalToken).toMatch(/^[a-f0-9]{64}$/);
+    const ok = await call(`/v1/tasks/${created.taskId}/approve`, APPROVAL, { method: "POST", body: JSON.stringify({ approvalToken: tok.approvalToken }) });
+    expect(ok.status).toBe(200);
+    expect(getTaskById(raw, created.taskId)?.status).toBe("pending");
+    const again = await call(`/v1/tasks/${created.taskId}/approve`, APPROVAL, { method: "POST", body: JSON.stringify({ approvalToken: tok.approvalToken }) });
+    expect(again.status).not.toBe(200);
+  });
+
+  it("reissue invalidates the previous token and refuses non-awaiting tasks", async () => {
+    const bridge = new TerryBridge({ db: raw });
+    const t = await bridge.submitTask({ token: SECURE, goalId: "g1", title: "Reissue me" });
+    const fresh = bridge.reissueApprovalToken(t.taskId);
+    expect(fresh.approvalToken).not.toBe(t.approvalToken);
+    expect(() => bridge.approveTask(t.taskId, t.approvalToken!)).toThrow();
+    bridge.approveTask(t.taskId, fresh.approvalToken!);
+    expect(() => bridge.reissueApprovalToken(t.taskId)).toThrow(/NOT_AWAITING_APPROVAL/);
+  });
+
+  it("rejects wrong tokens with 401 and non-loopback Host headers with 421", async () => {
+    expect((await call("/v1/tasks", "wrong")).status).toBe(401);
+    const url = new URL(base);
+    const { request } = await import("node:http");
+    const status = await new Promise<number>((resolve, reject) => {
+      const r = request({ host: "127.0.0.1", port: Number(url.port), path: "/health", headers: { host: "evil.example.com" } }, (res) => { res.resume(); resolve(res.statusCode!); });
+      r.on("error", reject); r.end();
+    });
+    expect(status).toBe(421);
+  });
+
+  it("listing truncates oversized results and descriptions", async () => {
+    const bridge = new TerryBridge({ db: raw });
+    const t = await bridge.submitTask({ token: SECURE, goalId: "g1", title: "Big result" });
+    raw.prepare("UPDATE task_graph SET result = ?, description = ? WHERE id = ?")
+      .run(JSON.stringify({ success: true, output: "x".repeat(200_000) }), "d".repeat(50_000), t.taskId);
+    const res = await call("/v1/tasks", TOKEN);
+    const text = await res.text();
+    expect(text.length).toBeLessThan(10_000);
+    const task = JSON.parse(text).tasks.find((x: any) => x.id === t.taskId);
+    expect(task.result.truncated).toBe(true);
+    expect(task.description.length).toBe(1000);
+    // the per-task endpoint still returns the full result
+    const full = await (await call(`/v1/tasks/${t.taskId}`, TOKEN)).json() as any;
+    expect(full.task.result.output.length).toBe(200_000);
+  });
+
+  it("constructor refuses identical task and approval tokens", () => {
+    expect(() => new AssistantGateway({ inference: {} as any, db: {} as any, host: "127.0.0.1", port: 0, token: "same", approvalToken: "same" })).toThrow();
+  });
+});
+
+describe("resilience: crash recovery of orphaned tasks", () => {
+  it("re-queues running/assigned tasks, fails when retries are exhausted, never touches awaiting_approval", async () => {
+    const raw = await makeDb();
+    vi.stubEnv("TERRY_SECURE_TOKEN", SECURE);
+    const bridge = new TerryBridge({ db: raw });
+    const ids: string[] = [];
+    for (const title of ["run", "assigned", "exhausted", "await"]) ids.push((await bridge.submitTask({ token: SECURE, goalId: "g1", title })).taskId);
+    raw.prepare("UPDATE task_graph SET status='running', assigned_to='local://w1', started_at=datetime('now') WHERE id=?").run(ids[0]);
+    raw.prepare("UPDATE task_graph SET status='assigned', assigned_to='0xparent' WHERE id=?").run(ids[1]);
+    raw.prepare("UPDATE task_graph SET status='running', assigned_to='0xparent', retry_count=max_retries WHERE id=?").run(ids[2]);
+    const r = recoverOrphanedTasks(raw);
+    expect(r.retried.sort()).toEqual([ids[0], ids[1]].sort());
+    expect(r.failed).toEqual([ids[2]]);
+    expect(getTaskById(raw, ids[0])).toMatchObject({ status: "pending", assignedTo: null });
+    expect(getTaskById(raw, ids[2])?.status).toBe("failed");
+    expect(getTaskById(raw, ids[3])?.status).toBe("awaiting_approval");
+    expect(recoverOrphanedTasks(raw)).toEqual({ retried: [], failed: [] });
+    raw.close(); vi.unstubAllEnvs();
+  });
+});
+
+describe("Base44 operator authorization", () => {
+  it("allowlist wins; otherwise admin only; anonymous never", () => {
+    expect(isAuthorizedOperator(null, "")).toBe(false);
+    expect(isAuthorizedOperator({ email: "a@x.com", role: "user" }, "")).toBe(false);
+    expect(isAuthorizedOperator({ email: "a@x.com", role: "admin" }, "")).toBe(true);
+    expect(isAuthorizedOperator({ email: "A@x.com", role: "user" }, "a@x.com, b@x.com")).toBe(true);
+    expect(isAuthorizedOperator({ email: "c@x.com", role: "admin" }, "a@x.com")).toBe(false);
+  });
+});

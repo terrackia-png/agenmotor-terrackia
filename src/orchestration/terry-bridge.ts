@@ -178,6 +178,23 @@ export class TerryBridge {
     };
   }
 
+  /**
+   * Issues a fresh one-use approval token for a task still awaiting approval and
+   * invalidates the previous one. Only the human-approval channel may call this.
+   */
+  public reissueApprovalToken(taskId: string): TerryTaskResponse {
+    const task = this.db.prepare("SELECT status FROM task_graph WHERE id = ?").get(taskId) as { status: string } | undefined;
+    if (!task) throw new Error("TERRY_TASK_NOT_FOUND");
+    if (task.status !== "awaiting_approval") throw new Error("TERRY_TASK_NOT_AWAITING_APPROVAL");
+    const row = this.db.prepare("SELECT consumed_at FROM terry_approval_tokens WHERE task_id = ?").get(taskId) as { consumed_at: number | null } | undefined;
+    if (!row || row.consumed_at !== null) throw new Error("TERRY_APPROVAL_ALREADY_CONSUMED");
+    const approvalToken = randomBytes(32).toString("hex");
+    this.db.prepare("UPDATE terry_approval_tokens SET token_hash = ?, expires_at = ? WHERE task_id = ? AND consumed_at IS NULL")
+      .run(hashToken(approvalToken), Date.now() + this.approvalTokenTtlMs, taskId);
+    return { taskId, status: "awaiting_approval", approvalToken,
+      message: "Nuevo token de aprobación de un solo uso emitido; el anterior quedó invalidado." };
+  }
+
   public approveTask(taskId: string, approvalToken: string): TerryTaskResponse {
     if (!approvalToken || !/^[a-f0-9]{64}$/i.test(approvalToken)) {
       throw new Error("TERRY_APPROVAL_TOKEN_INVALID");
