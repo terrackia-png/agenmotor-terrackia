@@ -100,7 +100,9 @@ export function startTerryWorkerConnector(
     // The credential is carried in the WebSocket subprotocol header, never the URL.
     const ws = new WebSocket(wsUrl.toString(), ["terry-agent", `terry-agent.${connectorToken}`]);
     socket = ws;
+    let gotPong = true;
     ws.addEventListener("message", async (event) => {
+      if (String(event.data) === "pong") { gotPong = true; return; }
       let message: RelayRequest;
       try { message = JSON.parse(String(event.data)); } catch { return; }
       if (message.type !== "request" || !message.id || !safePath(message.method, message.path)) return;
@@ -139,7 +141,6 @@ export function startTerryWorkerConnector(
       }
     });
     // Heartbeat: the DO answers "ping" with "pong" without waking; no pong => reconnect.
-    let gotPong = true;
     const heartbeat = setInterval(() => {
       if (ws.readyState !== WebSocket.OPEN) return;
       if (!gotPong) { try { ws.close(4001, "heartbeat timeout"); } catch { /* ignore */ } return; }
@@ -147,7 +148,6 @@ export function startTerryWorkerConnector(
       try { ws.send("ping"); } catch { /* close handler reconnects */ }
     }, HEARTBEAT_INTERVAL_MS);
     heartbeat.unref?.();
-    ws.addEventListener("message", (event) => { if (String(event.data) === "pong") gotPong = true; });
     ws.addEventListener("close", () => { clearInterval(heartbeat); scheduleReconnect(); });
     ws.addEventListener("error", () => ws.close());
   };
