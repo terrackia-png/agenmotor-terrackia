@@ -98,4 +98,89 @@ describe("TERRY relay in the real Workers runtime", () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "CONNECTOR_UNAUTHORIZED" });
   });
+
+  async function connect(): Promise<WebSocket> {
+    const handshake = await worker.fetch(new Request("https://relay.example/agent/connect", {
+      headers: { upgrade: "websocket", "sec-websocket-protocol": `terry-agent, terry-agent.${CONNECTOR_TOKEN}` },
+    }));
+    expect(handshake.status).toBe(101);
+    const ws = handshake.webSocket;
+    if (!ws) throw new Error("no websocket");
+    ws.accept();
+    return ws;
+  }
+  const listTasks = () => worker.fetch(new Request("https://relay.example/v1/tasks", {
+    headers: { authorization: `Bearer ${BRIDGE_TOKEN}` },
+  }));
+
+  describe("resilience", () => {
+    it("answers ping with pong via auto-response, also after eviction", async () => {
+      const ws = await connect();
+      try {
+        const pongs: string[] = [];
+        ws.addEventListener("message", (e) => { if (String(e.data) === "pong") pongs.push("pong"); });
+        ws.send("ping");
+        await new Promise((r) => setTimeout(r, 100));
+        expect(pongs).toHaveLength(1);
+        await evictDurableObject(env.TERRY_RELAY.get(env.TERRY_RELAY.idFromName("terry-single-agent")));
+        ws.send("ping");
+        await new Promise((r) => setTimeout(r, 100));
+        expect(pongs).toHaveLength(2);
+      } finally { ws.close(1000, "done"); }
+    });
+
+    it("retires the previous socket (code 4000) when a new connector connects", async () => {
+      const first = await connect();
+      const closed = new Promise<number>((resolve) => first.addEventListener("close", (e) => resolve(e.code)));
+      const second = await connect();
+      try {
+        expect(await closed).toBe(4000);
+        second.addEventListener("message", (event) => {
+          const m = JSON.parse(String(event.data)) as { type?: string; id?: string };
+          if (m.type === "request" && m.id) second.send(JSON.stringify({ type: "response", id: m.id, status: 200, contentType: "application/json", body: btoa("{\"ok\":true}") }));
+        });
+        const r = await listTasks();
+        expect(r.status).toBe(200);
+      } finally { second.close(1000, "done"); }
+    });
+
+    it("fails pending requests fast (<4s, not 12s) when the connector disconnects", async () => {
+      const ws = await connect();
+      ws.addEventListener("message", (event) => {
+        const m = JSON.parse(String(event.data)) as { type?: string };
+        if (m.type === "request") ws.close(1001, "going away");
+      });
+      const t0 = Date.now();
+      const r = await listTasks();
+      expect(Date.now() - t0).toBeLessThan(4000);
+      expect(r.status).toBe(503);
+      expect(await r.json()).toEqual({ error: "AGENMOTOR_CONNECTOR_OFFLINE" });
+    });
+
+    it.each([[99], [100], [199], [600], [1000]])("rejects out-of-range connector status %i with 502", async (status) => {
+      const ws = await connect();
+      ws.addEventListener("message", (event) => {
+        const m = JSON.parse(String(event.data)) as { type?: string; id?: string };
+        if (m.type === "request" && m.id) ws.send(JSON.stringify({ type: "response", id: m.id, status, contentType: "application/json", body: btoa("{}") }));
+      });
+      try {
+        const r = await listTasks();
+        expect(r.status).toBe(502);
+        expect(await r.json()).toEqual({ error: "INVALID_CONNECTOR_RESPONSE" });
+      } finally { ws.close(1000, "done"); }
+    });
+
+    it("returns 204 without a body", async () => {
+      const ws = await connect();
+      ws.addEventListener("message", (event) => {
+        const m = JSON.parse(String(event.data)) as { type?: string; id?: string };
+        if (m.type === "request" && m.id) ws.send(JSON.stringify({ type: "response", id: m.id, status: 204, contentType: "application/json", body: btoa("x") }));
+      });
+      try {
+        const r = await listTasks();
+        expect(r.status).toBe(204);
+        expect(await r.text()).toBe("");
+      } finally { ws.close(1000, "done"); }
+    });
+  });
 });

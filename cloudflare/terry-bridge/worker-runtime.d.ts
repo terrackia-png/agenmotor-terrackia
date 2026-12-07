@@ -11,6 +11,12 @@ interface DurableObjectNamespace {
 interface DurableObjectState {
   acceptWebSocket(socket: WebSocket): void;
   getWebSockets(): WebSocket[];
+  setWebSocketAutoResponse(pair?: WebSocketRequestResponsePair): void;
+}
+declare class WebSocketRequestResponsePair {
+  constructor(request: string, response: string);
+  readonly request: string;
+  readonly response: string;
 }
 declare class WebSocketPair {
   readonly 0: WebSocket;
