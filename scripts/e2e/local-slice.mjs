@@ -74,24 +74,30 @@ const relayPort = server.address().port;
 // ---- runtime process management
 const dbFile = join(dir, "slice.sqlite"), release = join(dir, "RELEASE");
 let child = null, gatewayPort = 0; const logs = []; let recovered = null;
-async function startRuntime() {
+async function startRuntime({ trustRelayCert = true } = {}) {
   recovered = null; gatewayPort = 0;
   child = spawn(process.execPath, ["--import", "tsx", "scripts/e2e/slice-runtime.ts"], { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: {
-    ...process.env, TERRACKIA_LOCAL_ONLY: "true", NODE_TLS_REJECT_UNAUTHORIZED: "0", E2E_DB: dbFile, E2E_RELEASE_FILE: release,
+    ...process.env, TERRACKIA_LOCAL_ONLY: "true", NODE_TLS_REJECT_UNAUTHORIZED: undefined, ...(trustRelayCert ? { NODE_EXTRA_CA_CERTS: join(dir, "c.pem") } : { NODE_EXTRA_CA_CERTS: undefined }), E2E_DB: dbFile, E2E_RELEASE_FILE: release,
     TERRY_SECURE_TOKEN: T.secure, ASSISTANT_API_TOKEN: T.api, ASSISTANT_APPROVAL_TOKEN: T.approval,
     TERRY_REMOTE_BRIDGE_ENABLED: "true", TERRY_WORKER_URL: `https://127.0.0.1:${relayPort}`, TERRY_AGENT_CONNECTOR_TOKEN: T.connector } });
-  const onData = (d) => { for (const line of d.toString().split("\n")) { if (!line) continue; logs.push(line);
+  const onData = (d) => { for (const line of d.toString().split("\n")) { if (!line) continue; logs.push(line); if (process.env.E2E_DEBUG) console.log("  [rt] " + line.slice(0, 200));
     const m = line.match(/^@@(\w+) (.*)$/); if (!m) continue;
     if (m[1] === "RECOVERED") recovered = JSON.parse(m[2]); if (m[1] === "GATEWAY") gatewayPort = JSON.parse(m[2]).port; } };
   child.stdout.on("data", onData); child.stderr.on("data", onData);
   await until(() => gatewayPort && logs.some((l) => l.startsWith("@@READY")), 60000, "runtime READY");
-  await until(() => agent, 15000, "connector to connect to the relay");
+  if (trustRelayCert) await until(() => agent, 15000, "connector to connect to the relay");
 }
 const local = (path, token, init = {}) => fetch(`http://127.0.0.1:${gatewayPort}${path}`, { ...init, headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...init.headers } });
 const dbRow = (id) => { const d = new Database(dbFile, { readonly: true }); try { return d.prepare("SELECT status, retry_count AS retryCount, assigned_to AS assignedTo, result FROM task_graph WHERE id = ?").get(id); } finally { d.close(); } };
 
 let verdict = "FAILED", failure = null; const evidence = { startedAt: new Date().toISOString(), node: process.version };
 try {
+  // 0. TLS validation is REAL: without trusting the relay certificate the connector must NOT connect.
+  await startRuntime({ trustRelayCert: false });
+  await sleep(4000);
+  check("TLS verification is enforced: connector does not attach to a relay with an untrusted certificate", agent === null);
+  child.kill("SIGKILL"); await new Promise((r) => child.once("exit", r)); agent = null;
+
   await startRuntime();
   check("runtime started with TERRACKIA_LOCAL_ONLY=true and connector attached to relay", agent && gatewayPort);
 

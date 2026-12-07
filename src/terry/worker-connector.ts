@@ -47,6 +47,34 @@ export function stripApprovalTokens(bytes: ArrayBuffer | Uint8Array): Uint8Array
   return new TextEncoder().encode(text);
 }
 
+/**
+ * Reads a response body without ever holding more than `maxBytes` (+ one chunk) in memory.
+ * Returns null (after cancelling the stream) as soon as the limit is crossed, instead of
+ * buffering the whole body first. A declared content-length above the limit short-circuits.
+ */
+export async function readBoundedBody(response: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) { await reader.cancel().catch(() => {}); return null; }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
+  return out;
+}
+
 export function isRelayAllowedRoute(method: string, pathname: string): boolean {
   return safePath(method, pathname);
 }
@@ -124,8 +152,9 @@ export function startTerryWorkerConnector(
           contentType: upstream.headers.get("content-type") || "application/json",
           body: "",
         };
-        const payload = stripApprovalTokens(await upstream.arrayBuffer());
-        if (payload.byteLength > MAX_RELAY_RESPONSE_BYTES) {
+        const raw = await readBoundedBody(upstream, MAX_RELAY_RESPONSE_BYTES);
+        const payload = raw ? stripApprovalTokens(raw) : null;
+        if (!payload || payload.byteLength > MAX_RELAY_RESPONSE_BYTES) {
           result.status = 502;
           result.contentType = "application/json";
           result.body = encodeBase64(new TextEncoder().encode('{"error":"RESPONSE_TOO_LARGE_FOR_RELAY"}').buffer);
@@ -149,7 +178,14 @@ export function startTerryWorkerConnector(
     }, HEARTBEAT_INTERVAL_MS);
     heartbeat.unref?.();
     ws.addEventListener("close", () => { clearInterval(heartbeat); scheduleReconnect(); });
-    ws.addEventListener("error", () => ws.close());
+    // Idempotent: undici dispatches "error" again from inside close() on a failed handshake
+    // (e.g. untrusted TLS certificate); an unguarded close() here recursed until the process crashed.
+    let closing = false;
+    ws.addEventListener("error", () => {
+      if (closing) return;
+      closing = true;
+      try { ws.close(); } catch { /* already closed */ }
+    });
   };
   const scheduleReconnect = () => {
     if (stopped || reconnectTimer) return;

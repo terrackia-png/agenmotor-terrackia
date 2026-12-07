@@ -163,3 +163,29 @@ describe("Base44 operator authorization", () => {
     expect(isAuthorizedOperator({ email: "c@x.com", role: "admin" }, "a@x.com")).toBe(false);
   });
 });
+
+import { readBoundedBody } from "../terry/worker-connector.js";
+describe("connector: bounded response streaming", () => {
+  it("stops reading and cancels the stream once the limit is crossed (does not buffer the whole body)", async () => {
+    let pulled = 0, cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) { pulled++; controller.enqueue(new Uint8Array(1000)); if (pulled > 100_000) controller.close(); },
+      cancel() { cancelled = true; },
+    });
+    const out = await readBoundedBody(new Response(body), 5000);
+    expect(out).toBeNull();
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThan(20); // ~100 MB endless stream was not consumed
+  });
+  it("short-circuits on an oversized content-length without reading", async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({ pull(c) { pulled++; c.enqueue(new Uint8Array(10)); } });
+    const res = new Response(body, { headers: { "content-length": "999999999" } });
+    expect(await readBoundedBody(res, 1000)).toBeNull();
+    expect(pulled).toBeLessThanOrEqual(2);
+  });
+  it("returns the exact bytes when under the limit", async () => {
+    const out = await readBoundedBody(new Response("hello"), 100);
+    expect(new TextDecoder().decode(out!)).toBe("hello");
+  });
+});

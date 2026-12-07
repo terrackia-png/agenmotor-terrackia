@@ -33,3 +33,20 @@ describe("connector heartbeat", () => {
     c.stop();
   });
 });
+
+describe("connector: failed handshake (e.g. untrusted TLS certificate)", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it("does not recurse when close() re-dispatches 'error' (regression: stack overflow crash)", () => {
+    vi.useFakeTimers();
+    class FailingSocket extends MockSocket {
+      close() { this.readyState = 3; this.listeners.get("error")?.({}); this.listeners.get("close")?.({}); }
+    }
+    vi.stubGlobal("WebSocket", FailingSocket);
+    const c = startTerryWorkerConnector(env, "http://127.0.0.1:8090")!;
+    const first = MockSocket.last;
+    expect(() => first.listeners.get("error")!({})).not.toThrow();
+    vi.advanceTimersByTime(5_000);
+    expect(MockSocket.last).not.toBe(first); // reconnect scheduled, process alive
+    c.stop();
+  });
+});

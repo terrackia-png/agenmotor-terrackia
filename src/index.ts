@@ -42,6 +42,7 @@ import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "./terry/worker-connector.js";
 import { recoverOrphanedTasks } from "./orchestration/task-graph.js";
+import { acquireRuntimeLease, refreshRuntimeLease, LEASE_HEARTBEAT_MS } from "./runtime/lease.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -230,9 +231,18 @@ async function run(): Promise<void> {
 
   // Crash recovery (e.g. kill -9): tasks left 'assigned'/'running' by a dead process.
   try {
-    const recovered = recoverOrphanedTasks(db.raw);
-    if (recovered.retried.length || recovered.failed.length) {
-      logger.warn(`Recovered orphaned tasks at boot: ${recovered.retried.length} re-queued, ${recovered.failed.length} failed`);
+    // Only recover when no OTHER live runtime owns this database: otherwise we would
+    // re-queue tasks that a healthy process is still executing.
+    const lease = acquireRuntimeLease(db.raw);
+    if (!lease.acquired) {
+      logger.error(`Another live Agenmotor runtime (pid ${lease.holderPid}) holds this database; skipping orphan recovery. Stop it before starting a second runtime.`);
+    } else {
+      const heartbeat = setInterval(() => { if (!refreshRuntimeLease(db.raw)) logger.error("Runtime lease was taken by another process."); }, LEASE_HEARTBEAT_MS);
+      heartbeat.unref();
+      const recovered = recoverOrphanedTasks(db.raw);
+      if (recovered.retried.length || recovered.failed.length) {
+        logger.warn(`Recovered orphaned tasks at boot: ${recovered.retried.length} re-queued, ${recovered.failed.length} failed`);
+      }
     }
   } catch (error) {
     logger.warn(`Orphaned-task recovery failed: ${error instanceof Error ? error.message : String(error)}`);
