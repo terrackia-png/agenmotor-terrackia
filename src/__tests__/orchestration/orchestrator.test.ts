@@ -753,3 +753,57 @@ describe("orchestration/Orchestrator", () => {
     });
   });
 });
+
+describe("Orchestrator: dead workers and hung self-assigned tasks", () => {
+  const mkTask = (db: BetterSqlite3.Database, goalId: string, status: string, assignedTo: string | null) => {
+    const id = `task_${ulid()}`;
+    db.prepare(`INSERT INTO task_graph (id, goal_id, title, description, status, assigned_to, agent_role, created_at) VALUES (?, ?, 't', 'd', ?, ?, 'generalist', datetime('now'))`).run(id, goalId, status, assignedTo);
+    return id;
+  };
+  it("does not reuse a dead local worker as idle; spawns a fresh one instead", async () => {
+    const db = createInMemoryDb();
+    const goalId = insertGoal(db);
+    const dead = "local://local-worker-DEAD";
+    const spawn = vi.fn().mockResolvedValue({ address: "local://local-worker-NEW", name: "w", sandboxId: "s" });
+    const orc = makeOrchestrator(db, {
+      agentTracker: makeAgentTracker({ getIdle: vi.fn().mockReturnValue([{ address: dead, name: "old", role: "generalist", status: "running" }]) }),
+      isWorkerAlive: (a) => a !== dead,
+      config: { spawnAgent: spawn },
+    });
+    const task = { id: "t1", goalId, title: "x", description: "d", agentRole: "generalist", dependencies: [], metadata: {} } as any;
+    const a = await orc.matchTaskToAgent(task);
+    expect(a.agentAddress).toBe("local://local-worker-NEW");
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+  it("reuses a live local worker (pool still reports it alive)", async () => {
+    const db = createInMemoryDb();
+    insertGoal(db);
+    const live = "local://local-worker-LIVE";
+    const orc = makeOrchestrator(db, {
+      agentTracker: makeAgentTracker({ getIdle: vi.fn().mockReturnValue([{ address: live, name: "w", role: "generalist", status: "running" }]) }),
+      isWorkerAlive: () => true,
+    });
+    expect((await orc.matchTaskToAgent({ id: "t", title: "x", agentRole: "generalist", metadata: {} } as any)).agentAddress).toBe(live);
+  });
+  it("re-queues a task self-assigned to the parent that hangs past timeout+grace in a LIVE process", async () => {
+    vi.useFakeTimers();
+    try {
+      const db = createInMemoryDb();
+      const goalId = insertGoal(db);
+      const id = mkTask(db, goalId, "assigned", IDENTITY.address);
+      setOrchestratorState(db, { phase: "executing", goalId, replanCount: 0, failedTaskId: null, failedError: null });
+      const orc = makeOrchestrator(db, { isWorkerAlive: (a) => a === IDENTITY.address, config: { disableSpawn: true } });
+      await orc.tick();
+      expect((db.prepare("SELECT status FROM task_graph WHERE id=?").get(id) as any).status).toBe("assigned");
+      const out: string[] = [];
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(((c: any) => { out.push(String(c)); return true; }) as any);
+      await orc.tick(); // still within timeout: must NOT be recovered
+      expect(out.join("")).not.toContain("Recovering stale task");
+      vi.advanceTimersByTime(300_000 + 60_000 + 1000);
+      await orc.tick();
+      spy.mockRestore();
+      expect(out.join("")).toContain("Recovering stale task from dead worker");
+      expect((db.prepare("SELECT status FROM task_graph WHERE id=?").get(id) as any).status).not.toBe("failed");
+    } finally { vi.useRealTimers(); }
+  });
+});

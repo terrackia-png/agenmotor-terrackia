@@ -45,6 +45,8 @@ import type {
 const logger = createLogger("orchestration.orchestrator");
 
 const ORCHESTRATOR_STATE_KEY = "orchestrator.state";
+const DEFAULT_SELF_TASK_TIMEOUT_MS = 300_000;
+const SELF_TASK_GRACE_MS = 60_000;
 const ORCHESTRATOR_TODO_KEY = "orchestrator.todo_md";
 const DEFAULT_MAX_REPLANS = 3;
 
@@ -203,7 +205,12 @@ export class Orchestrator {
 
     const requestedRole = task.agentRole?.trim() || "generalist";
 
-    const idleAgents = this.params.agentTracker.getIdle().filter((agent) => agent.address.startsWith("local://"));
+    // A local worker is one-shot and lives only in this process. A row left in `children`
+    // by a finished worker or a previous (killed) process must never be treated as idle:
+    // assigning to it strands the task, so only reuse addresses the pool still reports alive.
+    const idleAgents = this.params.agentTracker.getIdle().filter((agent) =>
+      agent.address.startsWith("local://")
+      && (!this.params.isWorkerAlive || this.params.isWorkerAlive(agent.address)));
     const directRoleMatch = idleAgents.find((agent) => agent.role === requestedRole);
     if (directRoleMatch) {
       return {
@@ -254,6 +261,25 @@ export class Orchestrator {
 
     throw new Error(`No available agent for task ${task.id}`);
   }
+
+  /**
+   * isWorkerAlive() is unconditionally true for the parent's own address, so a task
+   * self-assigned to the parent that is never picked up would hang forever inside a
+   * live process. Nothing enforces a timeout for self-assigned work, so we do here:
+   * past timeoutMs + a grace period it is treated as stranded and re-queued.
+   * Local workers are NOT touched: they enforce their own timeout.
+   */
+  private isSelfAssignedTaskHung(task: { id: string; assignedTo: string | null }): boolean {
+    const self = this.params.identity?.address;
+    if (!self || task.assignedTo !== self) return false;
+    // Tracked in memory from the first tick that sees it self-assigned: robust to
+    // timestamp formats, and a restart is already covered by boot-time recovery.
+    const firstSeen = this.selfSeen.get(task.id) ?? Date.now();
+    this.selfSeen.set(task.id, firstSeen);
+    return Date.now() - firstSeen > DEFAULT_SELF_TASK_TIMEOUT_MS + SELF_TASK_GRACE_MS;
+  }
+
+  private readonly selfSeen = new Map<string, number>();
 
   async fundAgentForTask(_addr: string, _task: TaskNode): Promise<void> {
     // Zero-Spend guard: task execution must never transfer funds automatically.
@@ -524,12 +550,13 @@ export class Orchestrator {
       const activeTasks = getTasksByGoal(this.params.db, goal.id)
         .filter((t) => (t.status === "assigned" || t.status === "running") && t.assignedTo);
       for (const task of activeTasks) {
-        const alive = this.params.isWorkerAlive(task.assignedTo!);
+        const alive = this.params.isWorkerAlive(task.assignedTo!) && !this.isSelfAssignedTaskHung(task);
         if (!alive) {
           logger.warn("Recovering stale task from dead worker", {
             taskId: task.id,
             worker: task.assignedTo,
           });
+          this.selfSeen.delete(task.id);
           this.params.db.prepare(
             "UPDATE task_graph SET status = 'pending', assigned_to = NULL, started_at = NULL WHERE id = ?",
           ).run(task.id);

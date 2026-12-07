@@ -142,6 +142,13 @@ try {
   await startRuntime();
   check("clean restart recovers nothing and keeps the completed result", recovered.retried.length === 0 && recovered.failed.length === 0 && dbRow(id).status === "completed", recovered);
 
+  // 7b. a SECOND task on the same goal after the first completed (workers are one-shot; goal already "completed" once)
+  const t2 = JSON.parse((await relay("POST", "/v1/tasks", JSON.stringify({ goalId: "goal-e2e", title: "E2E second task" }))).text).taskId;
+  const tok2 = await (await local(`/v1/tasks/${t2}/approval-token`, T.approval, { method: "POST", body: "{}" })).json();
+  await local(`/v1/tasks/${t2}/approve`, T.approval, { method: "POST", body: JSON.stringify({ approvalToken: tok2.approvalToken }) });
+  await until(() => dbRow(t2).status === "completed", 30000, "second task completion");
+  check("a second approved task on the same goal also runs to completion via the real Orchestrator", dbRow(t2).status === "completed");
+
   // 8. global invariants over every frame
   const all = frames.map((f) => f.s).join("\n");
   check("no approvalToken / 64-hex secret crossed the relay in ANY frame", !/approvalToken|approval_token/i.test(all) && !/[a-f0-9]{64}/.test(all), { frames: frames.length });
