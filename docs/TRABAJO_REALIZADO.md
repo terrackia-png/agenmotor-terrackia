@@ -394,3 +394,18 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 - Compare #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
 - CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
 - CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
+
+
+## 2026-12-07 — Evidencia adicional revisada
+
+### TRABAJO REALIZADO
+
+- [VERIFICADO] Consultadas PR #16 y #17 y comparadas ambas ramas apiladas. #16: 16 ahead / 0 behind con merge-base en `feat/qwen-builder-runtime-boot-20261115`; #17: 17 ahead / 0 behind con merge-base en `fix/qwen-builder-windows-file-verification`. Ambas siguen abiertas y draft según la búsqueda de PR.
+- [VERIFICADO] Consultados los estados combinados de los heads #16/#17: cero checks. La consulta de runs asociada a los SHA cortos no devolvió ejecuciones; por ello no se afirma CI nueva ni verde.
+- [VERIFICADO] Releídos los archivos relevantes: launcher PowerShell, LocalWorkerPool, herramientas del agente principal, prompt de TERRY y bridge de aprobaciones. Se confirmó la configuración Qwen/local-only, el filtro de propiedad local_write y las dos brechas de escritura directa/rechazo canónico descritas en TRABAJO EN PROCESO.
+- [VERIFICADO] Identificadas PR #18 (UI independiente Qwen, token de aprobación en memoria según su descripción) y #19 (pool de proveedores y memoria remota optativa, con advertencia sobre facturación de proveedores Free). Se registran como trabajo adyacente, no como integración de #16/#17.
+- [VERIFICADO] Leídos los tres documentos de seguimiento y esta entrada añadida conservando el historial y las categorías separadas.
+
+### Seguridad
+- [VERIFICADO] No se modificó código de producto ni ramas de desarrollo. No hubo merge, despliegue, cambio de secretos/permisos/configuración administrativa, aprobación de tareas ni operaciones financieras/externas.
+- [NO PROBADO] Sin ejecución local, prueba de Kaggle/T4 ni validación integral en el PC.
