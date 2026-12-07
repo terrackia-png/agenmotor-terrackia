@@ -36,6 +36,11 @@ export { DEFAULT_TOKEN_BUDGET };
 export function estimateTokens(text: string): number {
   const content = text ?? "";
   const legacyEstimate = Math.ceil(content.length / 4);
+  // js-tiktoken can become disproportionately expensive on very large or
+  // adversarial repetitive strings. Keep the hot context-building path bounded:
+  // use the same conservative fallback as createTokenCounter beyond this size.
+  // This avoids multi-minute synchronous tokenization while still biasing high.
+  if (content.length > 8_000) return Math.max(legacyEstimate, Math.ceil(content.length / 3.5));
   try {
     if (!tokenCounter) {
       tokenCounter = createTokenCounter();

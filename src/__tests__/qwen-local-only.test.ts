@@ -81,3 +81,4 @@ describe("Qwen local-only provider configuration", () => {
     registry.configureQwenLocalOnly();
     expect(registry.getProviders()[0]?.baseUrl).toBe("http://[::1]:8080/v1");
   });
+});

@@ -215,7 +215,8 @@ export async function runAgentLoop(
         inference: unifiedInference,
         identity,
         isWorkerAlive: (address: string) =>
-          address.startsWith("local://") && activeWorkerPool.hasWorker(address),
+          address === identity.address ||
+          (address.startsWith("local://") && activeWorkerPool.hasWorker(address)),
         config: {
           ...config,
           // Always spawn an in-process worker. No Conway sandbox creation,

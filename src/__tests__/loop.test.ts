@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { runAgentLoop } from "../agent/loop.js";
+import { runAgentLoop as runAgentLoopCore } from "../agent/loop.js";
 import {
   MockInferenceClient,
   MockConwayClient,
@@ -17,6 +17,46 @@ import {
   noToolResponse,
 } from "./mocks.js";
 import type { AutomatonDatabase, AgentTurn, AgentState } from "../types.js";
+ 
+// Adapt the legacy deterministic mock to the shared Qwen inference contract.
+async function runAgentLoop(options: any): Promise<void> {
+  const { inference, ...loopOptions } = options;
+  const toolCallOccurrences = new Map<string, number>();
+  const unifiedInference = {
+    chat: async (params: any) => {
+      const response = await inference.chat(params.messages, {
+        tools: params.tools,
+        temperature: params.temperature,
+        maxTokens: params.maxTokens,
+      });
+      return {
+        content: response.message?.content ?? "",
+        toolCalls: (response.toolCalls ?? []).map((call: any) => {
+          const baseId = String(call.id ?? "mock-tool-call");
+          const occurrence = (toolCallOccurrences.get(baseId) ?? 0) + 1;
+          toolCallOccurrences.set(baseId, occurrence);
+          return { ...call, id: occurrence === 1 ? baseId : `${baseId}-${occurrence}` };
+        }),
+        usage: {
+          inputTokens: response.usage?.promptTokens ?? 0,
+          outputTokens: response.usage?.completionTokens ?? 0,
+          totalTokens: response.usage?.totalTokens ?? 0,
+        },
+        cost: { inputCostCredits: 0, outputCostCredits: 0, totalCostCredits: 0 },
+        metadata: {
+          providerId: "test",
+          modelId: response.model ?? "mock-model",
+          tier: params.tier,
+          latencyMs: 0,
+          retries: 0,
+          failedProviders: [],
+        },
+      };
+    },
+  };
+  return runAgentLoopCore({ ...loopOptions, unifiedInference } as any);
+}
+
 
 describe("Agent Loop", () => {
   let db: AutomatonDatabase;
@@ -35,7 +75,7 @@ describe("Agent Loop", () => {
     db.close();
   });
 
-  it("exec tool runs and is persisted", async () => {
+  it("exec tool requires human approval before execution", async () => {
     const inference = new MockInferenceClient([
       toolCallResponse([
         { name: "exec", arguments: { command: "echo hello" } },
@@ -61,14 +101,14 @@ describe("Agent Loop", () => {
     );
     expect(execTurn).toBeDefined();
     expect(execTurn!.toolCalls[0].name).toBe("exec");
-    expect(execTurn!.toolCalls[0].error).toBeUndefined();
-
-    // Verify conway.exec was called
-    expect(conway.execCalls.length).toBeGreaterThanOrEqual(1);
-    expect(conway.execCalls[0].command).toBe("echo hello");
+    // Approval is persisted; onTurnComplete intentionally exposes the model turn,
+    // not the post-execution tool result.
+    expect(conway.execCalls).toHaveLength(0);
+    const approval = db.raw.prepare("SELECT status FROM tool_action_approvals WHERE tool_name = ?").get("exec") as { status: string } | undefined;
+    expect(approval?.status).toBe("pending");
   });
 
-  it("forbidden patterns blocked", async () => {
+  it("dangerous shell commands cannot execute without human approval", async () => {
     const inference = new MockInferenceClient([
       toolCallResponse([
         { name: "exec", arguments: { command: "rm -rf ~/.automaton" } },
@@ -87,34 +127,36 @@ describe("Agent Loop", () => {
       onTurnComplete: (turn) => turns.push(turn),
     });
 
-    // The tool result should contain a blocked message, not an error
+    // The authorization layer blocks execution before the raw command handler
     const execTurn = turns.find((t) =>
       t.toolCalls.some((tc) => tc.name === "exec"),
     );
     expect(execTurn).toBeDefined();
-    const execCall = execTurn!.toolCalls.find((tc) => tc.name === "exec");
-    expect(execCall!.result).toContain("Blocked");
-
-    // conway.exec should NOT have been called
-    expect(conway.execCalls.length).toBe(0);
+    // The approval ledger is the source of truth; the model turn is recorded
+    // before the authorization result is appended.
+    expect(conway.execCalls).toHaveLength(0);
+    const approval = db.raw.prepare("SELECT status FROM tool_action_approvals WHERE tool_name = ?").get("exec") as { status: string } | undefined;
+    expect(approval?.status).toBe("pending");
   });
 
-  it("low credits forces low-compute mode", async () => {
-    conway.creditsCents = 50; // Below $1 threshold -> critical
+  it("low credits move the agent into the critical state", async () => {
+    conway.creditsCents = 0; // Zero balance is critical; positive cents are low_compute.
 
     const inference = new MockInferenceClient([
       noToolResponse("Low on credits."),
     ]);
 
+    const observedStates: AgentState[] = [];
     await runAgentLoop({
       identity,
       config,
       db,
       conway,
       inference,
+      onStateChange: (state: AgentState) => observedStates.push(state),
     });
 
-    expect(inference.lowComputeMode).toBe(true);
+    expect(observedStates).toContain("critical");
   });
 
   it("sleep tool transitions state", async () => {

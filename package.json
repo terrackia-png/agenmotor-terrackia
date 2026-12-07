@@ -46,7 +46,8 @@
     "test:security": "vitest run --testNamePattern='security|injection|policy'",
     "test:financial": "vitest run --testNamePattern='financial|spend|treasury'",
     "test:ci": "vitest run --reporter=verbose",
-    "clean": "rm -rf dist && pnpm -r clean"
+    "clean": "rm -rf dist && pnpm -r clean",
+    "test:cloudflare": "vitest run --config vitest.cloudflare.config.ts"
   },
   "dependencies": {
     "@types/better-sqlite3": "^7.6.0",
@@ -68,7 +69,8 @@
     "tsx": "^4.7.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12",
-    "vite": "6.4.5"
+    "vite": "6.4.5",
+    "@cloudflare/vitest-plugin": "1.10.2"
   },
   "engines": {
     "node": ">=20.0.0"

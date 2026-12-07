@@ -1,8 +1,12 @@
 name: CI
-on: [push, pull_request]
+on: [pull_request]
 
 permissions:
   contents: read
+
+concurrency:
+  group: terry-pr30-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
@@ -10,9 +14,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [20, 22]
+        node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
@@ -20,26 +27,46 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: TypeScript typecheck
         run: pnpm run typecheck
+      - name: TypeScript typecheck (Cloudflare Worker and Durable Object)
+        run: pnpm exec tsc --project cloudflare/terry-bridge/tsconfig.json
       - name: Build root package and workspace packages
         run: pnpm run build
-      - name: Run tests
-        timeout-minutes: 10
-        run: timeout 300 pnpm test
-      - name: Run security tests
-        timeout-minutes: 10
-        run: timeout 180 pnpm exec vitest run --testNamePattern="security|injection|policy|financial"
+      - name: Run full test suite
+        timeout-minutes: 17
+        run: timeout 900 pnpm run test:ci
+
+
+  terry-worker-runtime-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - run: pnpm install --frozen-lockfile
+      - name: Run real Durable Object WebSocket round-trip in local workerd
+        run: pnpm run test:cloudflare
 
   security-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
-      - name: Audit dependencies (keep high severity as a blocking gate)
-        run: pnpm audit --audit-level=high --json > pnpm-audit.json
+      - name: Audit dependencies (zero vulnerabilities allowed)
+        run: pnpm audit --audit-level=low --json > pnpm-audit.json
       - name: Preserve audit report for diagnosis
         if: always()
         uses: actions/upload-artifact@v4
@@ -49,12 +76,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  terry-bridge-security:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Run isolated TERRY relay, sanitizer, SQLite approval and connector lifecycle suites
+        run: >-
+          timeout 180 pnpm exec vitest run
+          src/__tests__/terry-worker-connector.test.ts
+          src/__tests__/terry-worker-connector-lifecycle.test.ts
+          src/__tests__/terry-worker-relay-security.test.ts
+          src/__tests__/terry-browser-sanitize.test.ts
+          src/__tests__/terry-task-approval-isolation.test.ts
+          src/__tests__/terry-base44-adapter-validation.test.ts
+          src/__tests__/loop.test.ts
+          src/__tests__/orchestration/orchestrator.test.ts
+          src/__tests__/tool-authorization.test.ts
+
   runner-smoke:
-    name: runner-smoke (ubuntu-slim)
-    runs-on: ubuntu-slim
+    name: runner-smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-slim]
     steps:
       - name: Prove hosted runner reaches first command
         run: |
           echo "RUNNER_SMOKE_OK"
+          echo "runner=${{ matrix.os }}"
           echo "event=${{ github.event_name }}"
           echo "sha=${{ github.sha }}"

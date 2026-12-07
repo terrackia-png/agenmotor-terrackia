@@ -105,8 +105,6 @@ describe("AssistantGateway HTTP integration", () => {
     expect(response.status).toBe(403);
     expect(inferenceChat).not.toHaveBeenCalled();
   });
-});
-
 
   it("forwards an image to the configured local vision model and returns its answer", async () => {
     await gateway.stop();
@@ -156,6 +154,7 @@ describe("AssistantGateway HTTP integration", () => {
       text: "Veo una imagen de prueba.",
       model: "local-vision-test",
       provider: "local-vision",
+      queued: false,
     });
     expect(visionFetch).toHaveBeenCalledOnce();
     expect(inferenceChat).not.toHaveBeenCalled();
@@ -433,4 +432,5 @@ describe("AssistantGateway tool approval wake-up", () => {
       raw.close();
     }
   });
+});
 });
