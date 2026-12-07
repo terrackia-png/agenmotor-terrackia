@@ -17,7 +17,11 @@ import { randomUUID } from "node:crypto";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(join(root, "package.json"));
-const { WebSocketServer } = require("ws");
+// ws is a transitive dependency pinned by pnpm.overrides (8.23.0); resolve it from the store.
+import { readdirSync } from "node:fs";
+const wsDir = readdirSync(join(root, "node_modules/.pnpm")).find((d) => d.startsWith("ws@8."));
+if (!wsDir) throw new Error("ws@8.x not found in node_modules/.pnpm (run pnpm install)");
+const { WebSocketServer } = createRequire(join(root, "node_modules/.pnpm", wsDir, "node_modules/ws/"))("ws");
 const Database = require("better-sqlite3");
 const dir = mkdtempSync(join(tmpdir(), "terrackia-slice-"));
 const T = { bridge: "bridge-" + randomUUID(), connector: "connector-" + randomUUID(), api: "api-" + randomUUID(), approval: "approval-" + randomUUID(), secure: "secure-" + randomUUID() };
