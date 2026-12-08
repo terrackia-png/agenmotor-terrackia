@@ -17,6 +17,25 @@ import {
   noToolResponse,
 } from "./mocks.js";
 import type { AutomatonDatabase, AgentTurn, AgentState } from "../types.js";
+
+// Keep these tests deterministic and offline: discover_agents would otherwise
+// query the real ERC-8004 registry over mainnet RPC (60s internal timeout).
+// Only the network-facing functions are replaced; validators stay real.
+vi.mock("../registry/discovery.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../registry/discovery.js")>();
+  const fakeAgents = [{
+    agentId: "1",
+    owner: "0x0000000000000000000000000000000000000001",
+    agentURI: "https://example.invalid/agent.json",
+    name: "mock-agent",
+    description: "offline test fixture",
+  }];
+  return {
+    ...actual,
+    discoverAgents: vi.fn(async () => fakeAgents),
+    searchAgents: vi.fn(async () => fakeAgents),
+  };
+});
  
 // Adapt the legacy deterministic mock to the shared Qwen inference contract.
 async function runAgentLoop(options: any): Promise<void> {

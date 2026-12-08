@@ -181,6 +181,16 @@ export function isProtectedFile(filePath: string): boolean {
     if (pattern.startsWith("/") && resolved.startsWith(pattern)) {
       return true;
     }
+    // Windows: path.resolve("/etc/systemd/x") yields "C:\etc\systemd\x".
+    // Additionally compare against a POSIX-normalized, drive-less form so
+    // absolute patterns still match. Purely additive: never un-blocks a path.
+    if (pattern.startsWith("/")) {
+      const posixResolved = resolved.replace(/\\/g, "/");
+      const driveless = posixResolved.replace(/^[A-Za-z]:(?=\/)/, "");
+      if (posixResolved.startsWith(pattern) || driveless.startsWith(pattern)) {
+        return true;
+      }
+    }
   }
 
   return false;
