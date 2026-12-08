@@ -409,3 +409,23 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 ### Seguridad
 - [VERIFICADO] No se modificó código de producto ni ramas de desarrollo. No hubo merge, despliegue, cambio de secretos/permisos/configuración administrativa, aprobación de tareas ni operaciones financieras/externas.
 - [NO PROBADO] Sin ejecución local, prueba de Kaggle/T4 ni validación integral en el PC.
+
+
+## 2026-12-08 — Revisión GitHub de PR #16/#17
+
+- [VERIFICADO] Consultados metadatos de ambos PR, existencia de las ramas y comparaciones de ancestry. La pila permanece correctamente orientada: #17 → rama head de #16 → destino feat/qwen-builder-runtime-boot-20261115; main no es destino.
+- [VERIFICADO] PR #16 y #17 siguen abiertos y en borrador, sin merge; GitHub devuelve mergeable=true. Comparaciones: #16 16/0 y #17 17/0; los merge-base coinciden con sus respectivas bases.
+- [VERIFICADO] Consultados los runs ligados a los SHA completos: #16 run 43686378977 y #17 run 43687670604, ambos completed/failure. No hay CI verde ejecutada que habilite integración.
+- [VERIFICADO] Reinspeccionados launcher, ownership/orquestación/workers, herramientas del agente principal, puente de aprobaciones, bridge UI y política financiera en el head de #17. Se confirma configuración de constructor Qwen y token compartido; persisten las brechas de escritura directa de TERRY y rechazo UI temprano no canónico.
+- [NO PROBADO] No se ejecutaron comandos locales, pruebas Windows/SQLite, build, tests, security audit, UI/bridge, Kaggle ni inferencia Qwen. No se infiere disponibilidad de Kaggle desde archivos de GitHub.
+- [VERIFICADO] Solo se actualizaron los documentos de seguimiento en seguimiento/terrackia-diario. Sin cambios de código, ramas de desarrollo, PR, secretos, permisos o configuración administrativa; sin merge, despliegue, pagos ni acciones externas.
+
+### Evidencia
+- PR #16: https://github.com/terrackia-png/agenmotor-terrackia/pull/16
+- PR #17: https://github.com/terrackia-png/agenmotor-terrackia/pull/17
+- Head #16: https://github.com/terrackia-png/agenmotor-terrackia/commit/be3057ea5c3ea43c0f90e5189dcd3f181c99e406
+- Head #17: https://github.com/terrackia-png/agenmotor-terrackia/commit/b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4
+- Compare #16: https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification
+- Compare #17: https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary
+- CI #16: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977
+- CI #17: https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604
