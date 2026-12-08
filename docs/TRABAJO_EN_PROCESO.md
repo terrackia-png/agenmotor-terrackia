@@ -462,3 +462,19 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 ### Seguridad
 - [VERIFICADO] Se preservó Zero-Spend y aprobación humana: esta revisión fue de lectura más actualización de documentación; no hubo ejecución de tareas, cambios de producto, merges, despliegues, operaciones externas ni cambios de secretos/permisos.
 - [NO PROBADO] No se ejecutó PowerShell, Qwen, Kaggle/T4 ni E2E local en esta revisión.
+
+
+## 2026-12-08 — Revisión diaria PR #16/#17
+
+### TRABAJO EN PROCESO
+- [BLOQUEADO] PR #16 continúa open, draft=true, merged=false, mergeable=true: head be3057ea5c3ea43c0f90e5189dcd3f181c99e406, base feat/qwen-builder-runtime-boot-20261115 (b7b1a849892a14536f37d6f45526b8094cbbed16). Comparación: 16 ahead/0 behind; merge-base igual a la base.
+- [BLOQUEADO] PR #17 continúa open, draft=true, merged=false, mergeable=true: head b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4, base fix/qwen-builder-windows-file-verification (be3057ea5c3ea43c0f90e5189dcd3f181c99e406). Comparación: 17 ahead/0 behind; merge-base igual a la base.
+- [BLOQUEADO] Los runs asociados siguen siendo #16 [43686378977](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977) y #17 [43687670604](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604), ambos completed/failure. No hay nueva ejecución exitosa ni CI aprobada.
+- [VERIFICADO] El launcher en el head #17 establece TERRACKIA_QWEN_BUILDER_ENABLED=true, TERRACKIA_LOCAL_ONLY=true, workspace/instrucción, QWEN_BASE_URL=http://127.0.0.1:8080/v1 y TERRY_TOKEN_FILE=AGENMOTOR_HOME/terry-secure-token. Esto verifica configuración estática, no arranque ni inferencia real.
+- [VERIFICADO] El diff #16 mantiene el filtro del orquestador y el rechazo de dispatch directo del LocalWorker para tareas local_write reservadas a Qwen.
+- [BLOQUEADO] Se mantienen las brechas de rol ya documentadas: el agente principal registra write_file y puede escribir directamente; el rechazo temprano en la UI solo notifica a Agenmotor si ya existe taskId/token, por lo que puede quedar solo como rejected local sin tarea canónica blocked. Los POST de borradores comerciales/research requieren revisión de su frontera de aprobación.
+- [VERIFICADO] La regla local-only incluye transfer_credits, fund_child, x402_fetch, topup, create_payment y start_checkout; el bloqueo de mutaciones del gateway está presente en el código revisado. No se ejecutaron pruebas dinámicas.
+- [NO PROBADO] Windows/SQLite, PowerShell, build, tests, security audit, bridge/UI, prueba integral en PC, disponibilidad de Kaggle ni inferencia real Qwen/T4.
+
+### Próxima acción
+- Resolver la infraestructura de runners de Actions y las brechas de escritura directa/rechazo canónico antes de considerar la pila lista para la prueba integral local.
