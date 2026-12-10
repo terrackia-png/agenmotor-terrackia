@@ -36,6 +36,7 @@ import {
   type TaskGraphRow,
 } from "../state/database.js";
 import { FunnelAnalyst } from "./funnel-analyst.js";
+import { admitGoal, admitTask, appendAudit, isAutonomyPaused, type AutonomyQuotas } from "./autonomy-controls.js";
 import type {
   AgentAssignment,
   AgentTracker,
@@ -131,6 +132,11 @@ export class Orchestrator {
     scheduling?: "single" | "multi";
     /** Worker capacity probe (multi scheduling): when false, ready tasks stay pending for a later tick. */
     hasWorkerCapacity?: () => boolean;
+    /**
+     * Machine controls (wired in AUTONOMY_MODE=autonomous with multi scheduling): kill switch per goal
+     * and global, goals/tasks per hour, delegation depth. Absent = no admission checks (legacy).
+     */
+    autonomyControls?: { quotas: AutonomyQuotas };
   }) {}
 
   private derivedStatus<T extends string>(status: T): T | "awaiting_approval" {
@@ -665,6 +671,15 @@ export class Orchestrator {
     for (const task of ready) {
       // Multi-goal scheduling passes the pool's capacity: stop assigning instead of failing tasks.
       if (this.params.hasWorkerCapacity && !this.params.hasWorkerCapacity()) break;
+      if (this.params.autonomyControls) {
+        const admission = admitTask(this.params.db, task, this.params.autonomyControls.quotas);
+        if (!admission.ok) {
+          if (!admission.terminal) break; // quota / pause: the task stays pending for a later tick
+          failTask(this.params.db, task.id, admission.reason, false);
+          appendAudit(this.params.db, { actor: "orchestrator", action: "admit_task", decision: "refused", taskId: task.id, goalId: task.goalId, outcome: admission.reason });
+          continue;
+        }
+      }
       try {
         const assignment = await this.matchTaskToAgent(task);
         assignTask(this.params.db, task.id, assignment.agentAddress);
@@ -1048,6 +1063,11 @@ export class Orchestrator {
     for (const goal of order) {
       this.params.leaseFence?.assertHeld();
       if (this.goalOnlyAwaitsApproval(goal.id)) continue;
+      if (this.params.autonomyControls) {
+        // Kill switch and goals-per-hour quota: the goal is simply not advanced this tick.
+        if (isAutonomyPaused(this.params.db, goal.id)) continue;
+        if (!admitGoal(this.params.db, goal.id, this.params.autonomyControls.quotas)) continue;
+      }
       let goalState: OrchestratorState = states[goal.id] ?? { ...DEFAULT_STATE, phase: "classifying", goalId: goal.id };
       if (goalState.phase === "idle" || goalState.goalId !== goal.id) goalState = { ...goalState, phase: "classifying", goalId: goal.id };
       try {

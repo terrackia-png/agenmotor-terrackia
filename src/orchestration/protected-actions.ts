@@ -27,6 +27,7 @@ import { classifyTool, decideToolAction, type AutonomyMode } from "../agent/acti
 import { isLocalOnlyMode } from "../runtime/local-mode.js";
 import { isLeaseLostError } from "../runtime/lease.js";
 import { completeTask, failTask } from "./task-graph.js";
+import { appendAudit, isAutonomyPaused } from "./autonomy-controls.js";
 
 export const PROTECTED_ACTION_ROLE = "protected_action";
 
@@ -218,14 +219,20 @@ export async function runApprovedProtectedActions(
 
   const approved = db.prepare(`
     SELECT pa.id, pa.node_task_id AS nodeTaskId, pa.tool_name AS toolName, pa.args_json AS argsJson,
-      pa.args_hash AS argsHash, pa.approval_id AS approvalId, a.args_hash AS approvalHash
+      pa.args_hash AS argsHash, pa.approval_id AS approvalId, a.args_hash AS approvalHash, t.goal_id AS goalId
     FROM protected_actions pa JOIN tool_action_approvals a ON a.id = pa.approval_id
+    LEFT JOIN task_graph t ON t.id = pa.node_task_id
     WHERE pa.status = 'awaiting_approval' AND a.status = 'approved' AND a.expires_at > ?
     ORDER BY pa.created_at ASC
-  `).all(now) as Array<{ id: string; nodeTaskId: string; toolName: string; argsJson: string; argsHash: string; approvalId: string; approvalHash: string }>;
+  `).all(now) as Array<{ id: string; nodeTaskId: string; toolName: string; argsJson: string; argsHash: string; approvalId: string; approvalHash: string; goalId: string | null }>;
+
+  const audit = (row: { nodeTaskId: string; goalId: string | null; toolName: string; argsHash: string }, decision: string, outcome: string) =>
+    appendAudit(db, { actor: "protected-action-executor", action: "execute_approved", decision, taskId: row.nodeTaskId, goalId: row.goalId, tool: row.toolName, argsHash: row.argsHash, outcome });
 
   for (const row of approved) {
     opts.fence?.assertHeld();
+    // Kill switch: while autonomy is paused (globally or for this goal) approved actions wait.
+    if (isAutonomyPaused(db, row.goalId)) continue;
     let args: Record<string, unknown>;
     try { args = JSON.parse(row.argsJson) as Record<string, unknown>; } catch { args = {}; }
     const computed = hashToolAction(row.toolName, args, row.nodeTaskId);
@@ -236,6 +243,7 @@ export async function runApprovedProtectedActions(
         settleNode(db, row.nodeTaskId, "failed", "ARGS_MISMATCH: refused; the arguments no longer match the human approval.");
       })();
       result.refused.push(row.id);
+      audit(row, "refused", "ARGS_MISMATCH");
       continue;
     }
 
@@ -254,6 +262,7 @@ export async function runApprovedProtectedActions(
         settleNode(db, row.nodeTaskId, "failed", `NO_DETERMINISTIC_EXECUTOR: no executor is registered for ${row.toolName}; nothing was executed.`);
       })();
       result.failed.push(row.id);
+      audit(row, "failed", "NO_DETERMINISTIC_EXECUTOR");
       continue;
     }
 
@@ -268,6 +277,7 @@ export async function runApprovedProtectedActions(
         settleNode(db, row.nodeTaskId, "failed", message);
       })();
       result.failed.push(row.id);
+      audit(row, "failed", message);
       continue;
     }
     db.transaction(() => {
@@ -275,6 +285,7 @@ export async function runApprovedProtectedActions(
       settleNode(db, row.nodeTaskId, "completed", output.slice(0, 8000));
     })();
     result.executed.push(row.id);
+    audit(row, "executed", output.slice(0, 200));
   }
   return result;
 }

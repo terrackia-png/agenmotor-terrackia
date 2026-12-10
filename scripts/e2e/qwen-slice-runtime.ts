@@ -22,6 +22,9 @@ import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "
 import { ProviderRegistry } from "../../src/inference/provider-registry.js";
 import { derivedTasksRequireApproval, getAutonomyMode } from "../../src/agent/action-policy.js";
 import { runApprovedProtectedActions } from "../../src/orchestration/protected-actions.js";
+import { getAutonomyQuotas } from "../../src/orchestration/autonomy-controls.js";
+import { PolicyEngine } from "../../src/agent/policy-engine.js";
+import { createDefaultRules } from "../../src/agent/policy-rules/index.js";
 import { UnifiedInferenceClient } from "../../src/inference/inference-client.js";
 
 const env = process.env;
@@ -74,7 +77,11 @@ const model = {
     }
   },
 };
-const pool = new LocalWorkerPool({ db: raw, inference: model, conway: {} as any, workerId: "qwen-e2e", maxTurns: Number(env.E2E_MAX_TURNS || 6), temperature: workerTemperature.value });
+const pool = new LocalWorkerPool({
+  db: raw, inference: model, conway: {} as any, workerId: "qwen-e2e", maxTurns: Number(env.E2E_MAX_TURNS || 6), temperature: workerTemperature.value,
+  // autonomous only: the same PolicyEngine rules as production on every worker tool call.
+  ...(getAutonomyMode(env) === "autonomous" ? { policyEngine: new PolicyEngine(raw, createDefaultRules()) } : {}),
+});
 
 const identity = { name: "qwen-e2e-parent", address: "0xE2E0000000000000000000000000000000000002", account: {}, creatorAddress: "0x0000000000000000000000000000000000000000", sandboxId: "", apiKey: "", createdAt: new Date().toISOString() } as any;
 const transport = { deliver: async () => {}, getRecipients: () => [] };
@@ -83,7 +90,7 @@ const orchestrator = new Orchestrator({
   // Same wiring as src/index.ts + src/agent/loop.ts: supervised => true (TERRACKIA_LOCAL_ONLY), autonomous => false.
   requireApprovalForDerivedTasks: derivedTasksRequireApproval(env),
   protectedActionRunner: () => runApprovedProtectedActions(raw, pool.deterministicExecutors(), { fence: leaseGuard }),
-  ...(getAutonomyMode(env) === "autonomous" ? { scheduling: "multi" as const, hasWorkerCapacity: () => pool.hasCapacity() } : {}),
+  ...(getAutonomyMode(env) === "autonomous" ? { scheduling: "multi" as const, hasWorkerCapacity: () => pool.hasCapacity(), autonomyControls: { quotas: getAutonomyQuotas(env) } } : {}),
   db: raw,
   agentTracker: new SimpleAgentTracker(db),
   funding: { fundChild: async () => ({ success: false }), recallCredits: async () => ({ success: false, amountCents: 0 }), getBalance: async () => 0 } as any,

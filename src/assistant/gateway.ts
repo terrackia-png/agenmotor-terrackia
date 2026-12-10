@@ -10,6 +10,7 @@ import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { TerryBridge } from "../orchestration/terry-bridge.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 import { insertWakeEvent } from "../state/database.js";
+import { getPauseState, setAutonomyPause, verifyAuditChain } from "../orchestration/autonomy-controls.js";
 import { queuePerception } from "./perception.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
@@ -30,6 +31,7 @@ function summarizeResultForList(value: unknown): unknown {
 }
 function isApprovalRoute(method: string, pathname: string): boolean {
   return pathname.startsWith("/v1/tool-approvals")
+    || pathname.startsWith("/v1/autonomy")
     || (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/(approve|reject|approval-token)$/.test(pathname));
 }
 
@@ -306,6 +308,11 @@ export class AssistantGateway {
         await this.approveToolAction(request, response, pathname.split("/")[3]);
       } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\/reject$/i.test(pathname)) {
         await this.rejectToolAction(request, response, pathname.split("/")[3]);
+      } else if (method === "GET" && pathname === "/v1/autonomy/status") {
+        this.requireToolApprovalChannel();
+        writeJson(response, 200, { pause: getPauseState(this.db.raw), audit: verifyAuditChain(this.db.raw) });
+      } else if (method === "POST" && (pathname === "/v1/autonomy/pause" || pathname === "/v1/autonomy/resume")) {
+        await this.setAutonomyPause(request, response, pathname.endsWith("/pause"));
       } else if (method === "GET" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+$/.test(pathname)) {
         this.getTask(response, pathname.split("/").pop()!);
       } else if (method === "POST" && pathname === "/v1/tasks") {
@@ -389,6 +396,19 @@ export class AssistantGateway {
     insertWakeEvent(this.db.raw, "tool_approval", "Human rejected a pending tool action", { approvalId });
     this.onWake?.();
     writeJson(response, 200, { approvalId, status: "rejected" });
+  }
+
+  /** Kill switch (approval scope only): pause/resume autonomy globally or for one goal. Audited. */
+  private async setAutonomyPause(request: IncomingMessage, response: ServerResponse, paused: boolean): Promise<void> {
+    this.requireToolApprovalChannel();
+    const body = await readJson(request);
+    if (body.confirm !== true) throw new Error("INVALID_CONFIRMATION: confirm=true required");
+    const goalId = body.goalId === undefined ? undefined : String(body.goalId);
+    if (goalId !== undefined && !/^[a-zA-Z0-9_-]{1,128}$/.test(goalId)) throw new Error("INVALID_GOAL_ID");
+    const state = setAutonomyPause(this.db.raw, paused, { goalId, actor: "human:approval-scope" });
+    insertWakeEvent(this.db.raw, "autonomy", paused ? "Autonomy paused by a human" : "Autonomy resumed by a human", { goalId: goalId ?? null });
+    this.onWake?.();
+    writeJson(response, 200, { paused, goalId: goalId ?? null, pause: state });
   }
 
   private listGoals(response: ServerResponse): void {

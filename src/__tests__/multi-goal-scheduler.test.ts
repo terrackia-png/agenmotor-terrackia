@@ -8,6 +8,7 @@ import { Orchestrator } from "../orchestration/orchestrator.js";
 import { ColonyMessaging } from "../orchestration/messaging.js";
 import { completeTask } from "../orchestration/task-graph.js";
 import { createInMemoryDb } from "./orchestration/test-db.js";
+import { DEFAULT_AUTONOMY_QUOTAS, setAutonomyPause, type AutonomyQuotas } from "../orchestration/autonomy-controls.js";
 
 const IDENTITY = { name: "t", address: "0x1234", account: {}, creatorAddress: "0x0", sandboxId: "", apiKey: "", createdAt: "" } as any;
 
@@ -16,6 +17,7 @@ function makeOrchestrator(db: BetterSqlite3.Database, opts: {
   spawn?: (task: any) => any;
   hasWorkerCapacity?: () => boolean;
   leaseFence?: { assertHeld(): void };
+  quotas?: AutonomyQuotas;
 } = {}) {
   const automataDb = { raw: db, getIdentity: () => "0x1234", getChildren: () => [], getUnprocessedInboxMessages: () => [], markInboxMessageProcessed: () => {} } as any;
   const messaging = new ColonyMessaging({ deliver: vi.fn(), getRecipients: () => [] } as any, automataDb);
@@ -33,6 +35,7 @@ function makeOrchestrator(db: BetterSqlite3.Database, opts: {
     leaseFence: opts.leaseFence,
     scheduling: opts.scheduling,
     hasWorkerCapacity: opts.hasWorkerCapacity,
+    ...(opts.quotas ? { autonomyControls: { quotas: opts.quotas } } : {}),
   });
   return { orc, spawn };
 }
@@ -162,5 +165,69 @@ describe("multi-goal scheduler", () => {
     await expect(orc.tick()).rejects.toThrow(/LEASE_LOST/);
     expect((db.prepare("SELECT value FROM kv WHERE key = 'orchestrator.goals'").get() as any).value).toBe(before);
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("autonomy controls: a paused goal is not scheduled while the other goal keeps running; resume picks it up", async () => {
+    const db = createInMemoryDb();
+    goal(db, "A"); goal(db, "B"); task(db, "a1", "A"); task(db, "b1", "B");
+    setAutonomyPause(db as any, true, { goalId: "A", actor: "human" });
+    const { orc } = makeOrchestrator(db, { scheduling: "multi", quotas: DEFAULT_AUTONOMY_QUOTAS });
+    await ticks(orc, 3);
+    expect(statusOf(db, "a1")).toBe("pending");
+    expect(statusOf(db, "b1")).toBe("assigned");
+    setAutonomyPause(db as any, false, { goalId: "A", actor: "human" });
+    await ticks(orc, 2);
+    expect(statusOf(db, "a1")).toBe("assigned");
+  });
+
+  it("autonomy controls: a paused goal is not even planned (no model call, goal not failed)", async () => {
+    const db = createInMemoryDb();
+    goal(db, "A");
+    setAutonomyPause(db as any, true, { goalId: "A", actor: "human" });
+    const { orc } = makeOrchestrator(db, { scheduling: "multi", quotas: DEFAULT_AUTONOMY_QUOTAS });
+    await ticks(orc, 3);
+    expect((db.prepare("SELECT status FROM goals WHERE id='A'").get() as any).status).toBe("active");
+    const stored = db.prepare("SELECT value FROM kv WHERE key = 'orchestrator.goals'").get() as any;
+    expect(Object.keys(JSON.parse(stored?.value ?? "{}"))).toEqual([]); // never advanced while paused
+  });
+
+  it("autonomy controls: global pause stops all scheduling", async () => {
+    const db = createInMemoryDb();
+    goal(db, "A"); task(db, "a1", "A");
+    setAutonomyPause(db as any, true, { actor: "human" });
+    const { orc, spawn } = makeOrchestrator(db, { scheduling: "multi", quotas: DEFAULT_AUTONOMY_QUOTAS });
+    await ticks(orc, 3);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("autonomy controls: the tasks-per-hour quota leaves extra tasks pending (not failed)", async () => {
+    const db = createInMemoryDb();
+    goal(db, "A"); task(db, "a1", "A"); task(db, "a2", "A");
+    const { orc, spawn } = makeOrchestrator(db, { scheduling: "multi", quotas: { ...DEFAULT_AUTONOMY_QUOTAS, maxTasksPerHour: 1 } });
+    await ticks(orc, 1);
+    db.prepare("UPDATE task_graph SET started_at = ? WHERE status = 'assigned'").run(new Date().toISOString());
+    await ticks(orc, 3);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect([statusOf(db, "a1"), statusOf(db, "a2")].sort()).toEqual(["assigned", "pending"]);
+  });
+
+  it("autonomy controls: a task nested deeper than the delegation limit is failed without retry", async () => {
+    const db = createInMemoryDb();
+    goal(db, "A");
+    task(db, "p0", "A", "completed");
+    const ins = db.prepare("INSERT INTO task_graph (id, parent_id, goal_id, title, description, status, agent_role, created_at) VALUES (?, ?, 'A', ?, 'd', ?, 'generalist', datetime('now'))");
+    ins.run("p1", "p0", "p1", "completed"); ins.run("p2", "p1", "p2", "completed"); ins.run("deep", "p2", "deep", "pending");
+    const { orc, spawn } = makeOrchestrator(db, { scheduling: "multi", quotas: { ...DEFAULT_AUTONOMY_QUOTAS, maxDelegationDepth: 2 } });
+    await ticks(orc, 2);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(statusOf(db, "deep")).toBe("failed");
+  });
+
+  it("autonomy controls: goals beyond the goals-per-hour quota wait", async () => {
+    const db = createInMemoryDb();
+    goal(db, "A"); goal(db, "B"); task(db, "a1", "A"); task(db, "b1", "B");
+    const { orc } = makeOrchestrator(db, { scheduling: "multi", quotas: { ...DEFAULT_AUTONOMY_QUOTAS, maxGoalsPerHour: 1 } });
+    await ticks(orc, 3);
+    expect([statusOf(db, "a1"), statusOf(db, "b1")].sort()).toEqual(["assigned", "pending"]);
   });
 });

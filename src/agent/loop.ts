@@ -51,6 +51,7 @@ import { createLogger } from "../observability/logger.js";
 import { isLocalOnlyMode, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 import { decideToolAction, getAutonomyMode } from "./action-policy.js";
 import { runApprovedProtectedActions } from "../orchestration/protected-actions.js";
+import { getAutonomyQuotas } from "../orchestration/autonomy-controls.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
@@ -214,6 +215,9 @@ export async function runAgentLoop(
         maxConcurrentWorkers: config.maxChildren,
         onWake: options.onWake,
         temperature: workerTemperature.value,
+        // autonomous only (ignored in supervised): PolicyEngine + spend tracker on every worker tool call.
+        policyEngine,
+        spendTracker,
       });
       workerPool = activeWorkerPool;
       options.onWorkerPoolReady?.(activeWorkerPool);
@@ -224,7 +228,7 @@ export async function runAgentLoop(
         protectedActionRunner: () => runApprovedProtectedActions(db.raw, activeWorkerPool.deterministicExecutors(), { fence: options.leaseFence }),
         // supervised keeps the legacy one-goal-at-a-time scheduler; autonomous schedules every active goal.
         ...(getAutonomyMode() === "autonomous"
-          ? { scheduling: "multi" as const, hasWorkerCapacity: () => activeWorkerPool.hasCapacity() }
+          ? { scheduling: "multi" as const, hasWorkerCapacity: () => activeWorkerPool.hasCapacity(), autonomyControls: { quotas: getAutonomyQuotas() } }
           : {}),
         db: db.raw,
         agentTracker,
