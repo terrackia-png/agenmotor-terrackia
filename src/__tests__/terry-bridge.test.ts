@@ -197,4 +197,23 @@ describe("TerryBridge - Suite de Pruebas Unitarias e Integración", () => {
     dualDb.close();
   });
 
+  it("reactiva una meta 'completed' al aprobar una tarea nueva, para que el orquestador la ejecute", async () => {
+    db.prepare("UPDATE goals SET status = 'completed' WHERE id = 'goal_001'").run();
+    const res = await bridge.submitTask({ token: MOCK_TOKEN, goalId: "goal_001", title: "Tarea tras completar la meta" });
+
+    // Antes de la aprobación humana no se reactiva nada: la tarea no es ejecutable.
+    expect(db.prepare("SELECT status FROM goals WHERE id = 'goal_001'").get().status).toBe("completed");
+
+    bridge.approveTask(res.taskId, res.approvalToken!);
+    expect(db.prepare("SELECT status FROM task_graph WHERE id = ?").get(res.taskId).status).toBe("pending");
+    expect(db.prepare("SELECT status FROM goals WHERE id = 'goal_001'").get().status).toBe("active");
+  });
+
+  it.each(["paused", "failed"])("no reactiva una meta '%s' al aprobar una tarea", async (goalStatus) => {
+    db.prepare("UPDATE goals SET status = ? WHERE id = 'goal_001'").run(goalStatus);
+    const res = await bridge.submitTask({ token: MOCK_TOKEN, goalId: "goal_001", title: `Tarea en meta ${goalStatus}` });
+    bridge.approveTask(res.taskId, res.approvalToken!);
+    expect(db.prepare("SELECT status FROM goals WHERE id = 'goal_001'").get().status).toBe(goalStatus);
+  });
+
 });

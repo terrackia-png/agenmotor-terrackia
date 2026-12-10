@@ -700,9 +700,21 @@ export class LocalWorkerPool {
             approvalPending = true;
             break;
           }
+
+          // task_done is documented as the model's final action: honour it instead of
+          // spending further turns (real models keep re-calling it until maxTurns otherwise).
+          if (fn.name === "task_done" && toolOutput.startsWith("TASK_COMPLETE:")) {
+            finalOutput = toolOutput.slice("TASK_COMPLETE:".length).trim() || "Task completed.";
+            completed = true;
+            break;
+          }
         }
 
         if (approvalPending) return;
+        if (completed) {
+          logger.info(`[WORKER ${workerId}] Done via task_done on turn ${turn + 1} — ${finalOutput.slice(0, 200)}`);
+          break;
+        }
         continue;
       }
 

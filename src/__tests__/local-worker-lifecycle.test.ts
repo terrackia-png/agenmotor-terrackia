@@ -341,3 +341,44 @@ describe("LocalWorkerPool lifecycle", () => {
   });
 
 });
+
+describe("LocalWorkerPool task_done completion", () => {
+  async function runWithModel(responses: Array<{ content: string; toolCalls?: unknown[] }>) {
+    const { createInMemoryDb } = await import("./orchestration/test-db.js");
+    const { createGoal } = await import("../orchestration/task-graph.js");
+    const db = createInMemoryDb();
+    const goal = createGoal(db as any, "task_done goal", "worker completion semantics");
+    db.prepare(
+      "INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at) VALUES (?, ?, ?, ?, 'assigned', 'generalist', datetime('now'))",
+    ).run("task-done-1", goal.id, "Compute", "Compute 17 * 23");
+    let call = 0;
+    const inference = { chat: vi.fn(async () => responses[Math.min(call++, responses.length - 1)]) };
+    const pool = new LocalWorkerPool({ db: db as any, inference, conway: {} as any, workerId: "task-done-test", maxTurns: 6 });
+    pool.spawn({ ...createTask("task-done-1"), goalId: goal.id });
+    await pool.waitForIdle();
+    const row = db.prepare("SELECT status, result FROM task_graph WHERE id = 'task-done-1'").get() as { status: string; result: string | null };
+    db.close();
+    return { row, inference };
+  }
+
+  const taskDoneCall = (summary: string) => ({
+    content: "",
+    toolCalls: [{ id: "call-1", type: "function", function: { name: "task_done", arguments: JSON.stringify({ summary }) } }],
+  });
+
+  it("completes the task when the model calls task_done, without spending further turns", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const { row, inference } = await runWithModel([taskDoneCall("Computed 17 * 23 = 391.")]);
+    expect(inference.chat).toHaveBeenCalledTimes(1);
+    expect(row.status).toBe("completed");
+    expect(JSON.parse(row.result!)).toMatchObject({ success: true, output: "Computed 17 * 23 = 391." });
+  });
+
+  it("still completes on a plain final answer with no tool calls", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const { row, inference } = await runWithModel([{ content: "391" }]);
+    expect(inference.chat).toHaveBeenCalledTimes(1);
+    expect(row.status).toBe("completed");
+    expect(JSON.parse(row.result!).output).toBe("391");
+  });
+});

@@ -237,6 +237,14 @@ export class TerryBridge {
         WHERE id = ? AND status = 'awaiting_approval'
       `).run(taskId);
       if (updated.changes !== 1) throw new Error("TERRY_TASK_NOT_AWAITING_APPROVAL");
+
+      // The task is now executable. If its goal had already been closed as 'completed'
+      // (all earlier tasks done), reopen it so the orchestrator schedules this task;
+      // otherwise it would sit in 'pending' forever. Paused/failed goals are left alone.
+      this.db.prepare(`
+        UPDATE goals SET status = 'active'
+        WHERE id = (SELECT goal_id FROM task_graph WHERE id = ?) AND status = 'completed'
+      `).run(taskId);
     });
 
     transaction();
