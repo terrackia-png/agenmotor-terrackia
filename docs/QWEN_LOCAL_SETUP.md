@@ -4,13 +4,19 @@ Agenmotor uses the local Qwen model through the OpenAI-compatible llama.cpp serv
 
 ## Windows PowerShell
 
-Start llama.cpp in a separate terminal:
+Start llama.cpp in a separate terminal. With the winget package (`winget install ggml.llamacpp`) the binary is:
 
 ```powershell
-& "C:\llama.cpp\build\bin\llama-server.exe" `
+$llama = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe"
+& $llama `
   -m "C:\llama.cpp\models\Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf" `
-  --host 127.0.0.1 --port 8080 -c 8192 -ngl 0
+  --host 127.0.0.1 --port 8080 --jinja -c 16384 -ngl 99
 ```
+
+- `--jinja` is required: without it llama.cpp rejects the tool definitions the workers send.
+- `--host 127.0.0.1`: never bind to `0.0.0.0`.
+- `-ngl` is the number of layers offloaded to the GPU: `-ngl 99` offloads everything the GPU backend (e.g. Vulkan) can take; `-ngl 0` runs on CPU only (much slower). Lower it if the GPU runs out of memory.
+- If you built llama.cpp yourself, the binary is usually `C:\llama.cpp\build\bin\llama-server.exe`.
 
 Verify the server before starting Agenmotor:
 
@@ -29,7 +35,7 @@ The script verifies llama.cpp, reads the exact model ID from `/v1/models`, build
 
 For manual startup, use `corepack pnpm run build` and then `node .\dist\index.js --run-local`.
 
-`QWEN_MODEL` must exactly match the model ID returned by `/v1/models`. If llama.cpp reports a different ID, set that exact value. Do not upload the GGUF model, API keys, `.env` files, or `node_modules` to GitHub.
+`QWEN_MODEL` must exactly match the model ID returned by `/v1/models` (llama.cpp reports the full model path, e.g. `C:/llama.cpp/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf`). If llama.cpp reports a different ID, set that exact value. Do not upload the GGUF model, API keys, `.env` files, or `node_modules` to GitHub.
 
 ## Safety boundaries
 
@@ -55,3 +61,17 @@ Do not set `AGENMOTOR_WORKERS_ENABLED=1` during Phase 1. After the JARVIS task
 and approval flow has been verified end to end, Phase 2 can be enabled explicitly
 with `AGENMOTOR_WORKERS_ENABLED=1`. The standard non-local runtime behavior is
 unchanged.
+
+## Worker settings
+
+- `WORKER_TEMPERATURE` (optional, 0 to 1.2): fixed sampling temperature for worker inference. Unset = provider default. `0` gives the most repeatable tool calls; invalid values are ignored with a warning.
+- `AUTONOMY_MODE` (`supervised` by default): `supervised` keeps a human approval in front of every task and every write. `autonomous` runs internal work on its own and only stops publication, money and system actions for a human; see `docs/QWEN_ROLES_AND_APPROVAL_BOUNDARY.md` §4.1 and §5.1 for the classes, quotas, kill switch and audit log.
+- End-to-end check against the running server (no cloud, no spend):
+
+```powershell
+$env:QWEN_MODEL = "C:/llama.cpp/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
+$env:WORKER_TEMPERATURE = "0"
+node scripts/e2e/qwen-slice.mjs                # supervised
+node scripts/e2e/qwen-slice.mjs --autonomous   # autonomous
+node scripts/e2e/qwen-slice.mjs --stub         # no model needed
+```

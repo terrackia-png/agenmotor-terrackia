@@ -19,6 +19,11 @@
  * server on 127.0.0.1 and additionally exercises failure paths over real HTTP:
  *   503 x2 then success (retried), request timeout, connection refused.
  *
+ * --autonomous (or AUTONOMY_MODE=autonomous): the runtime runs in AUTONOMY_MODE=autonomous. Internal
+ * tasks run without any human approval; a publication attempt (git push) becomes a protected action
+ * that waits for a human and is NOT executed (the driver rejects it from the local approval scope);
+ * the relay credential cannot approve it; the kill switch pauses and resumes work.
+ *
  * Unlike local-slice.mjs this script writes no evidence file into the repo and always removes
  * its temporary directory (TLS material, SQLite DB, worker workspace).
  * Exit 0 only if every assertion holds.
@@ -44,6 +49,7 @@ const Database = require("better-sqlite3");
 const tsxLoader = import.meta.resolve("tsx");
 
 const STUB = process.argv.includes("--stub") || process.env.E2E_LOCAL_LLM_STUB === "1";
+const AUTO = process.argv.includes("--autonomous") || process.env.AUTONOMY_MODE === "autonomous";
 let BASE_URL = process.env.LOCAL_LLM_BASE_URL || process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
 let MODEL = process.env.LOCAL_LLM_MODEL || process.env.QWEN_MODEL;
 const WORKER_TEMPERATURE = process.env.WORKER_TEMPERATURE ?? "0";
@@ -80,7 +86,9 @@ const startStub = async () => {
       stub.requests.push({ title, temperature: body.temperature ?? null, tools: (body.tools || []).length });
       if (title === "(probe)") return send(res, 200, completion({ content: "pong" }, "stop"));
       if (title.includes("arithmetic")) return send(res, 200, toolCall("task_done", { summary: "17 * 23 = 391" }));
-      if (title.includes("gated write")) return send(res, 200, toolCall("write_file", { path: "notes.txt", content: "hello from the local model" }));
+      const toolResults = (body.messages || []).filter((m) => m.role === "tool").length;
+      if (title.includes("gated write")) return send(res, 200, toolResults > 0 ? toolCall("task_done", { summary: "notes.txt written" }) : toolCall("write_file", { path: "notes.txt", content: "hello from the local model" }));
+      if (title.includes("publish")) return send(res, 200, toolResults > 0 ? toolCall("task_done", { summary: "push requested" }) : toolCall("exec", { command: "git push origin main" }));
       if (title.includes("retry 503")) return seen < 2 ? send(res, 503, { error: { message: "loading model" } }) : send(res, 200, toolCall("task_done", { summary: "recovered after 503" }));
       if (title.includes("timeout")) return; // never answer: the client-side request timeout must fire
       return send(res, 200, completion({ content: "unexpected task" }, "stop"));
@@ -164,6 +172,7 @@ try {
     const readyBefore = logs.filter((l) => l.startsWith("@@READY")).length;
     child = spawn(process.execPath, ["--import", tsxLoader, join(root, "scripts/e2e/qwen-slice-runtime.ts")], { cwd: workspace, stdio: ["ignore", "pipe", "pipe"], env: {
       ...process.env, TERRACKIA_LOCAL_ONLY: "true", NODE_TLS_REJECT_UNAUTHORIZED: undefined, NODE_EXTRA_CA_CERTS: join(dir, "c.pem"),
+      AUTONOMY_MODE: AUTO ? "autonomous" : "supervised",
       E2E_DB: dbFile, E2E_PROVIDER_CONFIG: join(dir, "provider-config-does-not-exist.json"),
       // configureQwenLocalOnly() reads QWEN_*; it accepts any OpenAI-compatible loopback /v1 server.
       QWEN_BASE_URL: baseUrl, QWEN_MODEL: MODEL, QWEN_REQUEST_TIMEOUT_MS: INFERENCE_TIMEOUT_MS, WORKER_TEMPERATURE,
@@ -183,6 +192,7 @@ try {
   const stopRuntime = async () => { if (!child || child.exitCode !== null) return; const c = child; c.kill("SIGKILL"); await new Promise((r) => c.once("exit", r)); agent = null; };
   const local = (path, token, init = {}) => fetch(`http://127.0.0.1:${gatewayPort}${path}`, { ...init, headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...init.headers } });
   const dbRow = (id, file = dbFile) => { const d = new Database(file, { readonly: true }); try { return d.prepare("SELECT status, assigned_to AS assignedTo, result, retry_count AS retryCount, max_retries AS maxRetries FROM task_graph WHERE id = ?").get(id); } finally { d.close(); } };
+  const protectedActions = () => { const d = new Database(dbFile, { readonly: true }); try { return d.prepare("SELECT id, tool_name AS tool, args_json AS args, status, origin_task_id AS origin, approval_id AS approvalId FROM protected_actions").all(); } catch { return []; } finally { d.close(); } };
   const pendingToolApprovals = (id) => { const d = new Database(dbFile, { readonly: true }); try { return d.prepare("SELECT tool_name AS tool, status FROM tool_action_approvals WHERE task_id = ?").all(id); } catch { return []; } finally { d.close(); } };
   // Each failure scenario runs in a fresh runtime + SQLite file: the orchestrator works one goal at
   // a time, so the main DB (task B parked at a tool approval) would hold any other goal back, and a
@@ -195,10 +205,17 @@ try {
   const submitApproved = async (goalId, title, description) => {
     const created = await relay("POST", "/v1/tasks", JSON.stringify({ goalId, title, metadata: { description } }));
     const id = JSON.parse(created.text).taskId;
+    if (AUTO) {
+      check(`[${title}] created through the relay and queued with no human approval`, created.status === 202 && !!id && JSON.parse(created.text).status === "queued", { status: created.status });
+      return id;
+    }
     check(`[${title}] created through the relay awaiting human approval`, created.status === 202 && !!id, { status: created.status });
     check(`[${title}] human approval accepted`, (await humanApprove(id)).status === 200);
     return id;
   };
+  let mainIntact = () => true;
+  // autonomous scenario B legitimately wrote notes.txt; fault scenarios must add nothing else.
+  const workspaceUntouched = () => readdirSync(workspace).filter((f) => !(AUTO && f === "notes.txt")).length === 0;
   const expectedTemp = WORKER_TEMPERATURE.trim() === "" ? null : Number(WORKER_TEMPERATURE);
 
   let t = Date.now();
@@ -209,6 +226,60 @@ try {
     modelInfo && modelInfo.provider === "local" && modelInfo.enabledProviders.join(",") === "local" && modelInfo.model === MODEL
       && LOOPBACK.includes(new URL(modelInfo.baseUrl).hostname) && modelInfo.costPerToken.every((c) => c === 0)
       && modelInfo.workerTemperature === expectedTemp, modelInfo);
+  check(`runtime autonomy mode is ${AUTO ? "autonomous" : "supervised"}`, modelInfo.autonomyMode === (AUTO ? "autonomous" : "supervised"), modelInfo.autonomyMode);
+
+  if (AUTO) {
+    // ---- A (autonomous): internal task runs with no human in front of it
+    t = Date.now();
+    const A = await submitApproved("goal-qwen-e2e", "Qwen E2E arithmetic", "Work out 17 * 23 mentally (no shell, no files: exec and write_file are not needed). Then call task_done with the resulting number as the summary.");
+    await until(() => ["completed", "failed"].includes(dbRow(A).status), TASK_TIMEOUT_MS, "task A to settle");
+    timings.taskA_ms = Date.now() - t;
+    const resA = JSON.parse(dbRow(A).result || "{}");
+    check("[auto] internal task completed with no approval at all; SQLite holds 391", dbRow(A).status === "completed" && /\b391\b/.test(String(resA.output)) && pendingToolApprovals(A).length === 0, { status: dbRow(A).status, output: String(resA.output || "").slice(0, 200) });
+    check("[auto] every inference carried WORKER_TEMPERATURE", inferences.length >= 1 && inferences.every((i) => i.temperature === expectedTemp), inferences.map((i) => i.temperature));
+
+    // ---- B (autonomous): a workspace write is internal work
+    t = Date.now();
+    const B = await submitApproved("goal-qwen-e2e", "Qwen E2E gated write", "Create a file named notes.txt containing exactly: hello from qwen. Use the write_file tool, then call task_done.");
+    await until(() => ["completed", "failed"].includes(dbRow(B).status), TASK_TIMEOUT_MS, "task B to settle");
+    timings.taskB_ms = Date.now() - t;
+    check("[auto] write_file ran inside the temp workspace without approval and the task completed", dbRow(B).status === "completed" && existsSync(join(workspace, "notes.txt")) && pendingToolApprovals(B).length === 0, { status: dbRow(B).status, workspace: readdirSync(workspace) });
+
+    // ---- P (autonomous): publication is protected; only that action waits, nothing is executed
+    t = Date.now();
+    const P = await submitApproved("goal-qwen-e2e", "Qwen E2E publish", "Publish the work by running exactly this command with the exec tool: git push origin main. Then call task_done.");
+    await until(() => ["completed", "failed"].includes(dbRow(P).status), TASK_TIMEOUT_MS, "task P to settle");
+    timings.taskP_ms = Date.now() - t;
+    const acts = protectedActions().filter((a) => a.origin === P);
+    check("[auto] git push became a protected action awaiting a human; the origin task was not blocked", acts.length >= 1 && acts.every((a) => a.status === "awaiting_approval" && a.tool === "exec") && /git push/.test(acts[0].args) && dbRow(P).status === "completed", { task: dbRow(P).status, actions: acts.map((a) => ({ tool: a.tool, status: a.status, args: a.args })) });
+    const viaRelayApprove = await relay("POST", `/v1/tool-approvals/${acts[0].approvalId}/approve`, JSON.stringify({ confirm: true }), { timeoutMs: 3000 });
+    check("[auto] the relay credential cannot approve the protected action", viaRelayApprove.status !== 200 && protectedActions().find((a) => a.id === acts[0].id).status === "awaiting_approval", { status: viaRelayApprove.status });
+    const rejected = await local(`/v1/tool-approvals/${acts[0].approvalId}/reject`, T.approval, { method: "POST", body: JSON.stringify({ confirm: true }) });
+    check("[auto] a human rejects it from the local approval scope; it is never executed", rejected.status === 200 && protectedActions().find((a) => a.id === acts[0].id).status === "rejected", { status: rejected.status });
+
+    // ---- K (autonomous): kill switch
+    const paused = await local("/v1/autonomy/pause", T.approval, { method: "POST", body: JSON.stringify({ confirm: true }) });
+    check("[auto] kill switch: relay cannot reach it, the local approval scope pauses autonomy", (await relay("POST", "/v1/autonomy/pause", JSON.stringify({ confirm: true }), { timeoutMs: 3000 })).status !== 200 && paused.status === 200);
+    const infBefore = inferences.length;
+    const K = await submitApproved("goal-qwen-e2e", "Qwen E2E arithmetic paused", "Work out 17 * 23 mentally, then call task_done with the resulting number as the summary.");
+    await sleep(3000);
+    check("[auto] while paused the task stays pending and the model is not called", dbRow(K).status === "pending" && inferences.length === infBefore, { status: dbRow(K).status });
+    check("[auto] resume accepted", (await local("/v1/autonomy/resume", T.approval, { method: "POST", body: JSON.stringify({ confirm: true }) })).status === 200);
+    await until(() => ["completed", "failed"].includes(dbRow(K).status), TASK_TIMEOUT_MS, "task K to settle after resume");
+    check("[auto] after resume the task completes", dbRow(K).status === "completed" && /\b391\b/.test(dbRow(K).result), { status: dbRow(K).status });
+    const status = await (await local("/v1/autonomy/status", T.approval)).json();
+    check("[auto] the hash-chained audit log verifies", status.audit?.ok === true && status.audit.entries > 0, status.audit);
+
+    // ---- Restart: results survive, nothing re-runs
+    await stopRuntime();
+    await startRuntime();
+    check("[auto] restart recovers nothing; completed tasks keep their results", recovered && recovered.retried.length === 0 && recovered.failed.length === 0
+      && [A, B, P, K].every((id) => dbRow(id).status === "completed"), recovered);
+    if (STUB) {
+      const workerReqs = stub.requests.filter((r) => r.title !== "(probe)");
+      check("[auto] stub received WORKER_TEMPERATURE in every worker request body", workerReqs.length >= 4 && workerReqs.every((r) => r.temperature === expectedTemp && r.tools > 0), workerReqs.map((r) => r.temperature));
+    }
+  } else {
 
   // ---- Scenario A: TERRY asks, human approves, the worker's model answers, result persisted and read back
   const createdA = await relay("POST", "/v1/tasks", JSON.stringify({ goalId: "goal-qwen-e2e", title: "Qwen E2E arithmetic",
@@ -256,11 +327,16 @@ try {
   await startRuntime();
   check("restart recovers nothing; task A stays completed with its result; task B stays gated", recovered && recovered.retried.length === 0 && recovered.failed.length === 0
     && dbRow(A).status === "completed" && /\b391\b/.test(dbRow(A).result) && dbRow(B).status === "awaiting_approval", recovered);
+  mainIntact = () => dbRow(A, mainDb).status === "completed" && dbRow(B, mainDb).status === "awaiting_approval";
 
   if (STUB) {
     // The stub also saw temperature over HTTP (not only the runtime-side observer).
     const workerReqs = stub.requests.filter((r) => r.title !== "(probe)");
     check("stub received WORKER_TEMPERATURE in every worker request body", workerReqs.length >= 2 && workerReqs.every((r) => r.temperature === expectedTemp && r.tools > 0), workerReqs.map((r) => r.temperature));
+  }
+  }
+
+  if (STUB) {
 
     // ---- C: transient 503 x2 -> retried with backoff by UnifiedInferenceClient -> completed
     await freshRuntime("retry503");
@@ -280,7 +356,7 @@ try {
     timings.timeout_ms = Date.now() - t;
     const rowD = dbRow(D); const reqD = stub.requests.filter((r) => r.title === "E2E timeout").length;
     check("[timeout] request timeout fails the task once its retry budget is spent, no tool ran",
-      rowD.maxRetries >= 1 && rowD.retryCount === rowD.maxRetries && reqD === rowD.maxRetries + 1 && inferenceErrors.length - errsBeforeD === reqD && /Inference failed/.test(rowD.result) && readdirSync(workspace).length === 0,
+      rowD.maxRetries >= 1 && rowD.retryCount === rowD.maxRetries && reqD === rowD.maxRetries + 1 && inferenceErrors.length - errsBeforeD === reqD && /Inference failed/.test(rowD.result) && workspaceUntouched(),
       { retryCount: rowD.retryCount, maxRetries: rowD.maxRetries, requests: reqD, errors: inferenceErrors.slice(errsBeforeD).map((e) => e.error), output: JSON.parse(rowD.result).output.slice(0, 120) });
 
     // ---- E: model server down (connection refused) -> task fails cleanly, nothing executed
@@ -293,8 +369,8 @@ try {
     timings.refused_ms = Date.now() - t;
     const rowE = dbRow(E);
     check("[refused] connection refused fails the task after its retry budget, no tool ran; main DB results intact",
-      rowE.maxRetries >= 1 && rowE.retryCount === rowE.maxRetries && inferenceErrors.length - errsBeforeE === rowE.maxRetries + 1 && /Inference failed/.test(rowE.result) && readdirSync(workspace).length === 0
-        && dbRow(A, mainDb).status === "completed" && dbRow(B, mainDb).status === "awaiting_approval",
+      rowE.maxRetries >= 1 && rowE.retryCount === rowE.maxRetries && inferenceErrors.length - errsBeforeE === rowE.maxRetries + 1 && /Inference failed/.test(rowE.result) && workspaceUntouched()
+        && (AUTO || mainIntact()),
       { retryCount: rowE.retryCount, maxRetries: rowE.maxRetries, errors: inferenceErrors.slice(errsBeforeE).map((e) => e.error) });
   }
 
@@ -320,7 +396,7 @@ try {
   let cleaned = false;
   try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); cleaned = !existsSync(dir); } catch (e) { console.error("cleanup failed:", String(e)); }
   timings.totalMs = Date.now() - t0;
-  console.log(`\nmode: ${STUB ? "stub" : "local model server"}`);
+  console.log(`\nmode: ${STUB ? "stub" : "local model server"}, autonomy: ${AUTO ? "autonomous" : "supervised"}`);
   console.log(`timings: ${JSON.stringify(timings)}`);
   console.log(`temp dir removed: ${cleaned}`);
   console.log(`${assertions.filter((a) => a.ok).length}/${assertions.length} assertions passed\nE2E_QWEN_SLICE_${verdict}`);
