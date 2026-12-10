@@ -27,6 +27,7 @@ import { AssistantGateway } from "./assistant/gateway.js";
 import { TerryBridge } from "./orchestration/terry-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
+import { checkLocalProviderHealth, parseLocalFallbacks, registerLocalFallbacks } from "./inference/local-fallback.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
 import { createSocialClient } from "./social/client.js";
@@ -279,6 +280,16 @@ async function run(): Promise<void> {
   const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
   const providerRegistry = ProviderRegistry.fromConfig(providerConfigPath);
   providerRegistry.configureQwenLocalOnly();
+  // Optional ordered LOCAL fallbacks (LOCAL_LLM_FALLBACKS, loopback only, cost 0) with a health probe.
+  // Unset => exactly one local provider, as before.
+  const localFallbacks = registerLocalFallbacks(providerRegistry, parseLocalFallbacks());
+  if (localFallbacks.length > 0) {
+    const probe = () => checkLocalProviderHealth(providerRegistry)
+      .then((report) => logger.info(`Local inference health: ${report.map((r) => `${r.id}=${r.ok ? "ok" : "down"}`).join(", ")}`))
+      .catch(() => { /* the probe never blocks the runtime */ });
+    void probe();
+    setInterval(probe, 60_000).unref();
+  }
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
 
   // Persist createdAt: only set if not already stored (never overwrite)

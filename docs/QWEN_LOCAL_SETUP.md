@@ -66,6 +66,7 @@ unchanged.
 
 - `WORKER_TEMPERATURE` (optional, 0 to 1.2): fixed sampling temperature for worker inference. Unset = provider default. `0` gives the most repeatable tool calls; invalid values are ignored with a warning.
 - `AUTONOMY_MODE` (`supervised` by default): `supervised` keeps a human approval in front of every task and every write. `autonomous` runs internal work on its own and only stops publication, money and system actions for a human; see `docs/QWEN_ROLES_AND_APPROVAL_BOUNDARY.md` §4.1 and §5.1 for the classes, quotas, kill switch and audit log.
+- `LOCAL_LLM_FALLBACKS` (optional) [implementado]: up to 3 more LOCAL OpenAI-compatible servers, in order, as `url|model-id` separated by commas, e.g. `http://127.0.0.1:8081/v1|Qwen2.5-7B-Instruct-Q4_K_M.gguf`. Only 127.0.0.1 / localhost / ::1 are accepted, cost is always 0, and it only works in local-only mode. If the primary server is unreachable or times out the request moves to the next one; a health probe (`GET /v1/models` every 60 s, checking the configured model id) takes a down server out of rotation for 30 s and puts it back when it answers. Unset = a single local provider, as before.
 - End-to-end check against the running server (no cloud, no spend):
 
 ```powershell

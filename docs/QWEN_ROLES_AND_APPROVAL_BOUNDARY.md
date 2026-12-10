@@ -57,3 +57,10 @@ Con `AUTONOMY_MODE=autonomous` la aprobación humana deja de estar delante del t
 
 ## 6. Qué NO se mezcla en este paso (PR #23 / #27)
 Este commit no contiene `src/builder`, ni `createRemoteQwenInference`, ni código de Kaggle/constructor remoto. Qwen aquí es solo el **cerebro interno local** (`TERRACKIA_LOCAL_ONLY=true`). La integración selectiva de #23/#27 sigue siendo un paso separado con su propia rama y las condiciones de §2 (solo tareas aprobadas, salida = diff, segunda aprobación para aplicar). Un test (`qwen-separation.test.ts`) falla si aparece `src/builder` o una referencia al cliente remoto en el árbol de runtime.
+
+## 7. Bucle mínimo de supervisión de TERRY — diseño (NO EJECUTADO)
+No se implementó: exige tocar el relay/allowlist (`src/terrackia-gateway/`, fuera de alcance por regla) o dar a TERRY rutas nuevas. Diseño propuesto:
+1. TERRY (lado relay) consulta cada N minutos solo las rutas ya permitidas: `GET /v1/goals` y `GET /v1/tasks` (sin token de aprobación, sin datos sensibles).
+2. Con esa vista resume al humano: tareas `failed` (con motivo, p. ej. `LOOP_DETECTED`, `DELEGATION_DEPTH_EXCEEDED`), metas sin progreso, y nodos `protected_action` en `awaiting_approval` (solo clase, monto y destinatario; nunca el token).
+3. Puede proponer nuevas tareas internas con `POST /v1/tasks` (ya permitido, quedan sujetas a cuotas y pausa). No puede aprobar, pausar ni reanudar: eso sigue siendo del ámbito de aprobación local (`/v1/tool-approvals`, `/v1/autonomy/*`).
+4. Criterio de aceptación: E2E con el emulador de relay que verifique que el bucle nunca recibe un token y que cualquier intento de aprobar/pausar desde el relay falla.

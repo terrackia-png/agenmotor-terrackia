@@ -225,6 +225,7 @@ export class ProviderRegistry {
   private readonly providers: ProviderConfig[];
   private readonly tierDefaults: Record<ModelTier, TierDefault>;
   private readonly disablements = new Map<string, ProviderDisablement>();
+  private localOnly = false;
   private readonly emergencyStopCredits: number;
 
   constructor(
@@ -307,6 +308,54 @@ export class ProviderRegistry {
     this.tierDefaults.reasoning = { preferredProvider: "local", fallbackOrder: [] };
     this.tierDefaults.fast = { preferredProvider: "local", fallbackOrder: [] };
     this.tierDefaults.cheap = { preferredProvider: "local", fallbackOrder: [] };
+    this.localOnly = true;
+  }
+
+  /**
+   * Local-only mode: append another LOCAL OpenAI-compatible server (already validated as loopback by
+   * the caller) as an ordered fallback for every tier. Cost is always 0. Refused outside local-only
+   * mode so a fallback can never sit next to a paid/cloud provider.
+   */
+  addLocalFallbackProvider(id: string, baseUrl: string, modelId: string): void {
+    if (!this.localOnly) throw new Error("addLocalFallbackProvider requires local-only mode (configureQwenLocalOnly first)");
+    if (this.providers.some((provider) => provider.id === id)) throw new Error(`provider '${id}' already exists`);
+    const priority = 1 + this.providers.filter((provider) => provider.id.startsWith("local")).length;
+    this.providers.push({
+      id,
+      name: `Local fallback ${id}`,
+      baseUrl,
+      apiKeyEnvVar: "QWEN_API_KEY",
+      models: (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+        id: modelId,
+        tier,
+        contextWindow: 8192,
+        maxOutputTokens: 4096,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsStreaming: true,
+      })),
+      maxRequestsPerMinute: 100,
+      maxTokensPerMinute: 200000,
+      priority,
+      enabled: true,
+    });
+    for (const tier of ["reasoning", "fast", "cheap"] as ModelTier[]) {
+      this.tierDefaults[tier] = { ...this.tierDefaults[tier], fallbackOrder: [...this.tierDefaults[tier].fallbackOrder, id] };
+    }
+  }
+
+  isLocalOnly(): boolean {
+    return this.localOnly;
+  }
+
+  /** Configured (enabled-flag) providers with their first model id, regardless of temporary disablements. */
+  listConfiguredProviders(): Array<{ id: string; baseUrl: string; modelId: string | undefined }> {
+    return this.providers
+      .filter((provider) => provider.enabled)
+      .sort((a, b) => a.priority - b.priority)
+      .map((provider) => ({ id: provider.id, baseUrl: provider.baseUrl, modelId: provider.models[0]?.id }));
   }
 
   overrideBaseUrl(providerId: string, baseUrl: string): void {
