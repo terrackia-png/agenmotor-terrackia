@@ -374,3 +374,11 @@ describe("gateway in autonomous mode: the relay credential can never approve a p
     }
   });
 });
+
+describe("protected-action class shown to the approver", () => {
+  it("a guarded internal tool that failed its guard is shown as protegida_sistema", () => {
+    const db = makeDb();
+    queueProtectedAction(db, { toolName: "exec", args: { command: "npm install left-pad" }, originTaskId: "t1", actor: "w" });
+    expect(listToolApprovals(db, "pending")[0].protectedAction?.actionClass).toBe("protegida_sistema");
+  });
+});

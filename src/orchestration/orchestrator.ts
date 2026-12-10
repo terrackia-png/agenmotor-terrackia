@@ -46,6 +46,9 @@ import type {
 const logger = createLogger("orchestration.orchestrator");
 
 const ORCHESTRATOR_STATE_KEY = "orchestrator.state";
+// Multi-goal scheduling (both under the lease-fenced "orchestrator.%" kv prefix).
+const ORCHESTRATOR_GOALS_KEY = "orchestrator.goals";
+const ORCHESTRATOR_GOALS_CURSOR_KEY = "orchestrator.goals_cursor";
 const DEFAULT_SELF_TASK_TIMEOUT_MS = 300_000;
 const SELF_TASK_GRACE_MS = 60_000;
 const ORCHESTRATOR_TODO_KEY = "orchestrator.todo_md";
@@ -119,6 +122,15 @@ export class Orchestrator {
      * before scheduling, so their dependents become ready in the same tick. No-op when none exist.
      */
     protectedActionRunner?: () => Promise<unknown>;
+    /**
+     * single (default): legacy one-goal-at-a-time state machine.
+     * multi (wired in AUTONOMY_MODE=autonomous): one state per active goal, persisted under the
+     * fenced kv key orchestrator.goals; every tick advances each goal in round-robin order, skips
+     * goals that only wait for a protected-action approval, and isolates errors per goal.
+     */
+    scheduling?: "single" | "multi";
+    /** Worker capacity probe (multi scheduling): when false, ready tasks stay pending for a later tick. */
+    hasWorkerCapacity?: () => boolean;
   }) {}
 
   private derivedStatus<T extends string>(status: T): T | "awaiting_approval" {
@@ -142,6 +154,10 @@ export class Orchestrator {
         if (isLeaseLostError(error)) throw error;
         logger.error("Protected action runner failed", error instanceof Error ? error : undefined);
       }
+    }
+
+    if (this.params.scheduling === "multi") {
+      return this.tickMulti(counters);
     }
 
     let state = this.loadState();
@@ -356,6 +372,9 @@ export class Orchestrator {
       updateGoalStatus(this.params.db, task.goalId, "active");
     }
 
+    // Multi scheduling: the goal's own state moves to replanning via the executing-phase progress check.
+    if (this.params.scheduling === "multi") return;
+
     this.saveState({
       ...state,
       phase: state.replanCount < maxReplans ? "replanning" : "failed",
@@ -559,9 +578,50 @@ export class Orchestrator {
     }
   }
 
+  /** Collect worker results once and settle their tasks (shared by single and multi scheduling). */
+  private async processTaskResults(counters: TickCounters): Promise<void> {
+    await this.collectResults();
+
+    for (const event of this.pendingTaskResults) {
+      const taskRow = getTaskById(this.params.db, event.taskId);
+      if (!taskRow) {
+        continue;
+      }
+
+      if (event.result.success) {
+        try {
+          completeTask(this.params.db, taskRow.id, event.result);
+          counters.tasksCompleted += 1;
+
+          if (taskRow.assignedTo) {
+            this.params.agentTracker.updateStatus(taskRow.assignedTo, "healthy");
+          }
+        } catch (error) {
+          const err = normalizeError(error);
+          const taskNode = taskRowToTaskNode(taskRow);
+          await this.handleFailure(taskNode, err.message);
+          const latest = getTaskById(this.params.db, taskNode.id);
+          if (taskRow.status !== "failed" && latest?.status === "failed") {
+            counters.tasksFailed += 1;
+          }
+        }
+
+        continue;
+      }
+
+      const taskNode = taskRowToTaskNode(taskRow);
+      await this.handleFailure(taskNode, event.error ?? event.result.output);
+      const latest = getTaskById(this.params.db, taskNode.id);
+      if (taskRow.status !== "failed" && latest?.status === "failed") {
+        counters.tasksFailed += 1;
+      }
+    }
+  }
+
   private async handleExecutingPhase(
     state: OrchestratorState,
     counters: TickCounters,
+    opts: { resultsProcessed?: boolean } = {},
   ): Promise<OrchestratorState> {
     if (!state.goalId) {
       return {
@@ -603,6 +663,8 @@ export class Orchestrator {
       .filter((task) => task.goalId === goal.id);
 
     for (const task of ready) {
+      // Multi-goal scheduling passes the pool's capacity: stop assigning instead of failing tasks.
+      if (this.params.hasWorkerCapacity && !this.params.hasWorkerCapacity()) break;
       try {
         const assignment = await this.matchTaskToAgent(task);
         assignTask(this.params.db, task.id, assignment.agentAddress);
@@ -660,41 +722,8 @@ export class Orchestrator {
       }
     }
 
-    await this.collectResults();
-
-    for (const event of this.pendingTaskResults) {
-      const taskRow = getTaskById(this.params.db, event.taskId);
-      if (!taskRow) {
-        continue;
-      }
-
-      if (event.result.success) {
-        try {
-          completeTask(this.params.db, taskRow.id, event.result);
-          counters.tasksCompleted += 1;
-
-          if (taskRow.assignedTo) {
-            this.params.agentTracker.updateStatus(taskRow.assignedTo, "healthy");
-          }
-        } catch (error) {
-          const err = normalizeError(error);
-          const taskNode = taskRowToTaskNode(taskRow);
-          await this.handleFailure(taskNode, err.message);
-          const latest = getTaskById(this.params.db, taskNode.id);
-          if (taskRow.status !== "failed" && latest?.status === "failed") {
-            counters.tasksFailed += 1;
-          }
-        }
-
-        continue;
-      }
-
-      const taskNode = taskRowToTaskNode(taskRow);
-      await this.handleFailure(taskNode, event.error ?? event.result.output);
-      const latest = getTaskById(this.params.db, taskNode.id);
-      if (taskRow.status !== "failed" && latest?.status === "failed") {
-        counters.tasksFailed += 1;
-      }
+    if (!opts.resultsProcessed) {
+      await this.processTaskResults(counters);
     }
 
     const progress = getGoalProgress(this.params.db, goal.id);
@@ -999,6 +1028,107 @@ export class Orchestrator {
     this.params.db.prepare(
       "INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, datetime('now'))",
     ).run(key, JSON.stringify(output));
+  }
+
+  private async tickMulti(counters: TickCounters): Promise<OrchestratorTickResult> {
+    const states = this.loadGoalStates();
+    await this.processTaskResults(counters);
+
+    const active = getActiveGoals(this.params.db);
+    const activeIds = new Set(active.map((goal) => goal.id));
+    for (const goalId of Object.keys(states)) {
+      if (!activeIds.has(goalId)) delete states[goalId];
+    }
+
+    // Round-robin: start after the goal served first last tick, so no goal starves.
+    const cursor = this.loadKv(ORCHESTRATOR_GOALS_CURSOR_KEY);
+    const startIndex = cursor ? (active.findIndex((goal) => goal.id === cursor) + 1) % Math.max(active.length, 1) : 0;
+    const order = [...active.slice(startIndex), ...active.slice(0, startIndex)];
+
+    for (const goal of order) {
+      this.params.leaseFence?.assertHeld();
+      if (this.goalOnlyAwaitsApproval(goal.id)) continue;
+      let goalState: OrchestratorState = states[goal.id] ?? { ...DEFAULT_STATE, phase: "classifying", goalId: goal.id };
+      if (goalState.phase === "idle" || goalState.goalId !== goal.id) goalState = { ...goalState, phase: "classifying", goalId: goal.id };
+      try {
+        goalState = await this.runGoalPhase(goalState, counters);
+      } catch (error) {
+        if (isLeaseLostError(error)) throw error;
+        const err = normalizeError(error);
+        logger.error("Orchestrator goal step failed", err, { phase: goalState.phase, goalId: goal.id });
+        updateGoalStatus(this.params.db, goal.id, "failed");
+        goalState = { ...goalState, phase: "failed", failedError: err.message };
+      }
+      if (goalState.phase === "idle" || !goalState.goalId) delete states[goal.id];
+      else states[goal.id] = goalState;
+    }
+
+    this.saveGoalStates(states);
+    if (order.length > 0) this.saveKv(ORCHESTRATOR_GOALS_CURSOR_KEY, order[0].id);
+    const tracked = Object.values(states);
+    const summary: OrchestratorState = tracked.length > 0 ? { ...tracked[0] } : { ...DEFAULT_STATE };
+    this.saveState(summary);
+    this.persistTodo();
+
+    return {
+      phase: summary.phase,
+      tasksAssigned: counters.tasksAssigned,
+      tasksCompleted: counters.tasksCompleted,
+      tasksFailed: counters.tasksFailed,
+      goalsActive: active.length,
+      agentsActive: this.getActiveAgentCount(),
+    };
+  }
+
+  private async runGoalPhase(state: OrchestratorState, counters: TickCounters): Promise<OrchestratorState> {
+    switch (state.phase) {
+      case "classifying": return this.handleClassifyingPhase(state);
+      case "planning": return this.handlePlanningPhase(state);
+      case "plan_review": return this.handlePlanReviewPhase(state);
+      case "executing": return this.handleExecutingPhase(state, counters, { resultsProcessed: true });
+      case "replanning": return this.handleReplanningPhase(state);
+      case "complete": return this.handleCompletePhase(state);
+      case "failed": return this.handleFailedPhase(state);
+      default: return { ...state, phase: "classifying" };
+    }
+  }
+
+  /** True when every open task of the goal is waiting for a human approval (nothing to schedule). */
+  private goalOnlyAwaitsApproval(goalId: string): boolean {
+    const rows = this.params.db.prepare(
+      "SELECT status, COUNT(*) AS n FROM task_graph WHERE goal_id = ? AND status NOT IN ('completed','failed','cancelled') GROUP BY status",
+    ).all(goalId) as Array<{ status: string; n: number }>;
+    return rows.length > 0 && rows.every((row) => row.status === "awaiting_approval");
+  }
+
+  private loadGoalStates(): Record<string, OrchestratorState> {
+    const parsed = safeJsonParse(this.loadKv(ORCHESTRATOR_GOALS_KEY) ?? "");
+    const states: Record<string, OrchestratorState> = {};
+    if (!parsed || typeof parsed !== "object") return states;
+    for (const [goalId, raw] of Object.entries(parsed as Record<string, any>)) {
+      if (!raw || typeof raw !== "object") continue;
+      states[goalId] = {
+        phase: asPhase(raw.phase) ?? "classifying",
+        goalId,
+        replanCount: typeof raw.replanCount === "number" ? Math.max(0, Math.floor(raw.replanCount)) : 0,
+        failedTaskId: typeof raw.failedTaskId === "string" ? raw.failedTaskId : null,
+        failedError: typeof raw.failedError === "string" ? raw.failedError : null,
+      };
+    }
+    return states;
+  }
+
+  private saveGoalStates(states: Record<string, OrchestratorState>): void {
+    this.saveKv(ORCHESTRATOR_GOALS_KEY, JSON.stringify(states));
+  }
+
+  private loadKv(key: string): string | null {
+    const row = this.params.db.prepare("SELECT value FROM kv WHERE key = ?").get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  }
+
+  private saveKv(key: string, value: string): void {
+    this.params.db.prepare("INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, datetime('now'))").run(key, value);
   }
 
   private loadState(): OrchestratorState {

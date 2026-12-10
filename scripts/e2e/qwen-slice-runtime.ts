@@ -20,6 +20,8 @@ import { startRuntimeLease } from "../../src/runtime/lease-bootstrap.js";
 import { recoverOrphanedTasks } from "../../src/orchestration/task-graph.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "../../src/terry/worker-connector.js";
 import { ProviderRegistry } from "../../src/inference/provider-registry.js";
+import { derivedTasksRequireApproval, getAutonomyMode } from "../../src/agent/action-policy.js";
+import { runApprovedProtectedActions } from "../../src/orchestration/protected-actions.js";
 import { UnifiedInferenceClient } from "../../src/inference/inference-client.js";
 
 const env = process.env;
@@ -55,6 +57,7 @@ emit("MODEL", {
   model: candidates[0]?.model.id,
   costPerToken: [candidates[0]?.model.costPerInputToken, candidates[0]?.model.costPerOutputToken],
   workerTemperature: workerTemperature.value ?? null,
+  autonomyMode: getAutonomyMode(env),
 });
 const inference = new UnifiedInferenceClient(registry);
 // Pass-through observer only: params (including temperature) are exactly what the worker sends.
@@ -77,7 +80,10 @@ const identity = { name: "qwen-e2e-parent", address: "0xE2E000000000000000000000
 const transport = { deliver: async () => {}, getRecipients: () => [] };
 const orchestrator = new Orchestrator({
   leaseFence: leaseGuard,
-  requireApprovalForDerivedTasks: true,
+  // Same wiring as src/index.ts + src/agent/loop.ts: supervised => true (TERRACKIA_LOCAL_ONLY), autonomous => false.
+  requireApprovalForDerivedTasks: derivedTasksRequireApproval(env),
+  protectedActionRunner: () => runApprovedProtectedActions(raw, pool.deterministicExecutors(), { fence: leaseGuard }),
+  ...(getAutonomyMode(env) === "autonomous" ? { scheduling: "multi" as const, hasWorkerCapacity: () => pool.hasCapacity() } : {}),
   db: raw,
   agentTracker: new SimpleAgentTracker(db),
   funding: { fundChild: async () => ({ success: false }), recallCredits: async () => ({ success: false, amountCents: 0 }), getBalance: async () => 0 } as any,

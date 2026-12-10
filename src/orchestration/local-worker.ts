@@ -499,6 +499,11 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     return this.activeWorkers.size;
   }
 
+  /** True while another worker can be spawned (used by multi-goal scheduling). */
+  hasCapacity(): boolean {
+    return !this.shuttingDown && this.activeWorkers.size < this.maxConcurrentWorkers;
+  }
+
   /**
    * Check if a worker is currently active in this pool.
    * Accepts either a full address ("local://worker-id") or raw worker ID.

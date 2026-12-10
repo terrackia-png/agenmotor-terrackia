@@ -222,6 +222,10 @@ export async function runAgentLoop(
         leaseFence: options.leaseFence,
         requireApprovalForDerivedTasks: options.requireApprovalForDerivedTasks,
         protectedActionRunner: () => runApprovedProtectedActions(db.raw, activeWorkerPool.deterministicExecutors(), { fence: options.leaseFence }),
+        // supervised keeps the legacy one-goal-at-a-time scheduler; autonomous schedules every active goal.
+        ...(getAutonomyMode() === "autonomous"
+          ? { scheduling: "multi" as const, hasWorkerCapacity: () => activeWorkerPool.hasCapacity() }
+          : {}),
         db: db.raw,
         agentTracker,
         funding,

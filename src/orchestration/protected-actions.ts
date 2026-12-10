@@ -136,7 +136,9 @@ export function queueProtectedAction(
 
   const actionId = ulid();
   const nodeTaskId = `act_${actionId}`;
-  const actionClass = classifyTool(request.toolName).actionClass;
+  // A guarded internal tool that failed its guard (e.g. exec outside the safe list) is a system action.
+  const toolClass = classifyTool(request.toolName).actionClass;
+  const actionClass = toolClass === "interna_autonoma" ? "protegida_sistema" : toolClass;
   const binding = bindingFor(request.args);
   const provenance = {
     source: "model_tool_call",
