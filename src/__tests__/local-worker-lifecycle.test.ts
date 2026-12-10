@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LocalWorkerPool,
+  parseWorkerTemperature,
   ensureWorkspaceParentDirectories,
   ensureWorkspaceReadPathHasNoLinks,
   isProtectedWorkspaceWritePath,
@@ -343,7 +344,7 @@ describe("LocalWorkerPool lifecycle", () => {
 });
 
 describe("LocalWorkerPool task_done completion", () => {
-  async function runWithModel(responses: Array<{ content: string; toolCalls?: unknown[] }>) {
+  async function runWithModel(responses: Array<{ content: string; toolCalls?: unknown[] }>, temperature?: number) {
     const { createInMemoryDb } = await import("./orchestration/test-db.js");
     const { createGoal } = await import("../orchestration/task-graph.js");
     const db = createInMemoryDb();
@@ -353,7 +354,7 @@ describe("LocalWorkerPool task_done completion", () => {
     ).run("task-done-1", goal.id, "Compute", "Compute 17 * 23");
     let call = 0;
     const inference = { chat: vi.fn(async () => responses[Math.min(call++, responses.length - 1)]) };
-    const pool = new LocalWorkerPool({ db: db as any, inference, conway: {} as any, workerId: "task-done-test", maxTurns: 6 });
+    const pool = new LocalWorkerPool({ db: db as any, inference, conway: {} as any, workerId: "task-done-test", maxTurns: 6, temperature });
     pool.spawn({ ...createTask("task-done-1"), goalId: goal.id });
     await pool.waitForIdle();
     const row = db.prepare("SELECT status, result FROM task_graph WHERE id = 'task-done-1'").get() as { status: string; result: string | null };
@@ -380,5 +381,31 @@ describe("LocalWorkerPool task_done completion", () => {
     expect(inference.chat).toHaveBeenCalledTimes(1);
     expect(row.status).toBe("completed");
     expect(JSON.parse(row.result!).output).toBe("391");
+  });
+
+  it("sends no temperature when none is configured (provider default, previous behaviour)", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const { inference } = await runWithModel([{ content: "391" }]);
+    expect(inference.chat.mock.calls[0][0]).not.toHaveProperty("temperature");
+  });
+
+  it("sends the configured temperature on every worker inference call", async () => {
+    vi.stubEnv("AGENMOTOR_LOCAL_ONLY", "0");
+    const { inference } = await runWithModel([{ content: "391" }], 0);
+    expect(inference.chat.mock.calls[0][0]).toMatchObject({ temperature: 0 });
+  });
+});
+
+describe("parseWorkerTemperature", () => {
+  it.each([[undefined], [""], ["  "]])("treats %j as unset without warning", (raw) => {
+    expect(parseWorkerTemperature(raw as string | undefined)).toEqual({ invalid: false });
+  });
+
+  it.each([["0", 0], ["0.2", 0.2], ["1.2", 1.2]])("accepts %s", (raw, value) => {
+    expect(parseWorkerTemperature(raw)).toEqual({ value, invalid: false });
+  });
+
+  it.each([["-0.1"], ["1.3"], ["abc"], ["NaN"], ["Infinity"]])("rejects %s as invalid", (raw) => {
+    expect(parseWorkerTemperature(raw)).toEqual({ invalid: true });
   });
 });

@@ -54,7 +54,7 @@ import { Orchestrator } from "../orchestration/orchestrator.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
 import { ColonyMessaging, LocalDBTransport } from "../orchestration/messaging.js";
-import { LocalWorkerPool } from "../orchestration/local-worker.js";
+import { LocalWorkerPool, parseWorkerTemperature } from "../orchestration/local-worker.js";
 import { SimpleAgentTracker, SimpleFundingProtocol } from "../orchestration/simple-tracker.js";
 import { ContextManager, createTokenCounter } from "../memory/context-manager.js";
 import { CompressionEngine } from "../memory/compression-engine.js";
@@ -200,6 +200,11 @@ export async function runAgentLoop(
 
       // Local worker pool: runs inference-driven agents in-process
       // as async tasks. Falls back from Conway sandbox spawning.
+      // Optional fixed sampling temperature for workers (unset = provider default, unchanged).
+      const workerTemperature = parseWorkerTemperature(process.env.WORKER_TEMPERATURE);
+      if (workerTemperature.invalid) {
+        logger.warn("WORKER_TEMPERATURE ignored: expected a number between 0 and 1.2");
+      }
       const activeWorkerPool = new LocalWorkerPool({
         db: db.raw,
         inference: workerInference,
@@ -207,6 +212,7 @@ export async function runAgentLoop(
         workerId: `pool-${identity.name}`,
         maxConcurrentWorkers: config.maxChildren,
         onWake: options.onWake,
+        temperature: workerTemperature.value,
       });
       workerPool = activeWorkerPool;
       options.onWorkerPoolReady?.(activeWorkerPool);

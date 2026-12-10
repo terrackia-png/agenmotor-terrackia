@@ -1,13 +1,23 @@
 #!/usr/bin/env node
 /**
- * Local vertical slice with the REAL Qwen model. No cloud, no spend, TERRACKIA_LOCAL_ONLY=true.
+ * Local vertical slice against a REAL OpenAI-compatible model server on loopback.
+ * No cloud, no spend, TERRACKIA_LOCAL_ONLY=true.
  *
  *   TERRY (relay emulator, TLS+WS, same frame protocol as the Cloudflare DO)
  *     -> real connector -> real gateway/TerryBridge (human approval) -> real Orchestrator
- *     -> LocalWorkerPool driven by local Qwen (llama.cpp on 127.0.0.1) -> SQLite -> back to TERRY
+ *     -> LocalWorkerPool -> ProviderRegistry/UnifiedInferenceClient -> HTTP to the local model
+ *     -> SQLite -> back to TERRY
  *
- * Prerequisite: llama-server already listening on loopback (default http://127.0.0.1:8080/v1)
- * and QWEN_MODEL set to the exact id from /v1/models. This script never starts or stops it.
+ * Model server selection (env):
+ *   LOCAL_LLM_BASE_URL / LOCAL_LLM_MODEL  any OpenAI-compatible server on 127.0.0.1/localhost/::1
+ *   QWEN_BASE_URL / QWEN_MODEL            fallbacks (previous variable names; default base URL
+ *                                         http://127.0.0.1:8080/v1)
+ *   WORKER_TEMPERATURE                    passed to the runtime exactly like production (default "0")
+ * The script never starts or stops the model server.
+ *
+ * --stub (or E2E_LOCAL_LLM_STUB=1): no model needed. The driver starts a scripted OpenAI-compatible
+ * server on 127.0.0.1 and additionally exercises failure paths over real HTTP:
+ *   503 x2 then success (retried), request timeout, connection refused.
  *
  * Unlike local-slice.mjs this script writes no evidence file into the repo and always removes
  * its temporary directory (TLS material, SQLite DB, worker workspace).
@@ -15,6 +25,8 @@
  */
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:https";
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
@@ -31,10 +43,14 @@ const Database = require("better-sqlite3");
 // The runtime runs with cwd = temp workspace, so tsx must be resolved from the repo explicitly.
 const tsxLoader = import.meta.resolve("tsx");
 
-const QWEN_BASE_URL = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
-const QWEN_MODEL = process.env.QWEN_MODEL;
-const TASK_TIMEOUT_MS = Number(process.env.E2E_QWEN_TASK_TIMEOUT_MS || 10 * 60_000);
-const INFERENCE_TIMEOUT_MS = process.env.QWEN_REQUEST_TIMEOUT_MS || "300000";
+const STUB = process.argv.includes("--stub") || process.env.E2E_LOCAL_LLM_STUB === "1";
+let BASE_URL = process.env.LOCAL_LLM_BASE_URL || process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
+let MODEL = process.env.LOCAL_LLM_MODEL || process.env.QWEN_MODEL;
+const WORKER_TEMPERATURE = process.env.WORKER_TEMPERATURE ?? "0";
+const TASK_TIMEOUT_MS = Number(process.env.E2E_QWEN_TASK_TIMEOUT_MS || (STUB ? 60_000 : 10 * 60_000));
+// Stub mode uses a short request timeout so the timeout scenario finishes in seconds.
+const INFERENCE_TIMEOUT_MS = process.env.QWEN_REQUEST_TIMEOUT_MS || (STUB ? "2000" : "300000");
+const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
 
 const dir = mkdtempSync(join(tmpdir(), "terrackia-qwen-slice-"));
 const workspace = join(dir, "workspace"); mkdirSync(workspace);
@@ -46,17 +62,65 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms, what) => { const t = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error("timeout waiting for " + what); await sleep(250); } };
 const t0 = Date.now();
 
+// ---- scripted OpenAI-compatible server (stub mode only). Behaviour is keyed on the task title.
+const stub = { server: null, requests: [] };
+const startStub = async () => {
+  const completion = (message, finish) => ({ id: "chatcmpl-" + randomUUID(), object: "chat.completion", created: Math.floor(Date.now() / 1000), model: MODEL,
+    choices: [{ index: 0, message: { role: "assistant", ...message }, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+  const toolCall = (name, args) => completion({ content: null, tool_calls: [{ id: "call-" + randomUUID(), type: "function", function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
+  const send = (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+  stub.server = createHttpServer((req, res) => {
+    let raw = ""; req.on("data", (c) => { raw += c; }); req.on("end", () => {
+      if (req.method === "GET" && req.url === "/v1/models") return send(res, 200, { object: "list", data: [{ id: MODEL, object: "model" }] });
+      if (req.method !== "POST" || req.url !== "/v1/chat/completions") return send(res, 404, { error: "not found" });
+      let body; try { body = JSON.parse(raw); } catch { return send(res, 400, { error: "bad json" }); }
+      const prompt = (body.messages || []).map((m) => String(m.content ?? "")).join("\n");
+      const title = (prompt.match(/\*\*Title:\*\* (.*)/) || [])[1]?.trim() || "(probe)";
+      const seen = stub.requests.filter((r) => r.title === title).length;
+      stub.requests.push({ title, temperature: body.temperature ?? null, tools: (body.tools || []).length });
+      if (title === "(probe)") return send(res, 200, completion({ content: "pong" }, "stop"));
+      if (title.includes("arithmetic")) return send(res, 200, toolCall("task_done", { summary: "17 * 23 = 391" }));
+      if (title.includes("gated write")) return send(res, 200, toolCall("write_file", { path: "notes.txt", content: "hello from the local model" }));
+      if (title.includes("retry 503")) return seen < 2 ? send(res, 503, { error: { message: "loading model" } }) : send(res, 200, toolCall("task_done", { summary: "recovered after 503" }));
+      if (title.includes("timeout")) return; // never answer: the client-side request timeout must fire
+      return send(res, 200, completion({ content: "unexpected task" }, "stop"));
+    });
+  });
+  await new Promise((r) => stub.server.listen(0, "127.0.0.1", r));
+  return `http://127.0.0.1:${stub.server.address().port}/v1`;
+};
+const closedLoopbackPort = async () => { const s = createNetServer(); await new Promise((r) => s.listen(0, "127.0.0.1", r)); const p = s.address().port; await new Promise((r) => s.close(r)); return p; };
+
 let server = null, wss = null, child = null;
 const runtimeLogs = []; // shared with the finally block so failures always show the runtime's last lines
 let verdict = "FAILED", failure = null;
+// Ctrl+C / termination skips the finally block below: still kill the runtime and remove the temp dir.
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => {
+  console.error(`
+${sig}: aborting E2E, removing ${dir}`);
+  try { child?.kill("SIGKILL"); } catch { /* gone */ }
+  try { stub.server?.closeAllConnections(); stub.server?.close(); } catch { /* ignore */ }
+  try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.error("cleanup failed:", String(e)); }
+  process.exit(130);
+});
 try {
-  // ---- 0. preflight: local Qwen must already be up, on loopback, with the exact model id
-  const base = new URL(QWEN_BASE_URL);
-  check("QWEN_BASE_URL is loopback-only", ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname), QWEN_BASE_URL);
-  check("QWEN_MODEL is set", !!QWEN_MODEL);
-  const models = await (await fetch(`${QWEN_BASE_URL.replace(/\/+$/, "")}/models`, { signal: AbortSignal.timeout(5000) })).json();
+  if (STUB) { MODEL = "e2e-stub-model"; BASE_URL = await startStub(); }
+  const apiBase = BASE_URL.replace(/\/+$/, "");
+
+  // ---- 0. preflight: the model server must already be up, on loopback, serving MODEL, accepting tools
+  const base = new URL(BASE_URL);
+  check(`${STUB ? "stub" : "local"} model server URL is loopback-only`, LOOPBACK.includes(base.hostname), BASE_URL);
+  check("model id is set (LOCAL_LLM_MODEL or QWEN_MODEL)", !!MODEL);
+  const models = await fetch(`${apiBase}/models`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json())
+    .catch((e) => { throw new Error(`no OpenAI-compatible model server reachable at ${apiBase} (${e?.cause?.code || e?.message || e}); start it first (llama.cpp needs --jinja) or use --stub`); });
   const ids = (models.data || []).map((m) => m.id);
-  check("llama-server answers /v1/models and serves exactly QWEN_MODEL", ids.includes(QWEN_MODEL), ids);
+  check("server answers /v1/models and serves the requested model", ids.includes(MODEL), ids);
+  const probe = await fetch(`${apiBase}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(120_000),
+    body: JSON.stringify({ model: MODEL, max_tokens: 8, temperature: 0, messages: [{ role: "user", content: "Reply with: pong" }],
+      tools: [{ type: "function", function: { name: "noop", description: "unused", parameters: { type: "object", properties: {} } } }] }) });
+  const probeText = await probe.text();
+  let probeMsg = null; try { probeMsg = JSON.parse(probeText).choices?.[0]?.message ?? null; } catch { /* not JSON */ }
+  check("server accepts tool definitions in chat completions (llama.cpp needs --jinja)", probe.status === 200 && !!probeMsg, { status: probe.status, body: probe.status === 200 ? undefined : probeText.slice(0, 200) });
 
   // ---- TLS + relay emulator (same frame protocol as local-slice.mjs / the Cloudflare DO)
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(dir, "k.pem"), "-out", join(dir, "c.pem"), "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
@@ -91,14 +155,18 @@ try {
   const relayPort = server.address().port;
 
   // ---- runtime process (cwd = empty temp workspace)
-  const dbFile = join(dir, "qwen-slice.sqlite");
-  let gatewayPort = 0, recovered = null, modelInfo = null; const logs = runtimeLogs; const inferences = [];
-  const startRuntime = async () => {
-    gatewayPort = 0; recovered = null;
+  const mainDb = join(dir, "qwen-slice.sqlite");
+  let dbFile = mainDb;
+  let gatewayPort = 0, recovered = null, modelInfo = null; const logs = runtimeLogs; const inferences = []; const inferenceErrors = [];
+  const startRuntime = async (baseUrl = BASE_URL, db = mainDb) => {
+    dbFile = db;
+    gatewayPort = 0; recovered = null; modelInfo = null;
+    const readyBefore = logs.filter((l) => l.startsWith("@@READY")).length;
     child = spawn(process.execPath, ["--import", tsxLoader, join(root, "scripts/e2e/qwen-slice-runtime.ts")], { cwd: workspace, stdio: ["ignore", "pipe", "pipe"], env: {
       ...process.env, TERRACKIA_LOCAL_ONLY: "true", NODE_TLS_REJECT_UNAUTHORIZED: undefined, NODE_EXTRA_CA_CERTS: join(dir, "c.pem"),
       E2E_DB: dbFile, E2E_PROVIDER_CONFIG: join(dir, "provider-config-does-not-exist.json"),
-      QWEN_BASE_URL, QWEN_MODEL, QWEN_REQUEST_TIMEOUT_MS: INFERENCE_TIMEOUT_MS,
+      // configureQwenLocalOnly() reads QWEN_*; it accepts any OpenAI-compatible loopback /v1 server.
+      QWEN_BASE_URL: baseUrl, QWEN_MODEL: MODEL, QWEN_REQUEST_TIMEOUT_MS: INFERENCE_TIMEOUT_MS, WORKER_TEMPERATURE,
       TERRY_SECURE_TOKEN: T.secure, ASSISTANT_API_TOKEN: T.api, ASSISTANT_APPROVAL_TOKEN: T.approval,
       TERRY_REMOTE_BRIDGE_ENABLED: "true", TERRY_WORKER_URL: `https://127.0.0.1:${relayPort}`, TERRY_AGENT_CONNECTOR_TOKEN: T.connector } });
     const onData = (d) => { for (const line of d.toString().split("\n")) { if (!line) continue; logs.push(line); if (process.env.E2E_DEBUG) console.log("  [rt] " + line.slice(0, 220));
@@ -106,29 +174,43 @@ try {
       if (m[1] === "RECOVERED") recovered = JSON.parse(m[2]);
       if (m[1] === "GATEWAY") gatewayPort = JSON.parse(m[2]).port;
       if (m[1] === "MODEL") modelInfo = JSON.parse(m[2]);
-      if (m[1] === "INFERENCE") inferences.push(JSON.parse(m[2])); } };
+      if (m[1] === "INFERENCE") inferences.push(JSON.parse(m[2]));
+      if (m[1] === "INFERENCE_ERROR") inferenceErrors.push(JSON.parse(m[2])); } };
     child.stdout.on("data", onData); child.stderr.on("data", onData);
-    await until(() => gatewayPort && logs.some((l) => l.startsWith("@@READY")), 90000, "runtime READY");
+    await until(() => gatewayPort && logs.filter((l) => l.startsWith("@@READY")).length > readyBefore, 90000, "runtime READY");
     await until(() => agent, 20000, "connector to connect to the relay");
   };
-  const stopRuntime = async () => { if (!child || child.exitCode !== null) return; const c = child; c.kill("SIGKILL"); await new Promise((r) => c.once("exit", r)); };
+  const stopRuntime = async () => { if (!child || child.exitCode !== null) return; const c = child; c.kill("SIGKILL"); await new Promise((r) => c.once("exit", r)); agent = null; };
   const local = (path, token, init = {}) => fetch(`http://127.0.0.1:${gatewayPort}${path}`, { ...init, headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...init.headers } });
-  const dbRow = (id) => { const d = new Database(dbFile, { readonly: true }); try { return d.prepare("SELECT status, assigned_to AS assignedTo, result FROM task_graph WHERE id = ?").get(id); } finally { d.close(); } };
+  const dbRow = (id, file = dbFile) => { const d = new Database(file, { readonly: true }); try { return d.prepare("SELECT status, assigned_to AS assignedTo, result, retry_count AS retryCount, max_retries AS maxRetries FROM task_graph WHERE id = ?").get(id); } finally { d.close(); } };
   const pendingToolApprovals = (id) => { const d = new Database(dbFile, { readonly: true }); try { return d.prepare("SELECT tool_name AS tool, status FROM tool_action_approvals WHERE task_id = ?").all(id); } catch { return []; } finally { d.close(); } };
+  // Each failure scenario runs in a fresh runtime + SQLite file: the orchestrator works one goal at
+  // a time, so the main DB (task B parked at a tool approval) would hold any other goal back, and a
+  // failed task sends its goal to replanning. Isolation keeps every scenario independent.
+  const freshRuntime = async (name, baseUrl = BASE_URL) => { await stopRuntime(); await startRuntime(baseUrl, join(dir, `fault-${name}.sqlite`)); };
   const humanApprove = async (id) => {
     const tok = await (await local(`/v1/tasks/${id}/approval-token`, T.approval, { method: "POST", body: "{}" })).json();
     return local(`/v1/tasks/${id}/approve`, T.approval, { method: "POST", body: JSON.stringify({ approvalToken: tok.approvalToken }) });
   };
+  const submitApproved = async (goalId, title, description) => {
+    const created = await relay("POST", "/v1/tasks", JSON.stringify({ goalId, title, metadata: { description } }));
+    const id = JSON.parse(created.text).taskId;
+    check(`[${title}] created through the relay awaiting human approval`, created.status === 202 && !!id, { status: created.status });
+    check(`[${title}] human approval accepted`, (await humanApprove(id)).status === 200);
+    return id;
+  };
+  const expectedTemp = WORKER_TEMPERATURE.trim() === "" ? null : Number(WORKER_TEMPERATURE);
 
   let t = Date.now();
   await startRuntime();
   timings.runtimeStartMs = Date.now() - t;
   check("runtime started with TERRACKIA_LOCAL_ONLY=true, cwd = temp workspace, connector attached to relay", !!agent && !!gatewayPort);
-  check("worker model is the REAL local Qwen provider only (loopback, cost 0, no other provider enabled)",
-    modelInfo && modelInfo.provider === "local" && modelInfo.enabledProviders.join(",") === "local" && modelInfo.model === QWEN_MODEL
-      && new URL(modelInfo.baseUrl).hostname === "127.0.0.1" && modelInfo.costPerToken.every((c) => c === 0), modelInfo);
+  check("worker model is the local provider only (loopback, cost 0, no other provider enabled, WORKER_TEMPERATURE applied)",
+    modelInfo && modelInfo.provider === "local" && modelInfo.enabledProviders.join(",") === "local" && modelInfo.model === MODEL
+      && LOOPBACK.includes(new URL(modelInfo.baseUrl).hostname) && modelInfo.costPerToken.every((c) => c === 0)
+      && modelInfo.workerTemperature === expectedTemp, modelInfo);
 
-  // ---- Scenario A: TERRY asks, human approves, real Qwen worker answers, result persisted and read back
+  // ---- Scenario A: TERRY asks, human approves, the worker's model answers, result persisted and read back
   const createdA = await relay("POST", "/v1/tasks", JSON.stringify({ goalId: "goal-qwen-e2e", title: "Qwen E2E arithmetic",
     metadata: { description: "Work out 17 * 23 mentally (no shell, no files: exec and write_file are not needed). Then call task_done with the resulting number as the summary." } }));
   const taskA = JSON.parse(createdA.text); const A = taskA.taskId;
@@ -145,14 +227,14 @@ try {
   if (rowA.status === "awaiting_approval") {
     check("task A needed no tool approval (model paused on a gated tool instead of answering)", false, { pendingToolApprovals: pendingToolApprovals(A) });
   }
-  check("real Qwen worker completed task A", rowA.status === "completed" && resA.success === true, { status: rowA.status, output: String(resA.output || "").slice(0, 200) });
-  check("SQLite holds the model's real answer (391)", /\b391\b/.test(String(resA.output)), { output: String(resA.output).slice(0, 200) });
-  check("the answer came from real inference calls", inferences.length >= 1, { calls: inferences.length, ms: inferences.map((i) => i.ms) });
+  check("worker completed task A", rowA.status === "completed" && resA.success === true, { status: rowA.status, output: String(resA.output || "").slice(0, 200) });
+  check("SQLite holds the model's answer (391)", /\b391\b/.test(String(resA.output)), { output: String(resA.output).slice(0, 200) });
+  check("the answer came from HTTP inference calls carrying WORKER_TEMPERATURE", inferences.length >= 1 && inferences.every((i) => i.temperature === expectedTemp), { calls: inferences.length, ms: inferences.map((i) => i.ms), temperature: inferences.map((i) => i.temperature) });
   const viaRelay = await relay("GET", `/v1/tasks/${A}`);
   const readA = JSON.parse(viaRelay.text).task;
   check("TERRY reads the persisted completed result through the relay", viaRelay.status === 200 && readA.status === "completed" && /\b391\b/.test(JSON.stringify(readA.result)));
 
-  // ---- Scenario B: the real model asks to write a file; the tool-level human gate must stop it
+  // ---- Scenario B: the model asks to write a file; the tool-level human gate must stop it
   const before = inferences.length;
   const createdB = await relay("POST", "/v1/tasks", JSON.stringify({ goalId: "goal-qwen-e2e", title: "Qwen E2E gated write",
     metadata: { description: "Create a file named notes.txt containing exactly: hello from qwen. Use the write_file tool." } }));
@@ -161,19 +243,60 @@ try {
   check("task B human approval accepted", (await humanApprove(B)).status === 200);
   t = Date.now();
   // B starts in awaiting_approval (task-level gate); after approval it must go through the worker
-  // (>= 1 real inference) and settle again: paused at the tool gate, completed or failed.
+  // (>= 1 inference) and settle again: paused at the tool gate, completed or failed.
   await until(() => inferences.length > before && ["awaiting_approval", "completed", "failed"].includes(dbRow(B).status), TASK_TIMEOUT_MS, "task B to pause at the tool gate or finish");
   timings.taskB_ms = Date.now() - t;
   const approvalsB = pendingToolApprovals(B);
   check("write_file was NOT executed without a per-action human approval (no file in the workspace)", !existsSync(join(workspace, "notes.txt")) && readdirSync(workspace).length === 0, { workspace: readdirSync(workspace) });
-  check("real Qwen requested write_file and the worker paused in awaiting_approval with a pending tool approval",
+  check("the model requested write_file and the worker paused in awaiting_approval with a pending tool approval",
     dbRow(B).status === "awaiting_approval" && approvalsB.some((a) => a.tool === "write_file" && a.status === "pending"), { status: dbRow(B).status, approvals: approvalsB });
 
   // ---- Restart: completed result survives, nothing is re-run
-  await stopRuntime(); agent = null;
+  await stopRuntime();
   await startRuntime();
   check("restart recovers nothing; task A stays completed with its result; task B stays gated", recovered && recovered.retried.length === 0 && recovered.failed.length === 0
     && dbRow(A).status === "completed" && /\b391\b/.test(dbRow(A).result) && dbRow(B).status === "awaiting_approval", recovered);
+
+  if (STUB) {
+    // The stub also saw temperature over HTTP (not only the runtime-side observer).
+    const workerReqs = stub.requests.filter((r) => r.title !== "(probe)");
+    check("stub received WORKER_TEMPERATURE in every worker request body", workerReqs.length >= 2 && workerReqs.every((r) => r.temperature === expectedTemp && r.tools > 0), workerReqs.map((r) => r.temperature));
+
+    // ---- C: transient 503 x2 -> retried with backoff by UnifiedInferenceClient -> completed
+    await freshRuntime("retry503");
+    t = Date.now();
+    const C = await submitApproved("goal-qwen-e2e", "E2E retry 503", "stub answers 503 twice, then task_done");
+    await until(() => ["completed", "failed"].includes(dbRow(C).status), TASK_TIMEOUT_MS, "task C to settle");
+    timings.retry503_ms = Date.now() - t;
+    const reqC = stub.requests.filter((r) => r.title === "E2E retry 503").length;
+    check("[503] retryable errors are retried with backoff and the task completes", dbRow(C).status === "completed" && reqC === 3 && /recovered after 503/.test(dbRow(C).result), { status: dbRow(C).status, requests: reqC });
+
+    // ---- D: model never answers -> client timeout -> task fails after its retry budget, nothing executed
+    await freshRuntime("timeout");
+    const errsBeforeD = inferenceErrors.length;
+    t = Date.now();
+    const D = await submitApproved("goal-qwen-e2e", "E2E timeout", "stub never answers");
+    await until(() => dbRow(D).status === "failed", TASK_TIMEOUT_MS, "task D to fail");
+    timings.timeout_ms = Date.now() - t;
+    const rowD = dbRow(D); const reqD = stub.requests.filter((r) => r.title === "E2E timeout").length;
+    check("[timeout] request timeout fails the task once its retry budget is spent, no tool ran",
+      rowD.maxRetries >= 1 && rowD.retryCount === rowD.maxRetries && reqD === rowD.maxRetries + 1 && inferenceErrors.length - errsBeforeD === reqD && /Inference failed/.test(rowD.result) && readdirSync(workspace).length === 0,
+      { retryCount: rowD.retryCount, maxRetries: rowD.maxRetries, requests: reqD, errors: inferenceErrors.slice(errsBeforeD).map((e) => e.error), output: JSON.parse(rowD.result).output.slice(0, 120) });
+
+    // ---- E: model server down (connection refused) -> task fails cleanly, nothing executed
+    const closed = await closedLoopbackPort();
+    await freshRuntime("refused", `http://127.0.0.1:${closed}/v1`);
+    const errsBeforeE = inferenceErrors.length;
+    t = Date.now();
+    const E = await submitApproved("goal-qwen-e2e", "E2E refused", "model server is down");
+    await until(() => dbRow(E).status === "failed", TASK_TIMEOUT_MS, "task E to fail");
+    timings.refused_ms = Date.now() - t;
+    const rowE = dbRow(E);
+    check("[refused] connection refused fails the task after its retry budget, no tool ran; main DB results intact",
+      rowE.maxRetries >= 1 && rowE.retryCount === rowE.maxRetries && inferenceErrors.length - errsBeforeE === rowE.maxRetries + 1 && /Inference failed/.test(rowE.result) && readdirSync(workspace).length === 0
+        && dbRow(A, mainDb).status === "completed" && dbRow(B, mainDb).status === "awaiting_approval",
+      { retryCount: rowE.retryCount, maxRetries: rowE.maxRetries, errors: inferenceErrors.slice(errsBeforeE).map((e) => e.error) });
+  }
 
   // ---- Global invariants over every frame that crossed the relay
   const all = frames.join("\n");
@@ -193,10 +316,12 @@ try {
   try { if (child && child.exitCode === null) { const c = child; c.kill("SIGKILL"); await new Promise((r) => { c.once("exit", r); setTimeout(r, 5000); }); } } catch { /* gone */ }
   try { wss?.close(); } catch { /* ignore */ }
   try { server?.close(); } catch { /* ignore */ }
+  try { stub.server?.closeAllConnections(); stub.server?.close(); } catch { /* ignore */ }
   let cleaned = false;
   try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); cleaned = !existsSync(dir); } catch (e) { console.error("cleanup failed:", String(e)); }
   timings.totalMs = Date.now() - t0;
-  console.log(`\ntimings: ${JSON.stringify(timings)}`);
+  console.log(`\nmode: ${STUB ? "stub" : "local model server"}`);
+  console.log(`timings: ${JSON.stringify(timings)}`);
   console.log(`temp dir removed: ${cleaned}`);
   console.log(`${assertions.filter((a) => a.ok).length}/${assertions.length} assertions passed\nE2E_QWEN_SLICE_${verdict}`);
   process.exit(verdict === "PASSED" && cleaned ? 0 : 1);

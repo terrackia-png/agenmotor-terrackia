@@ -353,6 +353,23 @@ interface LocalWorkerConfig {
   maxTurns?: number;
   maxConcurrentWorkers?: number;
   onWake?: () => void;
+  /** Sampling temperature for worker inference. Undefined = not sent (provider default). */
+  temperature?: number;
+}
+
+/** Same bounds the assistant gateway applies to client-supplied temperatures. */
+export const WORKER_TEMPERATURE_MAX = 1.2;
+
+/**
+ * Parse an optional worker temperature (e.g. WORKER_TEMPERATURE). Empty/unset => undefined
+ * (provider default, current behaviour); anything not a finite number in [0, 1.2] => undefined
+ * with `invalid: true` so the caller can warn instead of silently sampling at a surprising value.
+ */
+export function parseWorkerTemperature(raw: string | undefined): { value?: number; invalid: boolean } {
+  if (raw === undefined || raw.trim() === "") return { invalid: false };
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > WORKER_TEMPERATURE_MAX) return { invalid: true };
+  return { value, invalid: false };
 }
 
 interface WorkerToolResult {
@@ -627,6 +644,7 @@ export class LocalWorkerPool {
           messages: messages as any,
           tools: toolDefs,
           toolChoice: "auto",
+          ...(this.config.temperature !== undefined ? { temperature: this.config.temperature } : {}),
           signal,
         });
       } catch (error) {

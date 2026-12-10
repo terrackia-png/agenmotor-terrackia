@@ -1,9 +1,10 @@
 /**
- * Runtime process for the REAL-QWEN local vertical slice (spawned by qwen-slice.mjs).
+ * Runtime process for the LOCAL-MODEL vertical slice (spawned by qwen-slice.mjs).
  * Identical wiring to slice-runtime.ts (AssistantGateway, TerryBridge, Orchestrator, LocalWorkerPool,
  * task-graph, full SQLite schema, runtime lease, recoverOrphanedTasks, outbound connector), except
- * the worker model: here it is the project's own ProviderRegistry in Qwen local-only mode
- * (llama.cpp on loopback, zero cost). Nothing is simulated in the TERRY -> worker -> SQLite path.
+ * the worker model: here it is the project's own ProviderRegistry in local-only mode, talking HTTP
+ * to whatever OpenAI-compatible server listens on loopback (llama.cpp/Qwen, or the driver's stub).
+ * Nothing is simulated in the TERRY -> worker -> SQLite path.
  *
  * The parent starts this process with cwd = an empty temporary workspace, so the worker's
  * workspace-confined tools (read_file / write_file / exec) cannot see the repository.
@@ -14,7 +15,7 @@ import { Orchestrator } from "../../src/orchestration/orchestrator.js";
 import { SimpleAgentTracker } from "../../src/orchestration/simple-tracker.js";
 import { ColonyMessaging } from "../../src/orchestration/messaging.js";
 import { createDatabase } from "../../src/state/database.js";
-import { LocalWorkerPool } from "../../src/orchestration/local-worker.js";
+import { LocalWorkerPool, parseWorkerTemperature } from "../../src/orchestration/local-worker.js";
 import { startRuntimeLease } from "../../src/runtime/lease-bootstrap.js";
 import { recoverOrphanedTasks } from "../../src/orchestration/task-graph.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "../../src/terry/worker-connector.js";
@@ -38,9 +39,12 @@ if (!leaseGuard) process.exit(1);
 emit("LEASE", { acquired: true, epoch: leaseGuard.handle.epoch });
 emit("RECOVERED", recoverOrphanedTasks(raw));
 
-// REAL model: the same provider path the runtime uses, forced to local Qwen (loopback-only, cost 0).
+// REAL model path: the same provider path the runtime uses, forced local-only (loopback, cost 0).
 // A config path that does not exist => defaults only; configureQwenLocalOnly() disables every other provider.
 const registry = ProviderRegistry.fromConfig(env.E2E_PROVIDER_CONFIG!);
+// Same parsing the production loop applies to WORKER_TEMPERATURE (src/agent/loop.ts).
+const workerTemperature = parseWorkerTemperature(env.WORKER_TEMPERATURE);
+if (workerTemperature.invalid) throw new Error("WORKER_TEMPERATURE must be a number between 0 and 1.2");
 registry.configureQwenLocalOnly();
 const candidates = registry.resolveCandidates("fast");
 const enabled = registry.getProviders().filter((p: any) => p.enabled).map((p: any) => p.id);
@@ -50,19 +54,24 @@ emit("MODEL", {
   baseUrl: candidates[0]?.provider.baseUrl,
   model: candidates[0]?.model.id,
   costPerToken: [candidates[0]?.model.costPerInputToken, candidates[0]?.model.costPerOutputToken],
+  workerTemperature: workerTemperature.value ?? null,
 });
 const inference = new UnifiedInferenceClient(registry);
-// The worker sends no temperature (llama.cpp would sample at its default 0.8); pin greedy decoding
-// here so the E2E is reproducible. Test harness only: production worker behaviour is unchanged.
+// Pass-through observer only: params (including temperature) are exactly what the worker sends.
 const model = {
   async chat(params: any) {
     const t = Date.now();
-    const r = await inference.chat({ ...params, temperature: params.temperature ?? 0 });
-    emit("INFERENCE", { ms: Date.now() - t, toolCalls: Array.isArray(r.toolCalls) ? r.toolCalls.length : 0, outputTokens: r.usage?.outputTokens ?? null });
-    return r;
+    try {
+      const r = await inference.chat(params);
+      emit("INFERENCE", { ms: Date.now() - t, temperature: params.temperature ?? null, toolCalls: Array.isArray(r.toolCalls) ? r.toolCalls.length : 0, outputTokens: r.usage?.outputTokens ?? null });
+      return r;
+    } catch (e) {
+      emit("INFERENCE_ERROR", { ms: Date.now() - t, error: String((e as Error)?.message || e).slice(0, 200) });
+      throw e;
+    }
   },
 };
-const pool = new LocalWorkerPool({ db: raw, inference: model, conway: {} as any, workerId: "qwen-e2e", maxTurns: Number(env.E2E_MAX_TURNS || 6) });
+const pool = new LocalWorkerPool({ db: raw, inference: model, conway: {} as any, workerId: "qwen-e2e", maxTurns: Number(env.E2E_MAX_TURNS || 6), temperature: workerTemperature.value });
 
 const identity = { name: "qwen-e2e-parent", address: "0xE2E0000000000000000000000000000000000002", account: {}, creatorAddress: "0x0000000000000000000000000000000000000000", sandboxId: "", apiKey: "", createdAt: new Date().toISOString() } as any;
 const transport = { deliver: async () => {}, getRecipients: () => [] };
