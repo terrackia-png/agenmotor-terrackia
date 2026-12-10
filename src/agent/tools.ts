@@ -23,7 +23,8 @@ import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
 import { isLocalOnlyMode, isToolExecutionEnabled } from "../runtime/local-mode.js";
-import { authorizeToolAction, LOCAL_MODE_TOOL_ALLOWLIST, requiresHumanApproval, validateToolActionInput } from "./tool-authorization.js";
+import { authorizeToolAction, validateToolActionInput } from "./tool-authorization.js";
+import { decideToolAction, getAutonomyMode } from "./action-policy.js";
 
 const logger = createLogger("tools");
 const ORIGINAL_TOOL_EXECUTORS = new WeakMap<AutomatonTool, AutomatonTool["execute"]>();
@@ -40,12 +41,13 @@ function protectDirectToolExecution(tools: AutomatonTool[]): AutomatonTool[] {
     tool.execute = async (args, context) => {
       const validationError = validateToolActionInput(tool.name, args);
       if (validationError) return `Blocked: ${validationError}`;
-      if (isLocalOnlyMode() && !LOCAL_MODE_TOOL_ALLOWLIST.has(tool.name)
-        && !requiresHumanApproval(tool.name) && tool.riskLevel !== "dangerous") {
+      const decision = decideToolAction(tool.name, tool.riskLevel, { localOnly: isLocalOnlyMode(), mode: getAutonomyMode() });
+      if (decision === "forbidden") return "Blocked: ACTION_FORBIDDEN";
+      if (decision === "blocked_local_only") {
         return "Blocked: LOCAL_ONLY_TOOL_NOT_ALLOWLISTED";
       }
-      if (requiresHumanApproval(tool.name) || tool.riskLevel === "dangerous") {
-        const authorization = authorizeToolAction(context.db.raw, tool.name, args, { forceApproval: tool.riskLevel === "dangerous" });
+      if (decision === "approval") {
+        const authorization = authorizeToolAction(context.db.raw, tool.name, args, { forceApproval: true });
         if (!authorization.allowed) {
           return authorization.approvalId
             ? `Blocked: APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`
@@ -3370,7 +3372,16 @@ export async function executeTool(
   // Central authorization applies to every entry path, including direct
   // executeTool callers. Local-only mode exposes only a least-privilege set;
   // high-impact operations can proceed only with an exact, one-use approval.
-  if (isLocalOnlyMode() && !LOCAL_MODE_TOOL_ALLOWLIST.has(toolName) && !requiresHumanApproval(toolName) && tool.riskLevel !== "dangerous") {
+  // Single source of truth: the central action policy (src/agent/action-policy.ts).
+  const policyDecision = decideToolAction(toolName, tool.riskLevel, { localOnly: isLocalOnlyMode(), mode: getAutonomyMode() });
+  if (policyDecision === "forbidden") {
+    return {
+      id: ulid(), name: toolName, arguments: args, result: "",
+      durationMs: Date.now() - startTime,
+      error: "ACTION_FORBIDDEN: this operation is never executed, not even with approval.",
+    };
+  }
+  if (policyDecision === "blocked_local_only") {
     return {
       id: ulid(), name: toolName, arguments: args, result: "",
       durationMs: Date.now() - startTime,
@@ -3407,9 +3418,9 @@ export async function executeTool(
     policyQuarantined = decision.action === "quarantine";
   }
 
-  if (requiresHumanApproval(toolName) || tool.riskLevel === "dangerous" || policyQuarantined) {
+  if (policyDecision === "approval" || policyQuarantined) {
     const authorization = authorizeToolAction(context.db.raw, toolName, args, {
-      forceApproval: tool.riskLevel === "dangerous" || policyQuarantined,
+      forceApproval: true,
     });
     if (!authorization.allowed) {
       return {

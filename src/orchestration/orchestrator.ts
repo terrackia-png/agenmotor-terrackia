@@ -109,7 +109,9 @@ export class Orchestrator {
      * Human-approval gate for tasks the Orchestrator DERIVES from an active goal (no TERRY submission).
      * When true they are created in 'awaiting_approval' (never 'pending'), so nothing is assigned,
      * spawned or executed until a human approves each one through the one-use token channel.
-     * Set to true whenever TERRACKIA_LOCAL_ONLY=true. Plan auto-review does NOT bypass it.
+     * Wired from derivedTasksRequireApproval() (src/agent/action-policy.ts): true in AUTONOMY_MODE=supervised
+     * whenever TERRACKIA_LOCAL_ONLY=true (unchanged), false in autonomous mode, where protection moves to the
+     * individual protected action. Plan auto-review does NOT bypass it.
      */
     requireApprovalForDerivedTasks?: boolean;
   }) {}

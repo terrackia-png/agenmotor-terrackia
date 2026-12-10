@@ -49,7 +49,7 @@ import { DEFAULT_MEMORY_BUDGET } from "../types.js";
 import { formatMemoryBlock } from "./context.js";
 import { createLogger } from "../observability/logger.js";
 import { isLocalOnlyMode, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
-import { LOCAL_MODE_TOOL_ALLOWLIST, requiresHumanApproval } from "./tool-authorization.js";
+import { decideToolAction, getAutonomyMode } from "./action-policy.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
@@ -105,10 +105,10 @@ export async function runAgentLoop(
   // Local-only mode exposes only locally safe tools plus operations that are
   // explicitly routed through the one-use human approval ledger.
   const tools = localOnly
-    ? allTools.filter((tool) =>
-        LOCAL_MODE_TOOL_ALLOWLIST.has(tool.name)
-        || requiresHumanApproval(tool.name)
-        || tool.riskLevel === "dangerous")
+    ? allTools.filter((tool) => {
+        const decision = decideToolAction(tool.name, tool.riskLevel, { localOnly: true, mode: getAutonomyMode() });
+        return decision === "allow" || decision === "approval";
+      })
     : allTools;
   // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
   const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";

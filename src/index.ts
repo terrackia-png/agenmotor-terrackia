@@ -44,6 +44,7 @@ import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "
 import { recoverOrphanedTasks } from "./orchestration/task-graph.js";
 import type { LeaseFence } from "./runtime/lease.js";
 import { startRuntimeLease } from "./runtime/lease-bootstrap.js";
+import { derivedTasksRequireApproval, getAutonomyMode } from "./agent/action-policy.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -193,6 +194,7 @@ async function run(): Promise<void> {
 
   // Local-only mode is explicit and must be detected before first-run setup.
   const localOnly = isLocalOnlyMode();
+  logger.info(`Autonomy mode: ${getAutonomyMode()} (AUTONOMY_MODE; default supervised)`);
 
   // Load config — local-only first run creates a local profile without Conway provisioning.
   let config = loadConfig();
@@ -538,7 +540,9 @@ async function run(): Promise<void> {
       // Run the agent loop
       await runAgentLoop({
         leaseFence,
-        requireApprovalForDerivedTasks: localOnly,
+        // supervised: identical to before (on whenever TERRACKIA_LOCAL_ONLY=true); autonomous: off,
+        // protection moves to the individual protected action (src/agent/action-policy.ts).
+        requireApprovalForDerivedTasks: derivedTasksRequireApproval(),
         identity,
         config,
         db,

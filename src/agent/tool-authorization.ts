@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
+import { LOCAL_ONLY_ALLOWED_TOOLS, requiresApprovalSupervised } from "./action-policy.js";
 
 export type ToolApprovalStatus = "pending" | "approved" | "consumed" | "expired";
 
@@ -17,32 +18,11 @@ export interface ToolApprovalRecord {
 
 const APPROVAL_TTL_MS = 15 * 60 * 1000;
 
-const HUMAN_APPROVAL_TOOLS = new Set([
-  "transfer_credits", "topup_credits", "fund_child", "x402_fetch",
-  "expose_port", "remove_port", "register_domain", "manage_dns",
-  "git_push", "send_message", "message_child", "update_agent_card",
-  "give_feedback", "register_erc8004", "create_sandbox",
-  "install_npm_package", "install_mcp_server", "install_skill", "remove_skill",
-  "spawn_child", "start_child", "delete_sandbox", "git_clone",
-  "publish_product", "publish_listing", "create_listing", "publish_course",
-  "publish_campaign", "post_social", "launch_campaign", "publish_content",
-  "publish_marketplace_listing", "hotmart_publish", "hotmart_create_product",
-  "schedule_post", "send_email", "send_campaign", "deploy", "release",
-]);
-
-export const LOCAL_MODE_TOOL_ALLOWLIST = new Set([
-  "list_skills", "list_goals", "get_plan",
-  "orchestrator_status", "recall_facts", "remember_fact",
-  "view_soul", "view_soul_history", "recall_procedure",
-  "review_memory", "create_goal", "set_goal", "complete_goal",
-  "cancel_goal", "complete_task", "save_procedure", "note_about_agent",
-  "forget", "system_synopsis", "list_models", "check_inference_spending",
-]);
-
-const DANGEROUS_TOOLS = new Set([
-  "exec", "write_file", "edit_own_file", "revert_last_edit", "reset_to_upstream",
-  "pull_upstream", "update_genesis_prompt", "update_soul", "switch_model",
-]);
+/**
+ * Legacy name kept for compatibility: the tools exposed in local-only mode without approval.
+ * Source of truth: ACTION_POLICY (src/agent/action-policy.ts).
+ */
+export const LOCAL_MODE_TOOL_ALLOWLIST: ReadonlySet<string> = LOCAL_ONLY_ALLOWED_TOOLS;
 
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
@@ -57,9 +37,9 @@ export function hashToolAction(toolName: string, args: Record<string, unknown>, 
   return createHash("sha256").update(stable({ toolName, args, taskId: taskId ?? null })).digest("hex");
 }
 
+/** Supervised "needs a one-use human approval" predicate, answered by the central action policy. */
 export function requiresHumanApproval(toolName: string): boolean {
-  const externalEffect = /^(?:publish|post|create_listing|launch_campaign|deploy|release|withdraw|payout|transfer|payment|pay|purchase|charge|topup|fund|send_email|send_message|schedule_post)/i.test(toolName);
-  return externalEffect || HUMAN_APPROVAL_TOOLS.has(toolName) || DANGEROUS_TOOLS.has(toolName);
+  return requiresApprovalSupervised(toolName);
 }
 
 /** Only read-only inspection and TypeScript typechecking run without approval. Tests and build scripts execute repository code and require human approval. */
