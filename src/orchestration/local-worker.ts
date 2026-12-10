@@ -21,7 +21,9 @@ import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
 import { isWorkerExecutionEnabled } from "../runtime/local-mode.js";
-import { authorizeToolAction } from "../agent/tool-authorization.js";
+import { isSafeLocalCommand } from "../agent/tool-authorization.js";
+import { getAutonomyMode, type AutonomyMode } from "../agent/action-policy.js";
+import { authorizeWorkerAction, type DeterministicExecutor } from "./protected-actions.js";
 import { insertWakeEvent } from "../state/database.js";
 
 function truncateOutput(text: string, maxLen: number): string {
@@ -35,7 +37,8 @@ function localExec(command: string, timeoutMs: number, signal?: AbortSignal): Pr
       reject(new Error("Worker execution aborted"));
       return;
     }
-    const proc = execCb(command, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    // Explicit cwd: commands run in the worker workspace (the process cwd), never somewhere inherited.
+    const proc = execCb(command, { cwd: process.cwd(), timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       signal?.removeEventListener("abort", onAbort);
       if (signal?.aborted) {
         reject(new Error("Worker execution aborted"));
@@ -355,6 +358,8 @@ interface LocalWorkerConfig {
   onWake?: () => void;
   /** Sampling temperature for worker inference. Undefined = not sent (provider default). */
   temperature?: number;
+  /** supervised (default from AUTONOMY_MODE): approvals pause the task. autonomous: only the action waits. */
+  autonomyMode?: AutonomyMode;
 }
 
 /** Same bounds the assistant gateway applies to client-supplied temperatures. */
@@ -415,12 +420,34 @@ export class LocalWorkerPool {
   private shuttingDown = false;
   private shutdownPromise?: Promise<void>;
   private readonly maxConcurrentWorkers: number;
+  private readonly autonomyMode: AutonomyMode;
 
   constructor(private readonly config: LocalWorkerConfig) {
     const configured = Number(config.maxConcurrentWorkers ?? process.env.AGENMOTOR_MAX_LOCAL_WORKERS ?? 3);
     this.maxConcurrentWorkers = Number.isFinite(configured)
       ? Math.max(1, Math.min(32, Math.floor(configured)))
       : 3;
+    this.autonomyMode = config.autonomyMode ?? getAutonomyMode();
+  }
+
+  /**
+   * Deterministic executors for approved protected actions (autonomous mode). They run the EXACT
+   * approved arguments with the same workspace guards as the worker tools, and never call the model.
+   */
+  deterministicExecutors(): Record<string, DeterministicExecutor> {
+    return {
+      exec: async (args) => {
+        const timeout = Math.min(Math.max(Number(args.timeout_ms) || 30_000, 1_000), 120_000);
+        const result = await localExec(String(args.command || ""), timeout);
+        return `stdout: ${truncateOutput(result.stdout, 8_000)}
+stderr: ${truncateOutput(result.stderr, 4_000)}`;
+      },
+      write_file: async (args) => {
+        await preflightWorkspaceWrite(String(args.path || ""));
+        await localWriteFile(String(args.path || ""), String(args.content || ""));
+        return `File written inside workspace: ${String(args.path)}`;
+      },
+    };
   }
 
   /**
@@ -843,14 +870,13 @@ RULES:
           required: ["command"],
         },
         execute: async (args) => {
-          const authorization = authorizeToolAction(this.config.db, "exec", args, {
+          const authorization = authorizeWorkerAction(this.config.db, "exec", args, {
+            mode: this.autonomyMode,
             actor: workerId,
             taskId,
-            allowSafeLocalExec: true,
+            guardPassed: isSafeLocalCommand(String(args.command ?? "")),
           });
-          if (!authorization.allowed) {
-            return `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`;
-          }
+          if (!authorization.allowed) return authorization.output;
           const timeout = Math.min(Math.max(Number(args.timeout_ms) || 30_000, 1_000), 120_000);
           const result = await localExec(String(args.command || ""), timeout, signal);
           return `stdout: ${truncateOutput(result.stdout, 8_000)}\nstderr: ${truncateOutput(result.stderr, 4_000)}`;
@@ -870,14 +896,15 @@ RULES:
         execute: async (args) => {
           try { await preflightWorkspaceWrite(String(args.path || "")); }
           catch (error) { return `Blocked: ${error instanceof Error ? error.message.replace(/^Blocked: /, "") : String(error)}`; }
-          // No bypass: a human must approve this exact path+content (one-use, bound to the task).
-          const authorization = authorizeToolAction(this.config.db, "write_file", args, {
+          // supervised: no bypass, a human must approve this exact path+content (one-use, bound to the task).
+          // autonomous: a write that passed the workspace preflight above is internal work.
+          const authorization = authorizeWorkerAction(this.config.db, "write_file", args, {
+            mode: this.autonomyMode,
             actor: workerId,
             taskId,
+            guardPassed: true,
           });
-          if (!authorization.allowed) {
-            return `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`;
-          }
+          if (!authorization.allowed) return authorization.output;
           try {
             await localWriteFile(String(args.path || ""), String(args.content || ""));
             return `File written inside workspace: ${String(args.path)}`;

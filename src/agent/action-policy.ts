@@ -132,12 +132,20 @@ export function requiresApprovalSupervised(toolName: string): boolean {
   return c.entry.actionClass !== "interna_autonoma" || Boolean(c.entry.guard);
 }
 
-export type ToolDecision = "allow" | "approval" | "blocked_local_only" | "forbidden";
+/**
+ * allow: run now. approval: needs a one-use human approval bound to the exact action.
+ * guarded (autonomous only): internal if the tool's guard passes (safe command / workspace-confined
+ * write), otherwise it needs approval; callers without a guard treat it as approval.
+ * blocked_local_only: hidden in TERRACKIA_LOCAL_ONLY mode. forbidden: never executed.
+ */
+export type ToolDecision = "allow" | "approval" | "guarded" | "blocked_local_only" | "forbidden";
 
 /**
  * Decide what happens to a tool call before any side effect.
  * supervised: identical to the legacy gates in tools.ts (local-only allowlist, approval sets,
- * riskLevel 'dangerous' => approval). Autonomous decisions are introduced in later stages.
+ * riskLevel 'dangerous' => approval).
+ * autonomous: internal tools run; guarded tools defer to their guard; money, publication, system,
+ * unclassified and riskLevel 'dangerous' tools need approval. The local-only gate is unchanged.
  */
 export function decideToolAction(
   toolName: string,
@@ -146,6 +154,12 @@ export function decideToolAction(
 ): ToolDecision {
   const c = classifyTool(toolName);
   if (c.actionClass === "prohibida") return "forbidden";
+  if (opts.mode === "autonomous") {
+    const protectedAction = isProtectedClass(c.actionClass) || riskLevel === "dangerous";
+    const guarded = !protectedAction && Boolean(c.entry?.guard);
+    if (opts.localOnly && !LOCAL_ONLY_ALLOWED_TOOLS.has(toolName) && !protectedAction && !guarded) return "blocked_local_only";
+    return protectedAction ? "approval" : guarded ? "guarded" : "allow";
+  }
   const needsApproval = requiresApprovalSupervised(toolName) || riskLevel === "dangerous";
   if (opts.localOnly && !LOCAL_ONLY_ALLOWED_TOOLS.has(toolName) && !needsApproval) return "blocked_local_only";
   return needsApproval ? "approval" : "allow";

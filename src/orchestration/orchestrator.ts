@@ -114,6 +114,11 @@ export class Orchestrator {
      * individual protected action. Plan auto-review does NOT bypass it.
      */
     requireApprovalForDerivedTasks?: boolean;
+    /**
+     * Runs approved protected actions (autonomous mode) once per tick, after the lease fence and
+     * before scheduling, so their dependents become ready in the same tick. No-op when none exist.
+     */
+    protectedActionRunner?: () => Promise<unknown>;
   }) {}
 
   private derivedStatus<T extends string>(status: T): T | "awaiting_approval" {
@@ -129,6 +134,15 @@ export class Orchestrator {
       tasksCompleted: 0,
       tasksFailed: 0,
     };
+
+    if (this.params.protectedActionRunner) {
+      try {
+        await this.params.protectedActionRunner();
+      } catch (error) {
+        if (isLeaseLostError(error)) throw error;
+        logger.error("Protected action runner failed", error instanceof Error ? error : undefined);
+      }
+    }
 
     let state = this.loadState();
 

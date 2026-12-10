@@ -46,7 +46,8 @@ function protectDirectToolExecution(tools: AutomatonTool[]): AutomatonTool[] {
       if (decision === "blocked_local_only") {
         return "Blocked: LOCAL_ONLY_TOOL_NOT_ALLOWLISTED";
       }
-      if (decision === "approval") {
+      // The main agent has no workspace guard: guarded tools need approval here.
+      if (decision === "approval" || decision === "guarded") {
         const authorization = authorizeToolAction(context.db.raw, tool.name, args, { forceApproval: true });
         if (!authorization.allowed) {
           return authorization.approvalId
@@ -3418,7 +3419,8 @@ export async function executeTool(
     policyQuarantined = decision.action === "quarantine";
   }
 
-  if (policyDecision === "approval" || policyQuarantined) {
+  // The main agent has no workspace guard: guarded tools (exec/write_file) need approval here.
+  if (policyDecision === "approval" || policyDecision === "guarded" || policyQuarantined) {
     const authorization = authorizeToolAction(context.db.raw, toolName, args, {
       forceApproval: true,
     });

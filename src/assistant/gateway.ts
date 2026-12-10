@@ -440,6 +440,11 @@ export class AssistantGateway {
       agentRole: typeof body.agentRole === "string" ? body.agentRole.slice(0, 80) : undefined,
       metadata,
     });
+    if (result.status !== "awaiting_approval") {
+      // Autonomous mode: internal task queued, no approval token exists.
+      writeJson(response, 202, result);
+      return;
+    }
     if (scope === "task" && this.approvalCredential) {
       // The approval token must only be obtainable through the human approval channel.
       const { approvalToken: _omitted, ...safe } = result;

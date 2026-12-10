@@ -14,6 +14,19 @@ export interface ToolApprovalRecord {
   status: ToolApprovalStatus;
   createdAt: number;
   expiresAt: number;
+  /** Present when the approval guards a protected-action node (AUTONOMY_MODE=autonomous). */
+  protectedAction?: ProtectedActionSummary;
+}
+
+/** What the approver sees about a protected action: binding and where its arguments came from. */
+export interface ProtectedActionSummary {
+  actionId: string;
+  nodeTaskId: string;
+  originTaskId: string | null;
+  actionClass: string;
+  status: string;
+  binding: { amount?: number; recipient?: string; contentHash?: string };
+  provenance: Record<string, unknown>;
 }
 
 const APPROVAL_TTL_MS = 15 * 60 * 1000;
@@ -79,6 +92,30 @@ export function ensureToolApprovalSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_tool_approvals_status ON tool_action_approvals(status, expires_at);
     CREATE INDEX IF NOT EXISTS idx_tool_approvals_action ON tool_action_approvals(tool_name, args_hash, status);
+  `);
+  // Protected-action nodes (autonomous mode). Exact arguments live here, never in the redacted
+  // approval preview; they are executed only if they still hash to the approved args_hash.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS protected_actions (
+      id TEXT PRIMARY KEY,
+      approval_id TEXT NOT NULL UNIQUE,
+      node_task_id TEXT NOT NULL UNIQUE,
+      origin_task_id TEXT,
+      goal_id TEXT NOT NULL,
+      tool_name TEXT NOT NULL,
+      action_class TEXT NOT NULL,
+      args_json TEXT NOT NULL,
+      args_hash TEXT NOT NULL,
+      request_hash TEXT NOT NULL,
+      binding_json TEXT NOT NULL DEFAULT '{}',
+      provenance_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL CHECK(status IN ('awaiting_approval','executing','executed','failed','rejected','expired')),
+      result TEXT,
+      created_at INTEGER NOT NULL,
+      executed_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_protected_actions_status ON protected_actions(status);
+    CREATE INDEX IF NOT EXISTS idx_protected_actions_request ON protected_actions(request_hash, status);
   `);
   const columns = db.pragma("table_info(tool_action_approvals)") as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "args_json")) {
@@ -224,10 +261,20 @@ export function listToolApprovals(db: Database.Database, status: ToolApprovalSta
       args_json AS argsJson, status, created_at AS createdAt, expires_at AS expiresAt
     FROM tool_action_approvals WHERE status = ? ORDER BY created_at DESC LIMIT 100
   `).all(status) as Array<Omit<ToolApprovalRecord, "args"> & { argsJson: string }>;
-  return rows.map(({ argsJson, ...row }) => ({
-    ...row,
-    args: JSON.parse(argsJson || "{}") as Record<string, unknown>,
-  }));
+  const actionFor = db.prepare(`
+    SELECT id AS actionId, node_task_id AS nodeTaskId, origin_task_id AS originTaskId, action_class AS actionClass,
+      status, binding_json AS bindingJson, provenance_json AS provenanceJson
+    FROM protected_actions WHERE approval_id = ?
+  `);
+  return rows.map(({ argsJson, ...row }) => {
+    const action = actionFor.get(row.id) as (Omit<ProtectedActionSummary, "binding" | "provenance"> & { bindingJson: string; provenanceJson: string }) | undefined;
+    const record: ToolApprovalRecord = { ...row, args: JSON.parse(argsJson || "{}") as Record<string, unknown> };
+    if (action) {
+      const { bindingJson, provenanceJson, ...rest } = action;
+      record.protectedAction = { ...rest, binding: JSON.parse(bindingJson || "{}"), provenance: JSON.parse(provenanceJson || "{}") };
+    }
+    return record;
+  });
 }
 
 export function approveToolAction(db: Database.Database, approvalId: string): ToolApprovalRecord {
@@ -241,7 +288,9 @@ export function approveToolAction(db: Database.Database, approvalId: string): To
     if (result.changes !== 1) throw new Error("TOOL_APPROVAL_NOT_PENDING_OR_EXPIRED");
     const row = db.prepare("SELECT task_id AS taskId FROM tool_action_approvals WHERE id = ?").get(approvalId) as { taskId: string | null };
     if (row.taskId) {
-      db.prepare("UPDATE task_graph SET status = 'pending' WHERE id = ? AND status = 'awaiting_approval'").run(row.taskId);
+      // A protected-action node is executed by the deterministic executor, never handed to a worker.
+      db.prepare(`UPDATE task_graph SET status = 'pending' WHERE id = ? AND status = 'awaiting_approval'
+        AND NOT EXISTS (SELECT 1 FROM protected_actions WHERE node_task_id = ?)`).run(row.taskId, row.taskId);
     }
     const approved = db.prepare(`
       SELECT id, tool_name AS toolName, task_id AS taskId, actor, args_hash AS argsHash,
@@ -260,6 +309,7 @@ export function rejectToolAction(db: Database.Database, approvalId: string): voi
     if (result.changes !== 1) throw new Error("TOOL_APPROVAL_NOT_PENDING");
     const row = db.prepare("SELECT task_id AS taskId FROM tool_action_approvals WHERE id = ?").get(approvalId) as { taskId: string | null };
     if (row.taskId) db.prepare("UPDATE task_graph SET status = 'cancelled' WHERE id = ? AND status = 'awaiting_approval'").run(row.taskId);
+    db.prepare("UPDATE protected_actions SET status = 'rejected' WHERE approval_id = ? AND status = 'awaiting_approval'").run(approvalId);
   });
   transaction();
 }

@@ -2,11 +2,14 @@ import type { Database } from "better-sqlite3";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { FunnelAnalyst } from "./funnel-analyst.js";
 import { ulid } from "ulid";
+import { getAutonomyMode, type AutonomyMode } from "../agent/action-policy.js";
 
 export interface TerryBridgeConfig {
   db: Database;
   secureTokenEnvVar?: string;
   approvalTokenTtlMs?: number;
+  /** supervised (default from AUTONOMY_MODE): tasks wait for a one-use token. autonomous: internal tasks run. */
+  autonomyMode?: AutonomyMode;
 }
 
 export interface TerryTaskRequest {
@@ -88,9 +91,11 @@ export class TerryBridge {
   private db: Database;
   private secureTokenEnvVar: string;
   private approvalTokenTtlMs: number;
+  private autonomyMode: AutonomyMode;
 
   constructor(config: TerryBridgeConfig) {
     this.db = config.db;
+    this.autonomyMode = config.autonomyMode ?? getAutonomyMode();
     this.secureTokenEnvVar = config.secureTokenEnvVar || "TERRY_SECURE_TOKEN";
     this.approvalTokenTtlMs = config.approvalTokenTtlMs ?? DEFAULT_APPROVAL_TOKEN_TTL_MS;
     if (!Number.isSafeInteger(this.approvalTokenTtlMs) || this.approvalTokenTtlMs < 1000) {
@@ -141,6 +146,30 @@ export class TerryBridge {
     }
 
     const taskId = `task_${ulid()}`;
+
+    if (this.autonomyMode === "autonomous") {
+      // Internal work runs without a task-level approval: the human gate sits on each protected
+      // action the worker may propose (see orchestration/protected-actions.ts). Reopen a completed
+      // goal in the same transaction so the orchestrator schedules the new task.
+      try {
+        this.db.transaction(() => {
+          this.db.prepare(`
+            INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at)
+            VALUES (?, ?, ?, ?, 'pending', ?, datetime('now'))
+          `).run(taskId, request.goalId, request.title, request.metadata?.description || request.title, request.agentRole || "generalist");
+          this.db.prepare("UPDATE goals SET status = 'active' WHERE id = ? AND status = 'completed'").run(request.goalId);
+        })();
+      } catch (sqliteError) {
+        const detail = sqliteError instanceof Error ? sqliteError.message : String(sqliteError);
+        throw new Error(`TERRY_SQLITE_ERROR: Fallo al guardar en base de datos. ${detail}`);
+      }
+      return {
+        taskId,
+        status: "queued",
+        message: "Tarea interna en cola para ejecución autónoma. Solo las acciones protegidas (dinero, publicación, sistema) requieren aprobación humana.",
+      };
+    }
+
     const approvalToken = randomBytes(32).toString("hex");
     const tokenHash = hashToken(approvalToken);
     const expiresAt = Date.now() + this.approvalTokenTtlMs;

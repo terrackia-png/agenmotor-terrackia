@@ -50,6 +50,7 @@ import { formatMemoryBlock } from "./context.js";
 import { createLogger } from "../observability/logger.js";
 import { isLocalOnlyMode, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 import { decideToolAction, getAutonomyMode } from "./action-policy.js";
+import { runApprovedProtectedActions } from "../orchestration/protected-actions.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
@@ -107,7 +108,7 @@ export async function runAgentLoop(
   const tools = localOnly
     ? allTools.filter((tool) => {
         const decision = decideToolAction(tool.name, tool.riskLevel, { localOnly: true, mode: getAutonomyMode() });
-        return decision === "allow" || decision === "approval";
+        return decision === "allow" || decision === "approval" || decision === "guarded";
       })
     : allTools;
   // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
@@ -220,6 +221,7 @@ export async function runAgentLoop(
       orchestrator = new Orchestrator({
         leaseFence: options.leaseFence,
         requireApprovalForDerivedTasks: options.requireApprovalForDerivedTasks,
+        protectedActionRunner: () => runApprovedProtectedActions(db.raw, activeWorkerPool.deterministicExecutors(), { fence: options.leaseFence }),
         db: db.raw,
         agentTracker,
         funding,

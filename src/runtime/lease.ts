@@ -98,6 +98,8 @@ const FENCED_TABLE_TRIGGERS: Array<{ table: string; ops: Array<"INSERT" | "UPDAT
   // A superseded runtime must not consume or grant approvals (it could otherwise run an approved side effect).
   { table: "tool_action_approvals", ops: ["INSERT", "UPDATE"] },
   { table: "terry_approval_tokens", ops: ["INSERT", "UPDATE"] },
+  // Protected-action nodes (autonomous mode): a superseded runtime must not queue, claim or settle them.
+  { table: "protected_actions", ops: ["INSERT", "UPDATE"] },
 ];
 
 /**

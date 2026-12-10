@@ -708,11 +708,22 @@ function resolveReference(reference: string | null | undefined, map: Map<string,
  */
 export function recoverOrphanedTasks(db: Database): { retried: string[]; failed: string[] } {
   const rows = db.prepare(
-    "SELECT id FROM task_graph WHERE status IN ('assigned','running')",
-  ).all() as Array<{ id: string }>;
+    "SELECT id, agent_role AS agentRole FROM task_graph WHERE status IN ('assigned','running')",
+  ).all() as Array<{ id: string; agentRole: string | null }>;
   const retried: string[] = [];
   const failed: string[] = [];
-  for (const { id } of rows) {
+  const hasProtectedActions = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'protected_actions'").get());
+  for (const { id, agentRole } of rows) {
+    if (agentRole === "protected_action") {
+      // A protected action interrupted mid-execution is never re-run nor handed to a worker:
+      // its one-use approval is already spent, so a NEW human approval is required.
+      failTask(db, id, "Interrupted: the runtime restarted during a protected action; a new approval is required.", false);
+      if (hasProtectedActions) {
+        db.prepare("UPDATE protected_actions SET status = 'failed', result = 'INTERRUPTED_BY_RESTART' WHERE node_task_id = ? AND status IN ('awaiting_approval','executing')").run(id);
+      }
+      failed.push(id);
+      continue;
+    }
     failTask(db, id, "Interrupted: the Agenmotor runtime restarted while this task was in progress.", true);
     const after = getTaskById(db, id);
     (after?.status === "failed" ? failed : retried).push(id);
