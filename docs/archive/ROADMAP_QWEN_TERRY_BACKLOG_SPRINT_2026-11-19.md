@@ -1,3 +1,7 @@
+> **Archivado en E1 (2026-12-11). Documento reemplazado; se conserva solo como historial.**
+> Reemplazado por: [`AGENTS.md`](../../AGENTS.md) (roles, circuito, perfiles brain-local / brain-kaggle y reglas), [`README.md`](../../README.md) (estado real por componente) y [`docs/prompts/`](../prompts/) (prompts del cerebro y del constructor).
+> Decisión vigente: el cerebro por defecto de TERRY es brain-local (llama.cpp en la PC, solo CPU, `-ngl 0`); Kaggle queda solo para pruebas y evaluación del modelo. No uses este documento como instrucción.
+
 # Terrackia — Backlog y Sprint de Qwen / Agenmotor
 
 **Fecha:** 2026-11-19  
