@@ -9,9 +9,11 @@ This is the single source of instructions for any agent (human-driven or automat
 | **TERRY** | The main agent. | Perceives, decides, delegates and evaluates. | Writes files or runs tools directly. All execution goes through Agenmotor. |
 | **Agenmotor** | The runtime. | Queue, workers, SQLite state, leases, checkpoints, recovery, approvals and returning results to TERRY. | Decides goals on its own. |
 | **Workers** | Executors run by Agenmotor. | Carry out one scoped task and return a result. | Act outside their persisted task scope or touch protected files. |
-| **Builder (optional)** | A coding model used by a worker. | Proposes patches. | Commits, pushes, deploys or acts as TERRY's brain. |
+| **Person (human)** | The creator or an authorized human. | Approves tasks, writes and every action involving money, publication, sales or risk. | — |
 | **Base44** | User interface only. | Shows state and collects input. | Holds the source of truth or runs business logic. |
 | **GitHub** | Source of truth. | Stores code, docs and history. | — |
+| **Claude Code** | The project builder, run by the creator on their PC. | Writes, tests and maintains the code through stage branches, draft PRs and human approval. | Takes part in the production circuit, merges or pushes to `main`. |
+| **AutoML** | A prediction service (LightGBM trained with FLAML, served by FastAPI) that TERRY queries over local HTTP. | Returns predictions only. | Decides or executes actions. The client exists (`src/integrations/automl-client.ts`); the service is not in the repo and is unverified. |
 
 ## Target circuit
 
@@ -21,19 +23,11 @@ TERRY -> Agenmotor -> Workers -> result -> TERRY
 
 TERRY never short-circuits this loop. A result is not "done" until it comes back to TERRY with evidence and TERRY evaluates it.
 
-## Brain vs. builder
+## Brain model
 
-These two models are **not interchangeable**.
+TERRY's intended brain is **Qwen3-30B-A3B** (general family). The exact variant — the original with `<think>` or Instruct-2507 — is chosen by test E-8, not by assumption. Its prompt is [`docs/prompts/TERRY_BRAIN.md`](docs/prompts/TERRY_BRAIN.md).
 
-| | Brain | Builder |
-|---|---|---|
-| Model | **Qwen3-30B-A3B** (general family) | **Qwen3-Coder-30B-A3B** |
-| Used by | TERRY | An optional builder worker |
-| Purpose | Perceive, plan, decide, delegate, evaluate | Produce code patches only |
-| Required | Yes | No — the system must work without it |
-| Prompt | [`docs/prompts/TERRY_BRAIN.md`](docs/prompts/TERRY_BRAIN.md) | [`docs/prompts/BUILDER.md`](docs/prompts/BUILDER.md) |
-
-Never route TERRY's reasoning to the coder model, and never let the builder output anything other than patches for human or Agenmotor review.
+The Qwen builder was **discarded on 2026-12-12**: Claude Code builds the project. Qwen3-Coder-30B-A3B has no role; never route TERRY's reasoning to it.
 
 ## Brain profiles
 
@@ -67,5 +61,5 @@ GitHub Actions is currently blocked by account billing; the creator handles that
 
 - [`constitution.md`](constitution.md) — Terrackia Charter (protected).
 - [`README.md`](README.md) — overview, local start and component status.
-- [`docs/prompts/`](docs/prompts/) — system prompts for the brain and the builder.
+- [`docs/prompts/`](docs/prompts/) — TERRY's brain system prompt.
 - [`docs/archive/`](docs/archive/) — superseded documents, kept for history only.

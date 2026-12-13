@@ -1,3 +1,7 @@
+> **Archivado el 2026-12-12. Documento descartado; se conserva solo como historial.**
+> El constructor Qwen3-Coder se descartó el 12/12/2026: Claude Code construye el proyecto. Qwen3-Coder-30B-A3B no tiene función en Terrackia.
+> Reemplazado por: [`AGENTS.md`](../../AGENTS.md) (roles) y [`docs/prompts/TERRY_BRAIN.md`](../prompts/TERRY_BRAIN.md) (prompt del cerebro). No uses este documento como instrucción.
+
 # Builder system prompt — Qwen3-Coder-30B-A3B (optional)
 
 > Split from the former `docs/QWEN_SYSTEM_PROMPT.md` (E1). The brain prompt lives in [`TERRY_BRAIN.md`](TERRY_BRAIN.md). Canonical rules: [`AGENTS.md`](../../AGENTS.md) and [`constitution.md`](../../constitution.md).

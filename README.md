@@ -11,8 +11,10 @@ GitHub es la fuente de verdad. Las reglas canónicas están en [`AGENTS.md`](AGE
 | **TERRY** | Agente principal. Percibe, decide, delega y evalúa. No escribe archivos ni ejecuta herramientas por su cuenta. |
 | **Agenmotor** | Runtime: cola, workers, SQLite, lease, checkpoints, recuperación, aprobaciones y devolución de resultados a TERRY. |
 | **Workers** | Ejecutan una tarea acotada cada uno y devuelven el resultado a Agenmotor. |
-| **Qwen3-30B-A3B** | Cerebro de TERRY (familia general). Perfil por defecto: **brain-local**, llama.cpp en la PC, solo CPU (`-ngl 0`), en loopback. |
-| **Qwen3-Coder-30B-A3B** | Constructor **opcional**: solo propone parches. No reemplaza al cerebro. |
+| **Qwen3-30B-A3B** | Cerebro **previsto** de TERRY (familia general). La variante (la original con `<think>` o la Instruct-2507) se elige con la prueba E-8. Perfil por defecto: **brain-local**, llama.cpp en la PC, solo CPU (`-ngl 0`), en loopback. |
+| **AutoML** | Predicción: TERRY consulta por HTTP local un modelo LightGBM (FLAML) servido por FastAPI. No decide ni ejecuta acciones. |
+| **Claude Code** | Constructor del proyecto: escribe, prueba y mantiene el código con PR y aprobación humana. Fuera del circuito. |
+| **Persona** | Aprueba toda acción de dinero, publicación, ventas o riesgo. |
 | **Base44** | Solo interfaz de usuario. No guarda la verdad del sistema. |
 
 Circuito objetivo:
@@ -44,9 +46,11 @@ Estado al 2026-12-11, rama `main`:
 | Ruteo de inferencia a Qwen (`QWEN_BASE_URL`) | probado | `provider-registry` pasa en local. `qwen-local-provider` no llega a ejecutar ningún test. |
 | Cerebro brain-local (llama.cpp + Qwen3-30B-A3B) | documentado | `llama-server` está instalado en la PC de referencia, pero todavía no se probó con el modelo real. |
 | Cerebro brain-kaggle (solo pruebas) | implementado | `scripts/kaggle_start_qwen.sh`. |
-| Constructor Qwen3-Coder-30B-A3B (opcional) | documentado | Prompt en [`docs/prompts/BUILDER.md`](docs/prompts/BUILDER.md). |
+| AutoML (`src/integrations/automl-client.ts`, herramienta `automl_predict`) | implementado (cliente), no probado; servicio no ubicado | El servicio FastAPI no está en el repo ni en la PC de referencia. Se verifica en E5. |
 | Base44 (interfaz) | documentado | No hay integración en `main`. |
 | CI (GitHub Actions) | implementado | Bloqueada por la facturación de la cuenta. |
+
+Descartado el 12/12/2026: constructor Qwen3-Coder; Claude Code construye el proyecto.
 
 Problemas conocidos en `main`:
 - `pnpm run typecheck` falla por 12 errores de sintaxis en `src/conway/inference.ts`: hay un `.join("\n")` partido en dos líneas.
@@ -97,7 +101,7 @@ Con `QWEN_BASE_URL` y `QWEN_API_KEY` definidos, el registro de proveedores de Ag
 ```
 AGENTS.md          Reglas canónicas para agentes (leer primero)
 constitution.md    Terrackia Charter (protegido)
-docs/prompts/      Prompts del cerebro (TERRY_BRAIN.md) y del constructor (BUILDER.md)
+docs/prompts/      Prompt del cerebro de TERRY (TERRY_BRAIN.md)
 docs/archive/      Documentos reemplazados, solo como historial
 src/               Runtime (Agenmotor). Parte del código todavía es herencia de Conway
 packages/cli/      CLI del creador
