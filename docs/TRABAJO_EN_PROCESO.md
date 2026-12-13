@@ -478,3 +478,18 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 
 ### Próxima acción
 - Resolver la infraestructura de runners de Actions y las brechas de escritura directa/rechazo canónico antes de considerar la pila lista para la prueba integral local.
+
+
+## 2026-12-13 — Revalidación de PR #16/#17
+
+### TRABAJO EN PROCESO
+- [BLOQUEADO] PR [#16](https://github.com/terrackia-png/agenmotor-terrackia/pull/16) sigue open/draft/no merged; head `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`, base `feat/qwen-builder-runtime-boot-20261115` en `b7b1a849892a14536f37d6f45526b8094cbbed16`; 16 ahead/0 behind.
+- [BLOQUEADO] PR [#17](https://github.com/terrackia-png/agenmotor-terrackia/pull/17) sigue open/draft/no merged; head `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`, base `fix/qwen-builder-windows-file-verification` en `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`; 17 ahead/0 behind.
+- [BLOQUEADO] Los runs asociados [#16](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977) y [#17](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604) siguen completed/failure. Los cinco jobs de cada run tienen `steps=null`, `logs_url=null`; no son CI ejecutada ni aprobada.
+- [BLOQUEADO] Siguen vigentes las brechas de escritura directa `write_file` desde TERRY y rechazo temprano de UI sin estado canónico `blocked` en Agenmotor.
+- [NO PROBADO] No se ejecutaron hoy PowerShell/Windows, SQLite, typecheck/build/tests/security audit, bridge/UI, E2E local ni Kaggle/T4.
+
+### Evidencia / siguiente acción
+- Comparaciones: [#16](https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification) y [#17](https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary).
+- [VERIFICADO] La pila y el destino siguen correctos; `main` no es destino. GitHub informa `mergeable=true`, pero ambos PR permanecen draft y no integrados.
+- [BLOQUEADO] No iniciar prueba integral en PC hasta CI ejecutada/verde y resolución de las brechas de rol/rechazo.
