@@ -1,5 +1,5 @@
 > **Archivado en E1 (2026-12-11). Documento reemplazado; se conserva solo como historial.**
-> Reemplazado por: [`AGENTS.md`](../../AGENTS.md) (roles, circuito, perfiles brain-local / brain-kaggle y reglas), [`README.md`](../../README.md) (estado real por componente) y [`docs/prompts/`](../prompts/) (prompts del cerebro y del constructor).
+> Reemplazado por: [`AGENTS.md`](../../AGENTS.md) (roles, circuito, perfiles brain-local / brain-kaggle y reglas), [`README.md`](../../README.md) (estado real por componente) y [`docs/prompts/`](../prompts/) (prompt del cerebro de TERRY; el constructor Qwen se descartó el 12/12/2026).
 > Decisión vigente: el cerebro por defecto de TERRY es brain-local (llama.cpp en la PC, solo CPU, `-ngl 0`); Kaggle queda solo para pruebas y evaluación del modelo. No uses este documento como instrucción.
 
 # Qwen3-30B-A3B — handoff técnico y prompt para Claude
