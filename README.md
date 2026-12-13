@@ -1,6 +1,6 @@
 # Terrackia
 
-Terrackia es una plataforma de agentes que corre **en local y con gasto cero**. Un agente principal, **TERRY**, entiende lo que el usuario necesita, decide qué hacer y delega la ejecución en **Agenmotor**, el runtime que gestiona la cola de tareas, los workers y el estado. Todo cambio pasa por aprobación humana cuando involucra dinero, publicación, ventas o riesgo.
+Terrackia es una plataforma de agentes que corre **en local y con gasto cero**. Un agente principal, **TERRY**, entiende lo que el usuario necesita, decide qué hacer y delega la ejecución en **Agenmotor**, el runtime que gestiona la cola de tareas, los workers y el estado. Las tareas internas corren solas; la aprobación humana se exige solo antes de acciones protegidas: pagos, transferencias, egresos, publicación, ventas, liberación de productos y otras acciones externas sensibles.
 
 GitHub es la fuente de verdad. Las reglas canónicas están en [`AGENTS.md`](AGENTS.md) y en el [Terrackia Charter](constitution.md).
 
@@ -12,9 +12,9 @@ GitHub es la fuente de verdad. Las reglas canónicas están en [`AGENTS.md`](AGE
 | **Agenmotor** | Runtime: cola, workers, SQLite, lease, checkpoints, recuperación, aprobaciones y devolución de resultados a TERRY. |
 | **Workers** | Ejecutan una tarea acotada cada uno y devuelven el resultado a Agenmotor. |
 | **Qwen3-30B-A3B** | Cerebro **previsto** de TERRY (familia general). La variante (la original con `<think>` o la Instruct-2507) se elige con la prueba E-8. Perfil por defecto: **brain-local**, llama.cpp en la PC, solo CPU (`-ngl 0`), en loopback. |
-| **AutoML** | Predicción: TERRY consulta por HTTP local un modelo LightGBM (FLAML) servido por FastAPI. No decide ni ejecuta acciones. |
+| **AutoML** | Predicción: TERRY la pide como tarea a Agenmotor, un worker consulta el modelo y el resultado vuelve por Agenmotor a TERRY. Según la descripción de la herramienta, el modelo es LightGBM. No decide ni ejecuta acciones. |
 | **Claude Code** | Constructor del proyecto: escribe, prueba y mantiene el código con PR y aprobación humana. Fuera del circuito. |
-| **Persona** | Aprueba toda acción de dinero, publicación, ventas o riesgo. |
+| **Persona** | Aprueba solo las acciones protegidas. Las tareas internas no requieren aprobación una por una. |
 | **Base44** | Solo interfaz de usuario. No guarda la verdad del sistema. |
 
 Circuito objetivo:
@@ -29,7 +29,7 @@ Kaggle se usa **solo para pruebas y evaluación del modelo**, nunca como servici
 
 Cada componente tiene un solo estado: `documentado` (descrito, sin código en `main`), `implementado` (hay código en `main`), `probado` (validado con tests locales) u `operativo` (con evidencia en la PC real o en Kaggle, con el modelo real).
 
-Estado al 2026-12-11, rama `main`:
+Estado al 2026-12-13, rama `main`:
 
 | Componente | Estado | Evidencia / nota |
 |---|---|---|
@@ -46,7 +46,7 @@ Estado al 2026-12-11, rama `main`:
 | Ruteo de inferencia a Qwen (`QWEN_BASE_URL`) | probado | `provider-registry` pasa en local. `qwen-local-provider` no llega a ejecutar ningún test. |
 | Cerebro brain-local (llama.cpp + Qwen3-30B-A3B) | documentado | `llama-server` está instalado en la PC de referencia, pero todavía no se probó con el modelo real. |
 | Cerebro brain-kaggle (solo pruebas) | implementado | `scripts/kaggle_start_qwen.sh`. |
-| AutoML (`src/integrations/automl-client.ts`, herramienta `automl_predict`) | implementado (cliente), no probado; servicio no ubicado | El servicio FastAPI no está en el repo ni en la PC de referencia. Se verifica en E5. |
+| AutoML (cliente) | implementado | Solo existe el cliente (`src/integrations/automl-client.ts`, herramienta `automl_predict`). El servicio no está ubicado, ni en el repo ni en la PC de referencia, y el circuito TERRY → Agenmotor → Worker → AutoML no se probó. Se verifica en E5. |
 | Base44 (interfaz) | documentado | No hay integración en `main`. |
 | CI (GitHub Actions) | implementado | Bloqueada por la facturación de la cuenta. |
 
@@ -60,7 +60,7 @@ Problemas conocidos en `main`:
 
 ## Cómo arrancar en local (Windows)
 
-Requisitos: Node.js 22 o superior, pnpm 10 (`corepack enable`), y llama.cpp (`winget install ggml.llamacpp`). No hace falta ningún servicio pago.
+Requisitos: Node.js 20 o superior (la CI usa Node 22), pnpm 10 (`corepack enable`), y llama.cpp (`winget install ggml.llamacpp`). No hace falta ningún servicio pago.
 
 **1. Instalar y validar el runtime**
 

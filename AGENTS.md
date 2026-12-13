@@ -9,11 +9,11 @@ This is the single source of instructions for any agent (human-driven or automat
 | **TERRY** | The main agent. | Perceives, decides, delegates and evaluates. | Writes files or runs tools directly. All execution goes through Agenmotor. |
 | **Agenmotor** | The runtime. | Queue, workers, SQLite state, leases, checkpoints, recovery, approvals and returning results to TERRY. | Decides goals on its own. |
 | **Workers** | Executors run by Agenmotor. | Carry out one scoped task and return a result. | Act outside their persisted task scope or touch protected files. |
-| **Person (human)** | The creator or an authorized human. | Approves tasks, writes and every action involving money, publication, sales or risk. | — |
+| **Person (human)** | The creator or an authorized human. | Approves protected actions only: payments, transfers, spending, publication, sales, product release and other sensitive external actions. | — |
 | **Base44** | User interface only. | Shows state and collects input. | Holds the source of truth or runs business logic. |
 | **GitHub** | Source of truth. | Stores code, docs and history. | — |
 | **Claude Code** | The project builder, run by the creator on their PC. | Writes, tests and maintains the code through stage branches, draft PRs and human approval. | Takes part in the production circuit, merges or pushes to `main`. |
-| **AutoML** | A prediction service (LightGBM trained with FLAML, served by FastAPI) that TERRY queries over local HTTP. | Returns predictions only. | Decides or executes actions. The client exists (`src/integrations/automl-client.ts`); the service is not in the repo and is unverified. |
+| **AutoML** | A prediction model (LightGBM, per the `automl_predict` tool description; the service implementation is not documented in the repo). | Returns predictions only. TERRY requests a prediction as a task through Agenmotor; a worker calls the AutoML client; the result returns through Agenmotor to TERRY. | Decides or executes actions, or is called directly by TERRY. Only the client exists (`src/integrations/automl-client.ts`); the service has not been located and the circuit has not been tested. |
 
 ## Target circuit
 
@@ -22,6 +22,10 @@ TERRY -> Agenmotor -> Workers -> result -> TERRY
 ```
 
 TERRY never short-circuits this loop. A result is not "done" until it comes back to TERRY with evidence and TERRY evaluates it.
+
+## Approval boundary
+
+Internal tasks run autonomously under the charter's local safeguards: analysis, reading, local writes, local code changes, tests, subtasks and recovery. They do not need per-task approval. Human approval is required only before protected actions: payments, transfers, spending, publication, sales, product release and other sensitive external actions. An action awaiting approval never blocks independent tasks. The current runtime code still requires approval for every derived task (`requireApprovalForDerivedTasks`); changing that is a separate code stage, and the financial and security protections stay unchanged.
 
 ## Brain model
 
