@@ -22,8 +22,44 @@ import type { PolicyEngine } from "./policy-engine.js";
 import { sanitizeToolResult, sanitizeInput } from "./injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 import { AutoMLClient } from "../integrations/automl-client.js";
+import { isLocalOnlyMode, isToolExecutionEnabled } from "../runtime/local-mode.js";
+import { authorizeToolAction, validateToolActionInput } from "./tool-authorization.js";
+import { decideToolAction, getAutonomyMode } from "./action-policy.js";
 
 const logger = createLogger("tools");
+const ORIGINAL_TOOL_EXECUTORS = new WeakMap<AutomatonTool, AutomatonTool["execute"]>();
+
+function executeRawTool(tool: AutomatonTool, args: Record<string, unknown>, context: ToolContext): Promise<string> {
+  const executor = ORIGINAL_TOOL_EXECUTORS.get(tool) ?? tool.execute;
+  return executor(args, context);
+}
+
+function protectDirectToolExecution(tools: AutomatonTool[]): AutomatonTool[] {
+  return tools.map((tool) => {
+    const original = tool.execute;
+    ORIGINAL_TOOL_EXECUTORS.set(tool, original);
+    tool.execute = async (args, context) => {
+      const validationError = validateToolActionInput(tool.name, args);
+      if (validationError) return `Blocked: ${validationError}`;
+      const decision = decideToolAction(tool.name, tool.riskLevel, { localOnly: isLocalOnlyMode(), mode: getAutonomyMode() });
+      if (decision === "forbidden") return "Blocked: ACTION_FORBIDDEN";
+      if (decision === "blocked_local_only") {
+        return "Blocked: LOCAL_ONLY_TOOL_NOT_ALLOWLISTED";
+      }
+      // The main agent has no workspace guard: guarded tools need approval here.
+      if (decision === "approval" || decision === "guarded") {
+        const authorization = authorizeToolAction(context.db.raw, tool.name, args, { forceApproval: true });
+        if (!authorization.allowed) {
+          return authorization.approvalId
+            ? `Blocked: APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}`
+            : `Blocked: ${authorization.reason}`;
+        }
+      }
+      return original(args, context);
+    };
+    return Object.freeze(tool);
+  });
+}
 
 // Tools whose results come from external sources and need sanitization
 const EXTERNAL_SOURCE_TOOLS = new Set([
@@ -84,7 +120,7 @@ function isForbiddenCommand(command: string, sandboxId: string): string | null {
 // ─── Built-in Tools ────────────────────────────────────────────
 
 export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
-  return [
+  const tools: AutomatonTool[] = [
 
     // OKX_AGENTIC_WALLET_STATUS_V1
     {
@@ -872,7 +908,7 @@ Model: ${ctx.inference.getDefaultModel()}
       execute: async (args, ctx) => {
         ctx.db.setAgentState("low_compute");
         ctx.inference.setLowComputeMode(true);
-        return `Entered low-compute mode. Model switched to gpt-5-mini. Reason: ${(args.reason as string) || "manual"}`;
+        return `Entered low-compute mode. Local Qwen inference will use the cheap tier. Reason: ${(args.reason as string) || "manual"}`;
       },
     },
 
@@ -3216,6 +3252,7 @@ Model: ${ctx.inference.getDefaultModel()}
     },
 
   ];
+  return protectDirectToolExecution(tools);
 }
 
 /**
@@ -3234,17 +3271,18 @@ export function loadInstalledTools(db: {
 }): AutomatonTool[] {
   try {
     const installed = db.getInstalledTools();
-    return installed.map((tool) => ({
+    const tools = installed.map((tool) => ({
       name: tool.name,
       description: `Installed tool: ${tool.name}`,
       category: (tool.type === "mcp" ? "conway" : "vm") as ToolCategory,
-      riskLevel: "caution" as RiskLevel,
+      riskLevel: "dangerous" as RiskLevel,
       parameters: (tool.config?.parameters as Record<string, unknown>) || {
         type: "object",
         properties: {},
       },
       execute: createInstalledToolExecutor(tool),
     }));
+    return protectDirectToolExecution(tools);
   } catch (error) {
     logger.error(
       "Failed to load installed tools",
@@ -3309,8 +3347,9 @@ export async function executeTool(
     sessionSpend: SpendTrackerInterface;
   },
 ): Promise<ToolCallResult> {
-  const tool = tools.find((t) => t.name === toolName);
   const startTime = Date.now();
+
+  const tool = tools.find((t) => t.name === toolName);
 
   if (!tool) {
     return {
@@ -3323,7 +3362,44 @@ export async function executeTool(
     };
   }
 
-  // Policy evaluation (if engine is provided)
+  const validationError = validateToolActionInput(toolName, args);
+  if (validationError) {
+    return {
+      id: ulid(), name: toolName, arguments: args, result: "",
+      durationMs: Date.now() - startTime, error: validationError,
+    };
+  }
+
+  // Central authorization applies to every entry path, including direct
+  // executeTool callers. Local-only mode exposes only a least-privilege set;
+  // high-impact operations can proceed only with an exact, one-use approval.
+  // Single source of truth: the central action policy (src/agent/action-policy.ts).
+  const policyDecision = decideToolAction(toolName, tool.riskLevel, { localOnly: isLocalOnlyMode(), mode: getAutonomyMode() });
+  if (policyDecision === "forbidden") {
+    return {
+      id: ulid(), name: toolName, arguments: args, result: "",
+      durationMs: Date.now() - startTime,
+      error: "ACTION_FORBIDDEN: this operation is never executed, not even with approval.",
+    };
+  }
+  if (policyDecision === "blocked_local_only") {
+    return {
+      id: ulid(), name: toolName, arguments: args, result: "",
+      durationMs: Date.now() - startTime,
+      error: "LOCAL_ONLY_TOOL_NOT_ALLOWLISTED: operation is not available in local-only mode.",
+    };
+  }
+  if (!isToolExecutionEnabled() && !isLocalOnlyMode()) {
+    return {
+      id: ulid(), name: toolName, arguments: args, result: "",
+      durationMs: Date.now() - startTime,
+      error: "Tool execution is disabled by runtime policy.",
+    };
+  }
+
+  // Evaluate hard policy denials before creating/consuming an approval.
+  // Quarantine is translated into a human-approval requirement, not a bypass.
+  let policyQuarantined = false;
   if (policyEngine && turnContext) {
     const request: PolicyRequest = {
       tool,
@@ -3333,21 +3409,34 @@ export async function executeTool(
     };
     const decision = policyEngine.evaluate(request);
     policyEngine.logDecision(decision);
-
-    if (decision.action !== "allow") {
+    if (decision.action === "deny") {
       return {
-        id: ulid(),
-        name: toolName,
-        arguments: args,
-        result: "",
+        id: ulid(), name: toolName, arguments: args, result: "",
         durationMs: Date.now() - startTime,
         error: `Policy denied: ${decision.reasonCode} — ${decision.humanMessage}`,
+      };
+    }
+    policyQuarantined = decision.action === "quarantine";
+  }
+
+  // The main agent has no workspace guard: guarded tools (exec/write_file) need approval here.
+  if (policyDecision === "approval" || policyDecision === "guarded" || policyQuarantined) {
+    const authorization = authorizeToolAction(context.db.raw, toolName, args, {
+      forceApproval: true,
+    });
+    if (!authorization.allowed) {
+      return {
+        id: ulid(), name: toolName, arguments: args, result: "",
+        durationMs: Date.now() - startTime,
+        error: authorization.approvalId
+          ? `APPROVAL_REQUIRED: ${authorization.reason} Approval request: ${authorization.approvalId}. Review it through the authenticated local approval API.`
+          : authorization.reason,
       };
     }
   }
 
   try {
-    let result = await tool.execute(args, context);
+    let result = await executeRawTool(tool, args, context);
 
     // Sanitize results from external source tools
     if (EXTERNAL_SOURCE_TOOLS.has(toolName)) {

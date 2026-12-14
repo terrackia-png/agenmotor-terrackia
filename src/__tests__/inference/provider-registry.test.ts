@@ -43,11 +43,65 @@ function makeMissingPath(): string {
 }
 
 function createRegistryFromDefaults(): ProviderRegistry {
-  return ProviderRegistry.fromConfig(makeMissingPath());
+  const model = (id: string, tier: ModelTier) => ({
+    id, tier, contextWindow: 128_000, maxOutputTokens: 8_192,
+    costPerInputToken: 1, costPerOutputToken: 1,
+    supportsTools: true, supportsVision: false, supportsStreaming: true,
+  });
+  const provider = (id: string, priority: number, enabled: boolean, models: ReturnType<typeof model>[]) => ({
+    id, name: id, baseUrl: `https://${id}.example/v1`, apiKeyEnvVar: `${id.toUpperCase()}_API_KEY`,
+    models, maxRequestsPerMinute: 100, maxTokensPerMinute: 100_000, priority, enabled,
+  });
+  const providers = [
+    provider("openai", 1, true, [
+      model("gpt-4.1", "reasoning"), model("gpt-4.1-mini", "fast"), model("gpt-4.1-nano", "cheap"),
+    ]),
+    provider("groq", 2, true, [
+      model("llama-3.3-70b-versatile", "reasoning"),
+      model("llama-3.3-70b-versatile", "fast"),
+      model("llama-3.1-8b-instant", "cheap"),
+    ]),
+    provider("together", 3, false, [
+      model("together-reasoning", "reasoning"), model("together-fast", "fast"), model("together-cheap", "cheap"),
+    ]),
+    provider("local", 4, false, [
+      model("qwen-local", "reasoning"), model("qwen-local", "fast"), model("qwen-local", "cheap"),
+    ]),
+  ];
+  return new ProviderRegistry(providers, {
+    reasoning: { preferredProvider: "openai", fallbackOrder: ["groq"] },
+    fast: { preferredProvider: "groq", fallbackOrder: ["openai"] },
+    cheap: { preferredProvider: "groq", fallbackOrder: ["openai"] },
+  });
 }
 
 function providerIdsForTier(registry: ProviderRegistry, tier: ModelTier, survivalMode = false): string[] {
   return registry.resolveCandidates(tier, survivalMode).map((entry) => entry.provider.id);
+}
+
+
+function createEnabledRemoteRegistry(): ProviderRegistry {
+  return new ProviderRegistry([{
+    id: "remote-test",
+    name: "Remote test",
+    baseUrl: "https://example.invalid/v1",
+    apiKeyEnvVar: "REMOTE_TEST_KEY",
+    models: [{
+      id: "remote-model",
+      tier: "reasoning",
+      contextWindow: 8192,
+      maxOutputTokens: 1024,
+      costPerInputToken: 1,
+      costPerOutputToken: 1,
+      supportsTools: true,
+      supportsVision: false,
+      supportsStreaming: true,
+    }],
+    maxRequestsPerMinute: 10,
+    maxTokensPerMinute: 1000,
+    priority: 1,
+    enabled: true,
+  }]);
 }
 
 describe("ProviderRegistry", () => {
@@ -67,14 +121,11 @@ describe("ProviderRegistry", () => {
 
     const providers = registry.getProviders();
     expect(providers.length).toBe(4);
-    expect(providers.map((provider) => provider.id)).toEqual([
-      "openai",
-      "groq",
-      "together",
-      "local",
-    ]);
-    expect(providers.find((provider) => provider.id === "openai")?.enabled).toBe(true);
+    expect(providers.map((provider) => provider.id).sort()).toEqual(["groq", "local", "openai", "together"]);
+    expect(providers.find((provider) => provider.id === "openai")?.enabled).toBe(false);
+    expect(providers.find((provider) => provider.id === "groq")?.enabled).toBe(false);
     expect(providers.find((provider) => provider.id === "together")?.enabled).toBe(false);
+    expect(providers.find((provider) => provider.id === "local")?.enabled).toBe(true);
   });
 
   it("fromConfig keeps defaults when JSON is invalid", () => {
@@ -84,7 +135,7 @@ describe("ProviderRegistry", () => {
 
     const registry = ProviderRegistry.fromConfig(filePath);
     expect(registry.getProviders().length).toBe(4);
-    expect(registry.resolveModel("reasoning").provider.id).toBe("openai");
+    expect(registry.resolveModel("reasoning").provider.id).toBe("local");
   });
 
   it("fromConfig applies provider overrides", () => {
@@ -133,7 +184,7 @@ describe("ProviderRegistry", () => {
     });
 
     const registry = ProviderRegistry.fromConfig(filePath);
-    expect(registry.resolveModel("fast").provider.id).toBe("openai");
+    expect(registry.resolveModel("fast").provider.id).toBe("local");
   });
 
   it("fromConfig ignores invalid providers payload", () => {
@@ -149,10 +200,29 @@ describe("ProviderRegistry", () => {
 
   it("fromConfig uses emergencyStopCredits from config", () => {
     const filePath = makeTempConfigFile({
+      providers: [{
+        id: "openai",
+        name: "OpenAI test",
+        baseUrl: "https://api.openai.com/v1",
+        apiKeyEnvVar: "OPENAI_API_KEY",
+        enabled: true,
+        priority: 1,
+        models: [{
+          id: "gpt-4.1",
+          tier: "reasoning",
+          contextWindow: 128000,
+          maxOutputTokens: 8192,
+          costPerInputToken: 2,
+          costPerOutputToken: 8,
+          supportsTools: true,
+          supportsVision: true,
+          supportsStreaming: true,
+        }],
+      }],
       globalRateLimits: {
         emergencyStopCredits: 9999,
       },
-    });
+    });;
 
     process.env.AUTOMATON_CREDITS_BALANCE = "500";
     process.env.AUTOMATON_INFERENCE_TASK_TYPE = "agent_turn";
@@ -343,7 +413,7 @@ describe("ProviderRegistry", () => {
   });
 
   it("emergency policy blocks non-planner calls below threshold", () => {
-    const registry = createRegistryFromDefaults();
+    const registry = createEnabledRemoteRegistry();
     process.env.AUTOMATON_CREDITS_BALANCE = "50";
     process.env.AUTOMATON_INFERENCE_TASK_TYPE = "agent_turn";
 
@@ -351,7 +421,7 @@ describe("ProviderRegistry", () => {
   });
 
   it("emergency policy allows planner calls below threshold", () => {
-    const registry = createRegistryFromDefaults();
+    const registry = createEnabledRemoteRegistry();
     process.env.AUTOMATON_CREDITS_BALANCE = "50";
     process.env.AUTOMATON_INFERENCE_TASK_TYPE = "planner_step";
 

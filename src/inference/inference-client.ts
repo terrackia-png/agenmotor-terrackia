@@ -43,6 +43,7 @@ interface SharedChatParams {
   toolChoice?: "auto" | "none" | "required" | Record<string, unknown>;
   responseFormat?: { type: "json_object" | "text" };
   stream?: boolean;
+  signal?: AbortSignal;
 }
 
 interface UnifiedChatParams extends SharedChatParams {
@@ -107,7 +108,7 @@ export class UnifiedInferenceClient {
     const failedProviders: string[] = [];
     let totalRetries = 0;
 
-    for (const resolved of candidates) {
+    for (const [index, resolved] of candidates.entries()) {
       if (this.isProviderCircuitOpen(resolved.provider.id)) {
         failedProviders.push(resolved.provider.id);
         continue;
@@ -135,6 +136,11 @@ export class UnifiedInferenceClient {
         this.markProviderFailure(resolved.provider.id);
 
         if (error.retryable) {
+          continue;
+        }
+        // Server unreachable / timed out (no HTTP status): try the next configured provider if there is
+        // one (local fallbacks). With a single provider this is unchanged: the original error is thrown.
+        if (index < candidates.length - 1 && isConnectionFailure(error.originalError)) {
           continue;
         }
 
@@ -184,6 +190,9 @@ export class UnifiedInferenceClient {
     let retries = 0;
 
     while (true) {
+      if (params.signal?.aborted) {
+        throw new Error("Inference request aborted");
+      }
       try {
         const result = await this.executeSingleRequest(
           resolved.client,
@@ -194,6 +203,7 @@ export class UnifiedInferenceClient {
         );
         return { result, retries };
       } catch (error) {
+        if (params.signal?.aborted) throw error;
         const retryable = this.isRetryableError(error);
         if (!retryable) {
           throw new ProviderAttemptError({
@@ -233,7 +243,7 @@ export class UnifiedInferenceClient {
       const stream = await client.chat.completions.create({
         ...payload,
         stream: true,
-      } as any);
+      } as any, params.signal ? { signal: params.signal } : undefined);
       const streamed = await this.consumeStreamResponse(stream as any);
       return this.buildUnifiedResult({
         providerId,
@@ -249,7 +259,7 @@ export class UnifiedInferenceClient {
     const completion = await client.chat.completions.create({
       ...payload,
       stream: false,
-    } as any);
+    } as any, params.signal ? { signal: params.signal } : undefined);
 
     const choice = (completion as any).choices?.[0];
     if (!choice?.message) {
@@ -560,4 +570,10 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function isConnectionFailure(error: unknown): boolean {
+  // Guarded: tests may replace the openai module with a mock that has no error classes.
+  const ConnectionError = (OpenAI as unknown as { APIConnectionError?: new (...args: never[]) => Error }).APIConnectionError;
+  return typeof ConnectionError === "function" && error instanceof ConnectionError;
 }
