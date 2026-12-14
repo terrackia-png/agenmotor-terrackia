@@ -1,7 +1,7 @@
 {
-  "name": "@conway/automaton",
+  "name": "@terrackia/agenmotor",
   "version": "0.2.1",
-  "description": "Conway Automaton - Sovereign AI Agent Runtime",
+  "description": "Local-first agent execution runtime for the Terrackia ecosystem",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -25,15 +25,15 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Conway-Research/automaton.git"
+    "url": "https://github.com/terrackia-png/agenmotor-terrackia.git"
   },
-  "homepage": "https://conway.tech",
+  "homepage": "https://github.com/terrackia-png/agenmotor-terrackia",
   "keywords": [
-    "autonomous-agent",
-    "sovereign-ai",
-    "web4",
-    "conway",
-    "self-replicating"
+    "agent-runtime",
+    "local-first",
+    "task-orchestration",
+    "qwen",
+    "terrackia"
   ],
   "license": "MIT",
   "packageManager": "pnpm@10.28.1",
