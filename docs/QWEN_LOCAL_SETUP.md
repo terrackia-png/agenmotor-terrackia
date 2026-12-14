@@ -53,11 +53,11 @@ For manual startup, use `corepack pnpm run build` and then `node .\dist\index.js
 
 ## Phase 1 execution hold
 
-In `--run-local` mode, JARVIS task creation, listing, approval, and rejection are
+In `--run-local` mode, TERRY task creation, listing, approval, and rejection are
 available without starting workers. Approved tasks stay in `pending` and the
 orchestrator records `workers_disabled` until Phase 2 is explicitly enabled.
 
-Do not set `AGENMOTOR_WORKERS_ENABLED=1` during Phase 1. After the JARVIS task
+Do not set `AGENMOTOR_WORKERS_ENABLED=1` during Phase 1. After the TERRY task
 and approval flow has been verified end to end, Phase 2 can be enabled explicitly
 with `AGENMOTOR_WORKERS_ENABLED=1`. The standard non-local runtime behavior is
 unchanged.
