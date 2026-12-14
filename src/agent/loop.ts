@@ -49,7 +49,7 @@ import { DEFAULT_MEMORY_BUDGET } from "../types.js";
 import { formatMemoryBlock } from "./context.js";
 import { createLogger } from "../observability/logger.js";
 import { isLocalOnlyMode, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
-import { decideToolAction, getAutonomyMode } from "./action-policy.js";
+import { getAutonomyMode, selectTerryTools } from "./action-policy.js";
 import { runApprovedProtectedActions } from "../orchestration/protected-actions.js";
 import { getAutonomyQuotas } from "../orchestration/autonomy-controls.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
@@ -104,14 +104,9 @@ export async function runAgentLoop(
   const builtinTools = createBuiltinTools(identity.sandboxId);
   const installedTools = loadInstalledTools(db);
   const allTools = [...builtinTools, ...installedTools];
-  // Local-only mode exposes only locally safe tools plus operations that are
-  // explicitly routed through the one-use human approval ledger.
-  const tools = localOnly
-    ? allTools.filter((tool) => {
-        const decision = decideToolAction(tool.name, tool.riskLevel, { localOnly: true, mode: getAutonomyMode() });
-        return decision === "allow" || decision === "approval" || decision === "guarded";
-      })
-    : allTools;
+  // TERRY never writes files directly (writes are delegated to workers). Local-only mode exposes
+  // only locally safe tools plus operations routed through the one-use human approval ledger.
+  const tools = selectTerryTools(allTools, { localOnly, mode: getAutonomyMode() });
   // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
   const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const qwenToolInference: InferenceClient = {
