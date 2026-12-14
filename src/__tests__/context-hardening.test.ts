@@ -340,140 +340,69 @@ describe("buildSystemPrompt genesis prompt sanitization", () => {
 
 describe("buildSystemPrompt status block", () => {
   let db: ReturnType<typeof createTestDb>;
+  const START = "--- CURRENT TERRACKIA STATUS ---";
+  const END = "--- END CURRENT TERRACKIA STATUS ---";
 
   beforeEach(() => {
     db = createTestDb();
   });
 
-  it("does not include wallet address in status block", () => {
+  function statusFor(creditsCents: number, usdcBalance = 0) {
     const identity = createTestIdentity();
-    const config = createTestConfig();
-
     const prompt = buildSystemPrompt({
       identity,
-      config,
-      financial: { creditsCents: 5000, usdcBalance: 10, lastChecked: new Date().toISOString() },
+      config: createTestConfig(),
+      financial: { creditsCents, usdcBalance, lastChecked: new Date().toISOString() },
       state: "running",
       db,
       tools: [],
       isFirstRun: false,
     });
+    const start = prompt.indexOf(START);
+    const end = prompt.indexOf(END);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return { identity, prompt, block: prompt.slice(start, end) };
+  }
 
-    // Extract the status block
-    const statusStart = prompt.indexOf("--- CURRENT STATUS ---");
-    const statusEnd = prompt.indexOf("--- END STATUS ---");
-    expect(statusStart).toBeGreaterThan(-1);
-    const statusBlock = prompt.slice(statusStart, statusEnd);
-
-    // Wallet address should NOT appear in status block
-    expect(statusBlock).not.toContain("USDC Balance:");
-    expect(statusBlock).not.toContain(identity.address);
+  it("does not include wallet address in status block", () => {
+    const { identity, block } = statusFor(5000, 10);
+    expect(block).not.toContain("USDC Balance:");
+    expect(block).not.toContain(identity.address);
   });
 
   it("does not include sandbox ID in status block", () => {
-    const identity = createTestIdentity();
-    const config = createTestConfig();
-
-    const prompt = buildSystemPrompt({
-      identity,
-      config,
-      financial: { creditsCents: 5000, usdcBalance: 10, lastChecked: new Date().toISOString() },
-      state: "running",
-      db,
-      tools: [],
-      isFirstRun: false,
-    });
-
-    const statusStart = prompt.indexOf("--- CURRENT STATUS ---");
-    const statusEnd = prompt.indexOf("--- END STATUS ---");
-    const statusBlock = prompt.slice(statusStart, statusEnd);
-
-    // Sandbox ID should NOT appear in status block
-    expect(statusBlock).not.toContain(identity.sandboxId);
-    expect(statusBlock).not.toContain("Sandbox:");
+    const { identity, block } = statusFor(5000, 10);
+    expect(block).not.toContain(identity.sandboxId);
+    expect(block).not.toContain("Sandbox:");
   });
 
-  it("keeps credit balance in status block", () => {
-    const identity = createTestIdentity();
-    const config = createTestConfig();
-
-    const prompt = buildSystemPrompt({
-      identity,
-      config,
-      financial: { creditsCents: 5000, usdcBalance: 10, lastChecked: new Date().toISOString() },
-      state: "running",
-      db,
-      tools: [],
-      isFirstRun: false,
-    });
-
-    const statusStart = prompt.indexOf("--- CURRENT STATUS ---");
-    const statusEnd = prompt.indexOf("--- END STATUS ---");
-    const statusBlock = prompt.slice(statusStart, statusEnd);
-
-    expect(statusBlock).toContain("Credits: $50.00");
+  it("identifies TERRY, Terrackia and Agenmotor in the status block", () => {
+    const { block } = statusFor(5000, 10);
+    expect(block).toContain("Assistant identity: TERRY");
+    expect(block).toContain("Platform: Terrackia");
+    expect(block).toContain("Execution engine: Agenmotor local runtime");
   });
 
-  it("includes survival tier in status block", () => {
-    const identity = createTestIdentity();
-    const config = createTestConfig();
-
-    const prompt = buildSystemPrompt({
-      identity,
-      config,
-      financial: { creditsCents: 5000, usdcBalance: 10, lastChecked: new Date().toISOString() },
-      state: "running",
-      db,
-      tools: [],
-      isFirstRun: false,
-    });
-
-    const statusStart = prompt.indexOf("--- CURRENT STATUS ---");
-    const statusEnd = prompt.indexOf("--- END STATUS ---");
-    const statusBlock = prompt.slice(statusStart, statusEnd);
-
-    expect(statusBlock).toContain("Survival tier: normal");
+  it("has no credit balance or survival tier: money never gates local work", () => {
+    for (const credits of [5000, 30, 5, 0]) {
+      const { block } = statusFor(credits);
+      expect(block).not.toContain("Credits:");
+      expect(block).not.toContain("Survival tier");
+      expect(block).toContain("Financial balance: not used to gate local development");
+    }
   });
 
-  it("computes correct survival tiers", () => {
-    const identity = createTestIdentity();
-    const config = createTestConfig();
+  it("the status block does not change with the credit balance", () => {
+    expect(statusFor(0).block).toBe(statusFor(5000, 10).block);
+  });
 
-    // Low compute tier (10 < credits <= 50)
-    let prompt = buildSystemPrompt({
-      identity,
-      config,
-      financial: { creditsCents: 30, usdcBalance: 0, lastChecked: new Date().toISOString() },
-      state: "running",
-      db,
-      tools: [],
-      isFirstRun: false,
-    });
-    expect(prompt).toContain("Survival tier: low_compute");
-
-    // Critical tier (0 < credits <= 10)
-    prompt = buildSystemPrompt({
-      identity,
-      config,
-      financial: { creditsCents: 5, usdcBalance: 0, lastChecked: new Date().toISOString() },
-      state: "running",
-      db,
-      tools: [],
-      isFirstRun: false,
-    });
-    expect(prompt).toContain("Survival tier: critical");
-
-    // Dead tier (credits = 0)
-    prompt = buildSystemPrompt({
-      identity,
-      config,
-      financial: { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() },
-      state: "running",
-      db,
-      tools: [],
-      isFirstRun: false,
-    });
-    expect(prompt).toContain("Survival tier: dead");
+  it("drops Conway's survival framing and tells TERRY to delegate writes", () => {
+    const { prompt } = statusFor(0);
+    expect(prompt).not.toContain("Pay for compute or die");
+    expect(prompt).not.toContain("Conway sandbox");
+    expect(prompt).toContain("You are TERRY");
+    expect(prompt).toContain("You never write files yourself");
   });
 });
 
