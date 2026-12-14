@@ -57,9 +57,9 @@ Rules for the profiles:
 7. **Finish with a draft PR to `main`** and a report: what changed, commands run with their output, what is pending, and whether the gate passed.
 8. **Contradictions:** if anything contradicts these rules or this file, stop and ask the human.
 
-## Validation while CI is unavailable
+## Validation while CI is failing
 
-GitHub Actions is currently blocked by account billing; the creator handles that. Until it is fixed, validate locally (`pnpm typecheck`, `pnpm test`, builds) and report the result as `probado`, never as a CI pass.
+GitHub Actions runs, but it currently fails for two reasons inherited from `main`: 12 "Unterminated string literal" errors in `src/conway/inference.ts`, and `pnpm audit --audit-level=high` finding vulnerabilities. Until CI passes, validate locally (`pnpm typecheck`, `pnpm test`, builds) and report the result as `probado`, never as a CI pass.
 
 ## Key files
 
