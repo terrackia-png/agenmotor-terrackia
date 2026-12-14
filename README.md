@@ -48,7 +48,7 @@ Estado al 2026-12-13, rama `main`:
 | Cerebro brain-kaggle (solo pruebas) | implementado | `scripts/kaggle_start_qwen.sh`. |
 | AutoML (cliente) | implementado | Solo existe el cliente (`src/integrations/automl-client.ts`, herramienta `automl_predict`). El servicio no está ubicado, ni en el repo ni en la PC de referencia, y el circuito TERRY → Agenmotor → Worker → AutoML no se probó. Se verifica en E5. |
 | Base44 (interfaz) | documentado | No hay integración en `main`. |
-| CI (GitHub Actions) | implementado | Bloqueada por la facturación de la cuenta. |
+| CI (GitHub Actions) | implementado | Corre, pero falla por dos causas que vienen de `main`, no de E1: `build-and-test` por los 12 errores "Unterminated string literal" de `src/conway/inference.ts`, y `security-audit` porque `pnpm audit --audit-level=high` encuentra vulnerabilidades (ya no lleva `\|\| true`). Los jobs con Node 20 terminaron cancelados. |
 
 Descartado el 12/12/2026: constructor Qwen3-Coder; Claude Code construye el proyecto.
 
@@ -56,7 +56,7 @@ Problemas conocidos en `main`:
 - `pnpm run typecheck` falla por 12 errores de sintaxis en `src/conway/inference.ts`: hay un `.join("\n")` partido en dos líneas.
 - La suite de tests local no termina: un worker de vitest se cierra inesperadamente y la corrida se cuelga.
 
-> La CI de GitHub Actions está bloqueada por la facturación de la cuenta. Mientras tanto, "probado" significa validado **en local**, no en CI.
+> La CI de GitHub Actions corre, pero hoy falla por esas dos causas heredadas de `main`. Mientras no pase, "probado" significa validado **en local**, no en CI.
 
 ## Cómo arrancar en local (Windows)
 
