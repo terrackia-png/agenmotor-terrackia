@@ -493,3 +493,24 @@ No incluir claves API, cookies, tokens, contraseñas, archivos `.env` ni datos p
 - Comparaciones: [#16](https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification) y [#17](https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary).
 - [VERIFICADO] La pila y el destino siguen correctos; `main` no es destino. GitHub informa `mergeable=true`, pero ambos PR permanecen draft y no integrados.
 - [BLOQUEADO] No iniciar prueba integral en PC hasta CI ejecutada/verde y resolución de las brechas de rol/rechazo.
+
+
+## 2026-12-15 — Revisión diaria
+
+### TRABAJO EN PROCESO
+- [BLOQUEADO] PR [#17](https://github.com/terrackia-png/agenmotor-terrackia/pull/17) permanece open/draft/no merged; head `b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4`, base `fix/qwen-builder-windows-file-verification` en `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`; 17 ahead/0 behind.
+- [BLOQUEADO] PR [#16](https://github.com/terrackia-png/agenmotor-terrackia/pull/16) permanece open/draft/no merged; head `be3057ea5c3ea43c0f90e5189dcd3f181c99e406`, base correcta `feat/qwen-builder-runtime-boot-20261115` en `b7b1a849892a14536f37d6f45526b8094cbbed16`; 16 ahead/0 behind.
+- [VERIFICADO] El script `scripts/start-terrackia.ps1` en la rama de PR #16/#17 asigna `TERRACKIA_QWEN_BUILDER_ENABLED=true`, workspace e instrucción del constructor. Esto verifica configuración en código, no ejecución local.
+- [BLOQUEADO] Runs [CI #16](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977) y [CI #17](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604): ambos completed/failure; cinco jobs por run, todos failure con `steps=null` y `logs_url=null`. El objeto de run sí expone URL general de logs, pero los jobs no ofrecen logs ni pasos; no hay CI válida ni evidencia de runner asignado.
+- [NO PROBADO] No se ejecutaron en este ciclo typecheck, build, tests, security audit, PowerShell/Windows, SQLite, bridge/UI, E2E local, Kaggle ni inferencia real.
+
+### TRABAJO REALIZADO
+- [VERIFICADO] Se consultaron metadatos completos de ambos PR, comparaciones de commits, ramas, archivos de seguimiento, plantilla y launcher PowerShell. No se modificó código de producto ni ramas de desarrollo.
+- [VERIFICADO] La cadena apilada y el destino de integración siguen correctos; `main` no es destino.
+- [BLOQUEADO] La integración no está lista para la única prueba integral local: PR sin fusionar y CI sin pasos ejecutados/aprobados. Se conservan las brechas previamente documentadas de escritura directa de TERRY y rechazo temprano no canónico.
+- [VERIFICADO] No hubo merge, despliegue, gasto, ni cambios de secretos, permisos o configuración administrativa.
+
+### Evidencia
+- Comparaciones: [#16](https://github.com/terrackia-png/agenmotor-terrackia/compare/feat/qwen-builder-runtime-boot-20261115...fix/qwen-builder-windows-file-verification) · [#17](https://github.com/terrackia-png/agenmotor-terrackia/compare/fix/qwen-builder-windows-file-verification...fix/terry-approval-qwen-constructor-boundary)
+- Heads: [be3057e](https://github.com/terrackia-png/agenmotor-terrackia/commit/be3057ea5c3ea43c0f90e5189dcd3f181c99e406) · [b77e56f](https://github.com/terrackia-png/agenmotor-terrackia/commit/b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4)
+- [Plantilla de revisión](https://github.com/terrackia-png/agenmotor-terrackia/blob/seguimiento/terrackia-diario/docs/REVISION_DIARIA_TEMPLATE.md)
