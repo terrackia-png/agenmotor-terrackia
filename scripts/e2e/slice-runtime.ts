@@ -61,6 +61,7 @@ const orchestrator = new Orchestrator({
   identity,
   isWorkerAlive: (address: string) => address === identity.address || (address.startsWith("local://") && pool.hasWorker(address)),
   config: { spawnAgent: async (task: any) => pool.spawn(task) },
+  isBrainUnavailable: () => pool.isBrainCoolingDown(), // E3.3, as in src/agent/loop.ts
 });
 let ticking = false;
 setInterval(async () => {

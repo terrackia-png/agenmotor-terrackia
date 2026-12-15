@@ -1,7 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderRegistry } from "../inference/provider-registry.js";
 
 describe("Qwen local-only provider configuration", () => {
+  // E3.1: there is no default brain model; every case sets one explicitly.
+  beforeEach(() => {
+    vi.stubEnv("TERRY_BRAIN_MODEL", "qwen-test-model");
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });
@@ -72,7 +77,7 @@ describe("Qwen local-only provider configuration", () => {
   ])("rejects a non-loopback or unsafe Qwen endpoint: %s", (baseUrl) => {
     vi.stubEnv("QWEN_BASE_URL", baseUrl);
     const registry = new ProviderRegistry([]);
-    expect(() => registry.configureQwenLocalOnly()).toThrow(/QWEN_BASE_URL must/);
+    expect(() => registry.configureQwenLocalOnly()).toThrow(/TERRY_BRAIN_BASE_URL (must|is not a valid URL)/);
   });
 
   it("accepts IPv6 loopback for the local Qwen server", () => {

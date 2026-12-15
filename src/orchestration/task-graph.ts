@@ -20,6 +20,8 @@ export type TaskStatus =
   | "completed"
   | "failed"
   | "blocked"
+  /** E3.3: the brain stayed unavailable for MAX_BRAIN_WAITS requeues; resumes when it is back. */
+  | "waiting_brain"
   | "cancelled";
 
 export type GoalStatus = "active" | "completed" | "failed" | "paused";
@@ -321,6 +323,57 @@ export function failTask(db: Database, taskId: string, error: string, shouldRetr
     blockDependentsForFailedTask(db, taskId);
     refreshGoalStatus(db, task.goalId);
   });
+}
+
+/** E3.3: how many times a task may go back to 'pending' because the brain is unavailable. */
+export const MAX_BRAIN_WAITS = 10;
+export const INFERENCE_UNAVAILABLE = "inference_unavailable";
+
+/**
+ * E3.3: the brain server is unavailable (connection refused, timeout, loading 503...). The task
+ * goes back to 'pending' WITHOUT consuming a retry; after maxWaits consecutive waits it is parked
+ * in 'waiting_brain' (visible, not failed) until resumeTasksWaitingForBrain runs. Only acts on a
+ * task this worker still holds ('assigned'/'running'); returns null otherwise.
+ */
+export function requeueForUnavailableBrain(
+  db: Database,
+  taskId: string,
+  reason: string,
+  maxWaits: number = MAX_BRAIN_WAITS,
+): { status: "pending" | "waiting_brain"; waits: number } | null {
+  return withTransaction(db, () => {
+    const row = db.prepare("SELECT status, result FROM task_graph WHERE id = ?").get(taskId) as
+      | { status: string; result: string | null }
+      | undefined;
+    if (!row || (row.status !== "assigned" && row.status !== "running")) return null;
+    let previous = 0;
+    try {
+      const parsed = row.result ? JSON.parse(row.result) : null;
+      if (parsed && typeof parsed.brainWaits === "number") previous = parsed.brainWaits;
+    } catch { /* unparsable result: start counting from zero */ }
+    const waits = previous + 1;
+    const status = waits >= maxWaits ? "waiting_brain" : "pending";
+    const result = {
+      success: false,
+      output: `${INFERENCE_UNAVAILABLE}: ${reason}`,
+      artifacts: [],
+      costCents: 0,
+      duration: 0,
+      brainWaits: waits,
+    };
+    db.prepare(
+      "UPDATE task_graph SET status = ?, assigned_to = NULL, started_at = NULL, result = ? WHERE id = ?",
+    ).run(status, JSON.stringify(result), taskId);
+    return { status, waits };
+  });
+}
+
+/** E3.3: the brain answers again: every parked task goes back to 'pending' with its wait count reset. */
+export function resumeTasksWaitingForBrain(db: Database): string[] {
+  const rows = db.prepare("SELECT id FROM task_graph WHERE status = 'waiting_brain'").all() as Array<{ id: string }>;
+  if (rows.length === 0) return [];
+  db.prepare("UPDATE task_graph SET status = 'pending', result = NULL WHERE status = 'waiting_brain'").run();
+  return rows.map((r) => r.id);
 }
 
 export function getGoalProgress(

@@ -22,7 +22,8 @@ afterEach(() => {
 function createLocalRegistry(): ProviderRegistry {
   const configPath = path.join(tmpdir(), "agenmotor-qwen-provider-config-does-not-exist.json");
   const registry = ProviderRegistry.fromConfig(configPath);
-  registry.configureQwenLocalOnly();
+  // E3.1: no default brain model; the test names one explicitly.
+  registry.configureQwenLocalOnly({ TERRY_BRAIN_MODEL: "qwen3-30b-a3b-test" });
   return registry;
 }
 

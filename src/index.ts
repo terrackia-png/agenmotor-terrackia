@@ -26,6 +26,7 @@ import type { LocalWorkerPool } from "./orchestration/local-worker.js";
 import { AssistantGateway } from "./assistant/gateway.js";
 import { TerryBridge } from "./orchestration/terry-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
+import { brainFamilyWarning, checkBrainModel, isCoderModelId, resolveBrainConfig, type BrainConfig } from "./inference/brain-config.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { checkLocalProviderHealth, parseLocalFallbacks, registerLocalFallbacks } from "./inference/local-fallback.js";
 import { loadSkills } from "./skills/loader.js";
@@ -43,7 +44,7 @@ import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
 import { getTerrySecureToken, warnDeprecatedName } from "./runtime/legacy-names.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "./terry/worker-connector.js";
-import { recoverOrphanedTasks } from "./orchestration/task-graph.js";
+import { recoverOrphanedTasks, resumeTasksWaitingForBrain } from "./orchestration/task-graph.js";
 import type { LeaseFence } from "./runtime/lease.js";
 import { startRuntimeLease } from "./runtime/lease-bootstrap.js";
 import { derivedTasksRequireApproval, getAutonomyMode } from "./agent/action-policy.js";
@@ -198,6 +199,40 @@ async function run(): Promise<void> {
   const localOnly = isLocalOnlyMode();
   logger.info(`Autonomy mode: ${getAutonomyMode()} (AUTONOMY_MODE; default supervised)`);
 
+  // E3.1: TERRY's brain is configured by role and there is no default model. Refuse to start
+  // (before touching the database) when it is missing, is Qwen3-Coder, is not loopback, or the
+  // server lists other model ids. An unreachable server is only a warning: llama-server may start later.
+  let brain: BrainConfig;
+  try {
+    brain = resolveBrainConfig();
+  } catch (error) {
+    logger.error(`Cannot start: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+  const brainCheck = await checkBrainModel(brain);
+  if (brainCheck.status === "mismatch") {
+    logger.error(
+      `Cannot start: TERRY_BRAIN_MODEL='${brain.model}' is not served by ${brain.baseUrl}/models `
+      + `(available: ${brainCheck.available.join(", ") || "none"}). Set TERRY_BRAIN_MODEL to one of those ids.`,
+    );
+    process.exit(1);
+  }
+  if (brainCheck.status === "unreachable") {
+    logger.warn(`TERRY brain at ${brain.baseUrl} is not reachable yet (${brainCheck.reason}); model id not verified.`);
+  } else {
+    if (brainCheck.modelPath && isCoderModelId(brainCheck.modelPath)) {
+      logger.error(
+        `Cannot start: '${brain.model}' is served from ${brainCheck.modelPath}, a Qwen3-Coder model. `
+        + "Qwen3-Coder is not TERRY's brain; use a Qwen3-30B-A3B (general family) model.",
+      );
+      process.exit(1);
+    }
+    logger.info(`TERRY brain: ${brain.model}${brainCheck.modelPath ? ` (${brainCheck.modelPath})` : ""} at ${brain.baseUrl} (brain-local).`);
+    // Warning only, never an error: a non-30B-A3B model may be used as a test bench.
+    const familyWarning = brainFamilyWarning(brainCheck.modelPath ?? brain.model);
+    if (familyWarning) logger.warn(familyWarning);
+  }
+
   // Load config — local-only first run creates a local profile without Conway provisioning.
   let config = loadConfig();
   if (!config && localOnly) {
@@ -248,6 +283,15 @@ async function run(): Promise<void> {
     }
   } catch (error) {
     logger.warn(`Orphaned-task recovery failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  // E3.3: the brain answered at startup, so tasks parked in 'waiting_brain' go back to the queue.
+  if (brainCheck.status === "ok") {
+    try {
+      const resumed = resumeTasksWaitingForBrain(db.raw);
+      if (resumed.length) logger.info(`TERRY brain is available: ${resumed.length} task(s) resumed from waiting_brain.`);
+    } catch (error) {
+      logger.warn(`Resuming waiting_brain tasks failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   // Preserve existing local secrets while migrating their canonical Terry name.

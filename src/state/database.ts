@@ -676,6 +676,7 @@ export type TaskGraphStatus =
   | "completed"
   | "failed"
   | "blocked"
+  | "waiting_brain"
   | "cancelled";
 
 export interface GoalRow {

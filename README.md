@@ -43,7 +43,7 @@ Estado al 2026-12-13, rama `main`:
 | Agenmotor: motor de políticas y aprobaciones | probado | `policy-engine`, `authority-rules` y `financial` pasan en local. |
 | Agenmotor: protección de rutas y comandos | implementado | 19 tests fallan en local, en Windows: `command-injection` (5), `skills-hardening` (12), `path-protection` (1) y `heartbeat` (1). |
 | Workers locales (`src/orchestration/local-worker.ts`) | implementado | Sin tests. |
-| Ruteo de inferencia a Qwen (`QWEN_BASE_URL`) | probado | `provider-registry` pasa en local. `qwen-local-provider` no llega a ejecutar ningún test. |
+| Configuración del cerebro por rol (`TERRY_BRAIN_BASE_URL`, `TERRY_BRAIN_MODEL`) | probado | `brain-config`, `qwen-local-only` y `provider-registry` pasan en local. Arranque estricto comprobado contra `llama-server` en loopback con un modelo de prueba (E3.1). |
 | Cerebro brain-local (llama.cpp + Qwen3-30B-A3B) | documentado | `llama-server` está instalado en la PC de referencia, pero todavía no se probó con el modelo real. |
 | Cerebro brain-kaggle (solo pruebas) | implementado | `scripts/kaggle_start_qwen.sh`. |
 | AutoML (cliente) | implementado | Solo existe el cliente (`src/integrations/automl-client.ts`, herramienta `automl_predict`). El servicio no está ubicado, ni en el repo ni en la PC de referencia, y el circuito TERRY → Agenmotor → Worker → AutoML no se probó. Se verifica en E5. |
@@ -72,27 +72,34 @@ pnpm test
 
 **2. Levantar el cerebro local (brain-local)**
 
-Descargá un GGUF de Qwen3-30B-A3B (por ejemplo Q4_K_M, unos 18,6 GB) y levantalo **solo en loopback**:
+Descargá un GGUF de Qwen3-30B-A3B (por ejemplo Q4_K_M, unos 18,6 GB; la variante, original o Instruct-2507, se elige con la prueba E-8) y levantalo **solo en loopback**, con el alias `terry-brain`:
 
 ```powershell
-llama-server -m C:\modelos\Qwen3-30B-A3B-Q4_K_M.gguf `
+llama-server -m C:\llama.cpp\models\Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf `
+  --alias terry-brain --jinja `
   --host 127.0.0.1 --port 8080 -ngl 0 -c 32768 `
   --api-key-file C:\terrackia\secrets\qwen-local.key
 ```
 
+- `--alias terry-brain`: el servidor anuncia ese id en `/v1/models`, así que `TERRY_BRAIN_MODEL` no cambia aunque cambies el archivo GGUF.
+- `--jinja`: obligatorio para que llama.cpp acepte las definiciones de herramientas.
 - `-ngl 0`: solo CPU. La PC de referencia no tiene GPU dedicada, así que `--n-cpu-moe` no aporta.
 - Nunca uses `--host 0.0.0.0` ni lo expongas por un túnel.
 - Guardá el archivo de clave **fuera del repo** y no lo subas nunca.
 
-**3. Verificar el cerebro**
+**3. Configurar y verificar el cerebro**
 
 ```powershell
-$env:QWEN_BASE_URL = "http://127.0.0.1:8080/v1"
-$env:QWEN_API_KEY  = Get-Content C:\terrackia\secrets\qwen-local.key
-python scripts\verify-qwen-local.py
+$env:TERRY_BRAIN_BASE_URL = "http://127.0.0.1:8080/v1"   # opcional: es el valor por defecto
+$env:TERRY_BRAIN_MODEL    = "terry-brain"                # obligatorio: no hay modelo por defecto
+$env:QWEN_API_KEY         = Get-Content C:\terrackia\secrets\qwen-local.key
+Invoke-RestMethod http://127.0.0.1:8080/v1/models -Headers @{ Authorization = "Bearer $env:QWEN_API_KEY" }
 ```
 
-Con `QWEN_BASE_URL` y `QWEN_API_KEY` definidos, el registro de proveedores de Agenmotor envía toda la inferencia a ese endpoint ([`src/inference/provider-registry.ts`](src/inference/provider-registry.ts)).
+- El runtime **no arranca** si falta `TERRY_BRAIN_MODEL`, si el id no figura en `/v1/models`, si la URL no es loopback o si el modelo es un Qwen3-Coder (no es el cerebro de TERRY). Si el servidor todavía no responde, solo avisa.
+- Si el archivo detrás del alias (informado por `/props`) no es de la familia 30B-A3B, el runtime avisa pero arranca: sirve como banco de pruebas.
+- Los nombres anteriores `QWEN_BASE_URL` y `QWEN_MODEL` siguen funcionando, con un aviso de obsoleto.
+- Todas las tareas de inferencia van a ese único servidor local ([`src/inference/brain-config.ts`](src/inference/brain-config.ts), [`src/inference/provider-registry.ts`](src/inference/provider-registry.ts)); no hay ruteo a servicios remotos.
 
 > **Todavía no ejecutes `node dist/index.js --run`.** En `main`, el arranque del runtime conserva el asistente heredado de Conway, que crea una wallet y pide una API key de Conway. Esa parte se reemplaza en una etapa posterior.
 

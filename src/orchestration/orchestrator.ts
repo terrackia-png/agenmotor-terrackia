@@ -25,6 +25,7 @@ import {
 import { ColonyMessaging, type AgentMessage } from "./messaging.js";
 import { generateTodoMd } from "./attention.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { InferenceUnavailableError } from "../inference/availability.js";
 import { reviewPlan } from "./plan-mode.js";
 import {
   getActiveGoals,
@@ -132,6 +133,11 @@ export class Orchestrator {
     scheduling?: "single" | "multi";
     /** Worker capacity probe (multi scheduling): when false, ready tasks stay pending for a later tick. */
     hasWorkerCapacity?: () => boolean;
+    /**
+     * E3.3: true while TERRY's brain was just found unavailable (connection refused, timeout,
+     * loading 503...). Ready tasks then stay pending: no assignment, no self-assignment fallback.
+     */
+    isBrainUnavailable?: () => boolean;
     /**
      * Machine controls (wired in AUTONOMY_MODE=autonomous with multi scheduling): kill switch per goal
      * and global, goals/tasks per hour, delegation depth. Absent = no admission checks (legacy).
@@ -669,6 +675,8 @@ export class Orchestrator {
       .filter((task) => task.goalId === goal.id);
 
     for (const task of ready) {
+      // E3.3: the brain is unavailable; tasks wait in 'pending' instead of being assigned and failed.
+      if (this.params.isBrainUnavailable?.()) break;
       // Multi-goal scheduling passes the pool's capacity: stop assigning instead of failing tasks.
       if (this.params.hasWorkerCapacity && !this.params.hasWorkerCapacity()) break;
       if (this.params.autonomyControls) {
@@ -716,6 +724,13 @@ export class Orchestrator {
         this.params.agentTracker.updateStatus(assignment.agentAddress, "running");
         counters.tasksAssigned += 1;
       } catch (error) {
+        // E3.3: the pool refused to start a worker because the brain is unavailable. The task was
+        // not assigned yet: it stays pending, and the rest of this tick waits too.
+        if (error instanceof InferenceUnavailableError) {
+          logger.warn("TERRY brain unavailable, task stays pending", { taskId: task.id });
+          break;
+        }
+
         const err = normalizeError(error);
 
         // If no agent is available, skip this task — it stays pending and will
