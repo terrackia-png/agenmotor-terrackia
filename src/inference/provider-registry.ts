@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import OpenAI from "openai";
-import { DEFAULT_BRAIN_BASE_URL, resolveBrainConfig, type BrainProfile } from "./brain-config.js";
+import { DEFAULT_BRAIN_BASE_URL, resolveBrainConfig, type BrainConfigOptions, type BrainProfile } from "./brain-config.js";
 
 /** Placeholder until resolveBrainConfig() runs: there is no default brain model (E3.1). */
 /** E3.4: id of the single provider used by the brain-kaggle profile (tests and evaluation only). */
@@ -254,9 +254,9 @@ export class ProviderRegistry {
    * E3.4: configure TERRY's brain from TERRY_BRAIN_PROFILE. 'local' (default) is brain-local;
    * 'kaggle' is brain-kaggle (tests only). Returns the profile. Throws BrainConfigError on bad config.
    */
-  configureBrain(env: NodeJS.ProcessEnv = process.env): BrainProfile {
-    const { profile } = resolveBrainConfig(env);
-    if (profile === "kaggle") this.configureKaggleBrain(env);
+  configureBrain(env: NodeJS.ProcessEnv = process.env, opts: BrainConfigOptions = {}): BrainProfile {
+    const { profile } = resolveBrainConfig(env, opts);
+    if (profile === "kaggle") this.configureKaggleBrain(env, opts);
     else this.configureQwenLocalOnly(env);
     return profile;
   }
@@ -267,8 +267,8 @@ export class ProviderRegistry {
    * provider, including the local one, is disabled, and there is no fallback: when Kaggle does not
    * answer, tasks wait with inference_unavailable (E3.3). Local fallbacks are refused (not local-only).
    */
-  configureKaggleBrain(env: NodeJS.ProcessEnv = process.env): void {
-    const { profile, baseUrl, model: modelId, apiKeyEnvVar } = resolveBrainConfig(env);
+  configureKaggleBrain(env: NodeJS.ProcessEnv = process.env, opts: BrainConfigOptions = {}): void {
+    const { profile, baseUrl, model: modelId, apiKeyEnvVar } = resolveBrainConfig(env, opts);
     if (profile !== "kaggle") throw new Error("configureKaggleBrain requires TERRY_BRAIN_PROFILE=kaggle");
     for (const provider of this.providers) provider.enabled = false;
     const kaggle: ProviderConfig = {

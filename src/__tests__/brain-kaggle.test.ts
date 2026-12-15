@@ -17,6 +17,8 @@ import { createInMemoryDb as createBaseDb } from "./orchestration/test-db.js";
 const MODEL = "terry-brain";
 const REMOTE_HOST = "qwen-test.example.org";
 const KEY = "kaggle-test-key-not-real-1234";
+/** The real closed list is empty (task 6): tests inject the test host. */
+const ALLOW = { allowedRemoteHosts: [REMOTE_HOST] };
 const KAGGLE_ENV = {
   TERRY_BRAIN_PROFILE: "kaggle",
   TERRY_BRAIN_MODEL: MODEL,
@@ -41,7 +43,7 @@ afterEach(() => {
 
 function kaggleRegistry(): ProviderRegistry {
   const registry = ProviderRegistry.fromConfig("does-not-exist.json");
-  expect(registry.configureBrain(KAGGLE_ENV)).toBe("kaggle");
+  expect(registry.configureBrain(KAGGLE_ENV, ALLOW)).toBe("kaggle");
   return registry;
 }
 
@@ -81,7 +83,7 @@ describe("brain-kaggle: the key only travels to the remote host", () => {
       if (url.endsWith("/v1/models")) return new Response(JSON.stringify({ data: [{ id: MODEL }] }), { status: 200 });
       return new Response("{}", { status: 404 });
     }) as unknown as typeof fetch;
-    const check = await checkBrainModel(resolveBrainConfig(KAGGLE_ENV), { fetchImpl, env: KAGGLE_ENV });
+    const check = await checkBrainModel(resolveBrainConfig(KAGGLE_ENV, ALLOW), { fetchImpl, env: KAGGLE_ENV });
     expect(check.status).toBe("ok");
     expect(calls.map((c) => c.url)).toEqual([`https://${REMOTE_HOST}/v1/models`, `https://${REMOTE_HOST}/props`]);
     expect(calls.every((c) => c.auth === `Bearer ${KEY}`)).toBe(true);

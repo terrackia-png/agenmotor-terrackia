@@ -97,7 +97,7 @@ describe("assertZeroSpendRegistry (after the brain profile)", () => {
     local.configureBrain({ TERRY_BRAIN_MODEL: MODEL });
     expect(() => assertZeroSpendRegistry(local.getProviders())).not.toThrow();
     const kaggle = ProviderRegistry.fromConfig("does-not-exist.json");
-    kaggle.configureBrain({ TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: "https://qwen-test.example.org", TERRY_BRAIN_REMOTE_API_KEY: "k" });
+    kaggle.configureBrain({ TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: "https://qwen-test.example.org", TERRY_BRAIN_REMOTE_API_KEY: "k" }, { allowedRemoteHosts: ["qwen-test.example.org"] });
     expect(() => assertZeroSpendRegistry(kaggle.getProviders())).not.toThrow();
   });
 

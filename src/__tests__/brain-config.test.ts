@@ -9,7 +9,9 @@ import {
   checkBrainModel,
   DEFAULT_BRAIN_BASE_URL,
   describeBrainEndpoint,
+  isAllowedRemoteBrainHost,
   normalizeRemoteBrainBaseUrl,
+  REMOTE_BRAIN_ALLOWED_HOSTS,
   resolveBrainConfig,
   resolveBrainProfile,
 } from "../inference/brain-config.js";
@@ -172,6 +174,8 @@ describe("ProviderRegistry with the brain-local profile", () => {
 /* E3.4: brain-kaggle profile (tests and evaluation only), off by default. */
 const REMOTE = "https://qwen-test.example.org";
 const KEY = "test-remote-key-not-real";
+/** The real closed list is empty (task 6): these tests inject the test host. */
+const ALLOW = { allowedRemoteHosts: ["qwen-test.example.org"] };
 
 describe("TERRY_BRAIN_PROFILE", () => {
   it("defaults to local; accepts local and kaggle (case-insensitive); rejects anything else", () => {
@@ -183,18 +187,18 @@ describe("TERRY_BRAIN_PROFILE", () => {
   });
 
   it("the remote variables do nothing while the profile is local (kaggle stays off)", () => {
-    const config = resolveBrainConfig({ TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: REMOTE, TERRY_BRAIN_REMOTE_API_KEY: KEY });
+    const config = resolveBrainConfig({ TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: REMOTE, TERRY_BRAIN_REMOTE_API_KEY: KEY }, ALLOW);
     expect(config).toEqual({ profile: "local", baseUrl: DEFAULT_BRAIN_BASE_URL, model: MODEL, apiKeyEnvVar: "QWEN_API_KEY" });
   });
 
   it("kaggle requires TERRY_BRAIN_REMOTE_URL and refuses to start without it", () => {
-    expect(() => resolveBrainConfig({ TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_API_KEY: KEY }))
+    expect(() => resolveBrainConfig({ TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_API_KEY: KEY }, ALLOW))
       .toThrow(/requires TERRY_BRAIN_REMOTE_URL/);
   });
 
   it("kaggle requires TERRY_BRAIN_REMOTE_API_KEY and refuses to start without it", () => {
     for (const key of [undefined, "", "   "]) {
-      expect(() => resolveBrainConfig({ TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: REMOTE, TERRY_BRAIN_REMOTE_API_KEY: key }))
+      expect(() => resolveBrainConfig({ TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: REMOTE, TERRY_BRAIN_REMOTE_API_KEY: key }, ALLOW))
         .toThrow(/requires TERRY_BRAIN_REMOTE_API_KEY/);
     }
   });
@@ -203,14 +207,14 @@ describe("TERRY_BRAIN_PROFILE", () => {
     const config = resolveBrainConfig({
       TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: REMOTE,
       TERRY_BRAIN_REMOTE_API_KEY: KEY, TERRY_BRAIN_BASE_URL: "http://127.0.0.1:8080/v1",
-    });
+    }, ALLOW);
     expect(config).toEqual({ profile: "kaggle", baseUrl: `${REMOTE}/v1`, model: MODEL, apiKeyEnvVar: "TERRY_BRAIN_REMOTE_API_KEY" });
   });
 
   it("kaggle still has no default model and still rejects Qwen3-Coder", () => {
     const base = { TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_REMOTE_URL: REMOTE, TERRY_BRAIN_REMOTE_API_KEY: KEY };
-    expect(() => resolveBrainConfig(base)).toThrow(/TERRY_BRAIN_MODEL is not set/);
-    expect(() => resolveBrainConfig({ ...base, TERRY_BRAIN_MODEL: "Qwen3-Coder-30B-A3B-Instruct" })).toThrow(/not TERRY's brain/);
+    expect(() => resolveBrainConfig(base, ALLOW)).toThrow(/TERRY_BRAIN_MODEL is not set/);
+    expect(() => resolveBrainConfig({ ...base, TERRY_BRAIN_MODEL: "Qwen3-Coder-30B-A3B-Instruct" }, ALLOW)).toThrow(/not TERRY's brain/);
   });
 
   it("errors and the endpoint description never contain the remote URL or the key", () => {
@@ -220,7 +224,7 @@ describe("TERRY_BRAIN_PROFILE", () => {
       { TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_REMOTE_URL: REMOTE, TERRY_BRAIN_REMOTE_API_KEY: KEY },
       { TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: REMOTE },
     ]) {
-      try { resolveBrainConfig(env); } catch (error) { messages.push((error as Error).message); }
+      try { resolveBrainConfig(env, ALLOW); } catch (error) { messages.push((error as Error).message); }
     }
     expect(messages).toHaveLength(3);
     messages.push(describeBrainEndpoint({ profile: "kaggle", baseUrl: `${REMOTE}/v1` }));
@@ -260,5 +264,40 @@ describe("normalizeRemoteBrainBaseUrl (public HTTPS only)", () => {
     ["not a URL", "qwen-test.example.org"],
   ])("rejects %s", (_label, url) => {
     expect(() => normalizeRemoteBrainBaseUrl(url)).toThrow(BrainConfigError);
+  });
+});
+
+describe("closed list of remote brain destinations (TERRACKIA_LOCAL_ONLY, task 6)", () => {
+  const env = { TERRY_BRAIN_PROFILE: "kaggle", TERRY_BRAIN_MODEL: MODEL, TERRY_BRAIN_REMOTE_URL: REMOTE, TERRY_BRAIN_REMOTE_API_KEY: KEY };
+
+  it("the real list is empty and frozen: brain-kaggle cannot start until the human approves a host", () => {
+    expect(REMOTE_BRAIN_ALLOWED_HOSTS).toEqual([]);
+    expect(Object.isFrozen(REMOTE_BRAIN_ALLOWED_HOSTS)).toBe(true);
+    expect(() => resolveBrainConfig(env)).toThrow(/not in the closed list/);
+  });
+
+  it("no environment variable can extend the list", () => {
+    expect(() => resolveBrainConfig({ ...env, REMOTE_BRAIN_ALLOWED_HOSTS: "qwen-test.example.org", TERRY_BRAIN_ALLOWED_HOSTS: "qwen-test.example.org" }))
+      .toThrow(/not in the closed list/);
+  });
+
+  it("a listed host passes; an unlisted public HTTPS host is refused", () => {
+    expect(resolveBrainConfig(env, ALLOW).baseUrl).toBe(`${REMOTE}/v1`);
+    expect(() => resolveBrainConfig({ ...env, TERRY_BRAIN_REMOTE_URL: "https://other.example.org" }, ALLOW)).toThrow(/not in the closed list/);
+  });
+
+  it("exact hosts and one-level wildcards only", () => {
+    const list = ["qwen.example.org", "*.tunnel.example.net"];
+    expect(isAllowedRemoteBrainHost("qwen.example.org", list)).toBe(true);
+    expect(isAllowedRemoteBrainHost("QWEN.example.org", list)).toBe(true);
+    expect(isAllowedRemoteBrainHost("x.qwen.example.org", list)).toBe(false);
+    expect(isAllowedRemoteBrainHost("abc.tunnel.example.net", list)).toBe(true);
+    expect(isAllowedRemoteBrainHost("a.b.tunnel.example.net", list)).toBe(false);
+    expect(isAllowedRemoteBrainHost("tunnel.example.net", list)).toBe(false);
+    expect(isAllowedRemoteBrainHost("eviltunnel.example.net", list)).toBe(false);
+  });
+
+  it("the local profile is unaffected by the list", () => {
+    expect(resolveBrainConfig({ TERRY_BRAIN_MODEL: MODEL }).profile).toBe("local");
   });
 });

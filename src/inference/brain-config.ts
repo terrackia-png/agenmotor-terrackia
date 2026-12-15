@@ -27,6 +27,27 @@ export const BRAIN_REMOTE_API_KEY_ENV_VAR = "TERRY_BRAIN_REMOTE_API_KEY";
 
 export type BrainProfile = "local" | "kaggle";
 
+/**
+ * E3 task 6 (TERRACKIA_LOCAL_ONLY): the CLOSED list of HTTPS hosts that remote brain inference may
+ * reach. It lives in code on purpose: no environment variable or config file can extend it; changing
+ * it takes a reviewed commit. Entries are exact hosts ("qwen.example.org") or one-level wildcards
+ * ("*.example.org", any subdomain). EMPTY until the human decides which host the Kaggle test session
+ * uses (hub pendientes.md, 15/12/2026), so brain-kaggle cannot start yet.
+ */
+export const REMOTE_BRAIN_ALLOWED_HOSTS: readonly string[] = Object.freeze([]);
+
+export function isAllowedRemoteBrainHost(host: string, allowed: readonly string[] = REMOTE_BRAIN_ALLOWED_HOSTS): boolean {
+  const h = host.toLowerCase();
+  return allowed.some((entry) => {
+    const e = entry.toLowerCase();
+    if (e.startsWith("*.")) {
+      const suffix = e.slice(1); // ".example.org"
+      return h.endsWith(suffix) && h.length > suffix.length && !h.slice(0, -suffix.length).includes(".");
+    }
+    return h === e;
+  });
+}
+
 export interface BrainConfig {
   profile: BrainProfile;
   baseUrl: string;
@@ -147,7 +168,12 @@ export function brainFamilyWarning(model: string): string | null {
 }
 
 /** Resolve the brain configuration or throw a BrainConfigError explaining what is missing. */
-export function resolveBrainConfig(env: NodeJS.ProcessEnv = process.env): BrainConfig {
+export interface BrainConfigOptions {
+  /** Tests only: replaces the closed list REMOTE_BRAIN_ALLOWED_HOSTS. Never read from env or config. */
+  allowedRemoteHosts?: readonly string[];
+}
+
+export function resolveBrainConfig(env: NodeJS.ProcessEnv = process.env, opts: BrainConfigOptions = {}): BrainConfig {
   const profile = resolveBrainProfile(env);
   let baseUrl: string;
   let apiKeyEnvVar: string;
@@ -160,6 +186,13 @@ export function resolveBrainConfig(env: NodeJS.ProcessEnv = process.env): BrainC
       );
     }
     baseUrl = normalizeRemoteBrainBaseUrl(remote);
+    if (!isAllowedRemoteBrainHost(new URL(baseUrl).hostname, opts.allowedRemoteHosts ?? REMOTE_BRAIN_ALLOWED_HOSTS)) {
+      throw new BrainConfigError(
+        `${BRAIN_REMOTE_URL_ENV_VAR} is not in the closed list of remote brain destinations `
+        + "(REMOTE_BRAIN_ALLOWED_HOSTS in src/inference/brain-config.ts; TERRACKIA_LOCAL_ONLY). "
+        + "The list is empty until the human approves the Kaggle test host.",
+      );
+    }
     if (!env[BRAIN_REMOTE_API_KEY_ENV_VAR]?.trim()) {
       throw new BrainConfigError(
         `TERRY_BRAIN_PROFILE=kaggle requires ${BRAIN_REMOTE_API_KEY_ENV_VAR}; refusing unauthenticated remote inference.`,

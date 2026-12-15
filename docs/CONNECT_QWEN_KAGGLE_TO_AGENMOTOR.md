@@ -13,6 +13,8 @@ brain-kaggle sirve **solo para pruebas y evaluación del modelo**. No es un serv
 | `TERRY_BRAIN_REMOTE_API_KEY` | La clave con la que se inició `llama-server --api-key` en la sesión. Es obligatoria: sin ella, el runtime no arranca. |
 | `TERRY_BRAIN_MODEL` | El id exacto que lista `GET /v1/models`. No hay modelo por defecto, y Qwen3-Coder se rechaza. |
 
+Además, el host tiene que estar en la lista cerrada `REMOTE_BRAIN_ALLOWED_HOSTS` (`src/inference/brain-config.ts`, ver `docs/TERRACKIA_LOCAL_ONLY.md`). Hoy la lista está vacía, así que el perfil no puede arrancar hasta que la responsable apruebe el host.
+
 Las variables viejas (`QWEN_BASE_URL` con una URL de Kaggle) ya no sirven: `TERRY_BRAIN_BASE_URL` y `QWEN_BASE_URL` solo aceptan loopback (brain-local).
 
 ## Cómo se comporta
@@ -37,6 +39,6 @@ finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 node dist/index.js --run-local
 ```
 
-Las variables valen solo para esa ventana. Al terminar, cerrá la ventana, apagá la sesión de Kaggle y anotá las horas usadas. Nunca pegues la clave en un chat, un archivo del repo ni GitHub.
+Las variables valen solo para esa ventana. Al terminar, cerrá la ventana, apagá la sesión de Kaggle y anotá las horas en `docs/KAGGLE_HOURS.md`. Nunca pegues la clave en un chat, un archivo del repo ni GitHub.
 
 `scripts/kaggle_start_qwen.sh` no se modificó en E3.4.
