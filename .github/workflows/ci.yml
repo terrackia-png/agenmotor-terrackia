@@ -1,5 +1,9 @@
 name: CI
-on: [pull_request]
+on:
+  pull_request:
+  # Approved 2026-12-15: also run on merges to main so main has its own CI result.
+  push:
+    branches: [main]
 
 permissions:
   contents: read
