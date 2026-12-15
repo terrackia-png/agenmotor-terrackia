@@ -9,6 +9,7 @@ import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { TerryBridge } from "../orchestration/terry-bridge.js";
 import { contractView, getTaskContract, parseTaskContract } from "../orchestration/task-contract.js";
+import { getTaskEvaluation } from "../orchestration/evaluation.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 import { insertWakeEvent } from "../state/database.js";
 import { getPauseState, setAutonomyPause, verifyAuditChain } from "../orchestration/autonomy-controls.js";
@@ -31,6 +32,11 @@ function summarizeResultForList(value: unknown): unknown {
   if (text.length <= LIST_RESULT_MAX_CHARS) return value;
   return { truncated: true, originalLength: text.length, preview: text.slice(0, LIST_RESULT_PREVIEW_CHARS) };
 }
+function evaluationSummary(evaluation: { decision: string; reason: string; reworkTaskId: string | null } | null): unknown {
+  if (!evaluation) return null;
+  return { decision: evaluation.decision, reason: evaluation.reason.slice(0, 300), reworkTaskId: evaluation.reworkTaskId };
+}
+
 function isApprovalRoute(method: string, pathname: string): boolean {
   return pathname.startsWith("/v1/tool-approvals")
     || pathname.startsWith("/v1/autonomy")
@@ -431,6 +437,8 @@ export class AssistantGateway {
         ...task,
         description: typeof task.description === "string" ? task.description.slice(0, LIST_DESCRIPTION_MAX_CHARS) : task.description,
         result: summarizeResultForList(parseStoredTaskResult(task.result)),
+        // E4.3: TERRY's decision (accepted / rework / escalate) and its reason, when the task has one.
+        evaluation: evaluationSummary(getTaskEvaluation(this.db.raw, String(task.id))),
       })),
     });
   }
@@ -447,6 +455,7 @@ export class AssistantGateway {
         ...taskRecord,
         result: parseStoredTaskResult(taskRecord.result),
         contract: contractView(getTaskContract(this.db.raw, taskId)),
+        evaluation: getTaskEvaluation(this.db.raw, taskId),
       },
     });
   }

@@ -125,6 +125,11 @@ export class Orchestrator {
      */
     protectedActionRunner?: () => Promise<unknown>;
     /**
+     * E4.3: called once per tick, after the lease fence. Must not block (TaskEvaluator.kick starts a
+     * background pass): TERRY evaluates returned contract tasks against their acceptance criteria.
+     */
+    resultEvaluator?: () => void;
+    /**
      * single (default): legacy one-goal-at-a-time state machine.
      * multi (wired in AUTONOMY_MODE=autonomous): one state per active goal, persisted under the
      * fenced kv key orchestrator.goals; every tick advances each goal in round-robin order, skips
@@ -165,6 +170,14 @@ export class Orchestrator {
       } catch (error) {
         if (isLeaseLostError(error)) throw error;
         logger.error("Protected action runner failed", error instanceof Error ? error : undefined);
+      }
+    }
+
+    if (this.params.resultEvaluator) {
+      try {
+        this.params.resultEvaluator();
+      } catch (error) {
+        logger.error("Result evaluator failed", error instanceof Error ? error : undefined);
       }
     }
 

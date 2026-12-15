@@ -157,6 +157,7 @@ describe("POST /v1/tasks with C1+ fields (gateway)", () => {
       executionScope: "local_analysis", riskClass: 1, acceptanceCriteria: ["contiene 391"],
       budget: { maxTokens: 2000, maxMinutes: 5 }, idempotencyKey: "gw-1",
     });
+    expect(detail.task.evaluation).toBeNull();
   });
 
   it("answers 400 for an invalid contract and creates nothing", async () => {
