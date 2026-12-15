@@ -1,3 +1,4 @@
+import { isLeaseLostError } from "../runtime/lease.js";
 import type { Database } from "better-sqlite3";
 import { ulid } from "ulid";
 import type { AutomatonIdentity } from "../types.js";
@@ -35,6 +36,7 @@ import {
   type TaskGraphRow,
 } from "../state/database.js";
 import { FunnelAnalyst } from "./funnel-analyst.js";
+import { admitGoal, admitTask, appendAudit, isAutonomyPaused, type AutonomyQuotas } from "./autonomy-controls.js";
 import type {
   AgentAssignment,
   AgentTracker,
@@ -45,8 +47,12 @@ import type {
 const logger = createLogger("orchestration.orchestrator");
 
 const ORCHESTRATOR_STATE_KEY = "orchestrator.state";
+// Multi-goal scheduling (both under the lease-fenced "orchestrator.%" kv prefix).
+const ORCHESTRATOR_GOALS_KEY = "orchestrator.goals";
+const ORCHESTRATOR_GOALS_CURSOR_KEY = "orchestrator.goals_cursor";
+const DEFAULT_SELF_TASK_TIMEOUT_MS = 300_000;
+const SELF_TASK_GRACE_MS = 60_000;
 const ORCHESTRATOR_TODO_KEY = "orchestrator.todo_md";
-const DEFAULT_TASK_FUNDING_CENTS = 25;
 const DEFAULT_MAX_REPLANS = 3;
 
 type ExecutionPhase =
@@ -101,14 +107,64 @@ export class Orchestrator {
     config: any;
     /** Check if a worker agent is still alive. Used to recover stale tasks. */
     isWorkerAlive?: (address: string) => boolean;
+    /** Fencing: a runtime that lost the DB lease must not assign, spawn or recover tasks. */
+    leaseFence?: { assertHeld(): void };
+    /**
+     * Human-approval gate for tasks the Orchestrator DERIVES from an active goal (no TERRY submission).
+     * When true they are created in 'awaiting_approval' (never 'pending'), so nothing is assigned,
+     * spawned or executed until a human approves each one through the one-use token channel.
+     * Wired from derivedTasksRequireApproval() (src/agent/action-policy.ts): true in AUTONOMY_MODE=supervised
+     * whenever TERRACKIA_LOCAL_ONLY=true (unchanged), false in autonomous mode, where protection moves to the
+     * individual protected action. Plan auto-review does NOT bypass it.
+     */
+    requireApprovalForDerivedTasks?: boolean;
+    /**
+     * Runs approved protected actions (autonomous mode) once per tick, after the lease fence and
+     * before scheduling, so their dependents become ready in the same tick. No-op when none exist.
+     */
+    protectedActionRunner?: () => Promise<unknown>;
+    /**
+     * single (default): legacy one-goal-at-a-time state machine.
+     * multi (wired in AUTONOMY_MODE=autonomous): one state per active goal, persisted under the
+     * fenced kv key orchestrator.goals; every tick advances each goal in round-robin order, skips
+     * goals that only wait for a protected-action approval, and isolates errors per goal.
+     */
+    scheduling?: "single" | "multi";
+    /** Worker capacity probe (multi scheduling): when false, ready tasks stay pending for a later tick. */
+    hasWorkerCapacity?: () => boolean;
+    /**
+     * Machine controls (wired in AUTONOMY_MODE=autonomous with multi scheduling): kill switch per goal
+     * and global, goals/tasks per hour, delegation depth. Absent = no admission checks (legacy).
+     */
+    autonomyControls?: { quotas: AutonomyQuotas };
   }) {}
 
+  private derivedStatus<T extends string>(status: T): T | "awaiting_approval" {
+    return this.params.requireApprovalForDerivedTasks ? "awaiting_approval" : status;
+  }
+
   async tick(): Promise<OrchestratorTickResult> {
+    // Fence before ANY state read/write. Throws (does not mark the goal failed) so a
+    // resumed, superseded runtime stops instead of fighting the new owner.
+    this.params.leaseFence?.assertHeld();
     const counters: TickCounters = {
       tasksAssigned: 0,
       tasksCompleted: 0,
       tasksFailed: 0,
     };
+
+    if (this.params.protectedActionRunner) {
+      try {
+        await this.params.protectedActionRunner();
+      } catch (error) {
+        if (isLeaseLostError(error)) throw error;
+        logger.error("Protected action runner failed", error instanceof Error ? error : undefined);
+      }
+    }
+
+    if (this.params.scheduling === "multi") {
+      return this.tickMulti(counters);
+    }
 
     let state = this.loadState();
 
@@ -160,6 +216,8 @@ export class Orchestrator {
         }
       }
     } catch (error) {
+      // A superseded runtime must not write ANYTHING (no goal failure, no state save).
+      if (isLeaseLostError(error)) throw error;
       const err = normalizeError(error);
       logger.error("Orchestrator tick failed", err, {
         phase: state.phase,
@@ -204,7 +262,12 @@ export class Orchestrator {
 
     const requestedRole = task.agentRole?.trim() || "generalist";
 
-    const idleAgents = this.params.agentTracker.getIdle();
+    // A local worker is one-shot and lives only in this process. A row left in `children`
+    // by a finished worker or a previous (killed) process must never be treated as idle:
+    // assigning to it strands the task, so only reuse addresses the pool still reports alive.
+    const idleAgents = this.params.agentTracker.getIdle().filter((agent) =>
+      agent.address.startsWith("local://")
+      && (!this.params.isWorkerAlive || this.params.isWorkerAlive(agent.address)));
     const directRoleMatch = idleAgents.find((agent) => agent.role === requestedRole);
     if (directRoleMatch) {
       return {
@@ -214,7 +277,8 @@ export class Orchestrator {
       };
     }
 
-    const bestIdle = this.params.agentTracker.getBestForTask(requestedRole);
+    const bestIdle = idleAgents.find((agent) => agent.role === requestedRole)
+      ?? idleAgents[0];
     if (bestIdle) {
       return {
         agentAddress: bestIdle.address,
@@ -255,19 +319,28 @@ export class Orchestrator {
     throw new Error(`No available agent for task ${task.id}`);
   }
 
-  async fundAgentForTask(addr: string, task: TaskNode): Promise<void> {
-    const estimated = Math.max(0, task.metadata.estimatedCostCents);
-    const configuredDefault = Number(this.params.config?.defaultTaskFundingCents ?? DEFAULT_TASK_FUNDING_CENTS);
-    const amountCents = Math.max(estimated, Number.isFinite(configuredDefault) ? configuredDefault : 0);
+  /**
+   * isWorkerAlive() is unconditionally true for the parent's own address, so a task
+   * self-assigned to the parent that is never picked up would hang forever inside a
+   * live process. Nothing enforces a timeout for self-assigned work, so we do here:
+   * past timeoutMs + a grace period it is treated as stranded and re-queued.
+   * Local workers are NOT touched: they enforce their own timeout.
+   */
+  private isSelfAssignedTaskHung(task: { id: string; assignedTo: string | null }): boolean {
+    const self = this.params.identity?.address;
+    if (!self || task.assignedTo !== self) return false;
+    // Tracked in memory from the first tick that sees it self-assigned: robust to
+    // timestamp formats, and a restart is already covered by boot-time recovery.
+    const firstSeen = this.selfSeen.get(task.id) ?? Date.now();
+    this.selfSeen.set(task.id, firstSeen);
+    return Date.now() - firstSeen > DEFAULT_SELF_TASK_TIMEOUT_MS + SELF_TASK_GRACE_MS;
+  }
 
-    if (amountCents <= 0) {
-      return;
-    }
+  private readonly selfSeen = new Map<string, number>();
 
-    const result = await this.params.funding.fundChild(addr, amountCents);
-    if (!result.success) {
-      throw new Error(`Funding transfer failed for ${addr}`);
-    }
+  async fundAgentForTask(_addr: string, _task: TaskNode): Promise<void> {
+    // Zero-Spend guard: task execution must never transfer funds automatically.
+    throw new Error("External agent funding is disabled; use an in-process local worker.");
   }
 
   async collectResults(): Promise<TaskResult[]> {
@@ -304,6 +377,9 @@ export class Orchestrator {
     if (state.replanCount < maxReplans) {
       updateGoalStatus(this.params.db, task.goalId, "active");
     }
+
+    // Multi scheduling: the goal's own state moves to replanning via the executing-phase progress check.
+    if (this.params.scheduling === "multi") return;
 
     this.saveState({
       ...state,
@@ -373,7 +449,7 @@ export class Orchestrator {
         goalId: goal.id,
         title: goal.title,
         description: goal.description,
-        status: "pending",
+        status: this.derivedStatus("pending"),
         assignedTo: null,
         agentRole: "generalist",
         priority: 50,
@@ -454,7 +530,7 @@ export class Orchestrator {
       };
     }
 
-    decomposeGoal(this.params.db, goal.id, plannerOutputToTasks(goal.id, output));
+    decomposeGoal(this.params.db, goal.id, plannerOutputToTasks(goal.id, output).map((t) => ({ ...t, status: this.derivedStatus(t.status) })));
     this.persistPlannerOutput(goal.id, output, "plan");
 
     return {
@@ -508,9 +584,50 @@ export class Orchestrator {
     }
   }
 
+  /** Collect worker results once and settle their tasks (shared by single and multi scheduling). */
+  private async processTaskResults(counters: TickCounters): Promise<void> {
+    await this.collectResults();
+
+    for (const event of this.pendingTaskResults) {
+      const taskRow = getTaskById(this.params.db, event.taskId);
+      if (!taskRow) {
+        continue;
+      }
+
+      if (event.result.success) {
+        try {
+          completeTask(this.params.db, taskRow.id, event.result);
+          counters.tasksCompleted += 1;
+
+          if (taskRow.assignedTo) {
+            this.params.agentTracker.updateStatus(taskRow.assignedTo, "healthy");
+          }
+        } catch (error) {
+          const err = normalizeError(error);
+          const taskNode = taskRowToTaskNode(taskRow);
+          await this.handleFailure(taskNode, err.message);
+          const latest = getTaskById(this.params.db, taskNode.id);
+          if (taskRow.status !== "failed" && latest?.status === "failed") {
+            counters.tasksFailed += 1;
+          }
+        }
+
+        continue;
+      }
+
+      const taskNode = taskRowToTaskNode(taskRow);
+      await this.handleFailure(taskNode, event.error ?? event.result.output);
+      const latest = getTaskById(this.params.db, taskNode.id);
+      if (taskRow.status !== "failed" && latest?.status === "failed") {
+        counters.tasksFailed += 1;
+      }
+    }
+  }
+
   private async handleExecutingPhase(
     state: OrchestratorState,
     counters: TickCounters,
+    opts: { resultsProcessed?: boolean } = {},
   ): Promise<OrchestratorState> {
     if (!state.goalId) {
       return {
@@ -529,17 +646,18 @@ export class Orchestrator {
     }
 
     // Recover stale tasks: workers that died (process restart, sandbox crash)
-    // leave tasks stuck in 'assigned' forever. Detect and reset them.
+    // leave tasks stuck in 'assigned' or 'running'. Detect and reset them.
     if (this.params.isWorkerAlive) {
-      const assignedTasks = getTasksByGoal(this.params.db, goal.id)
-        .filter((t) => t.status === "assigned" && t.assignedTo);
-      for (const task of assignedTasks) {
-        const alive = this.params.isWorkerAlive(task.assignedTo!);
+      const activeTasks = getTasksByGoal(this.params.db, goal.id)
+        .filter((t) => (t.status === "assigned" || t.status === "running") && t.assignedTo);
+      for (const task of activeTasks) {
+        const alive = this.params.isWorkerAlive(task.assignedTo!) && !this.isSelfAssignedTaskHung(task);
         if (!alive) {
           logger.warn("Recovering stale task from dead worker", {
             taskId: task.id,
             worker: task.assignedTo,
           });
+          this.selfSeen.delete(task.id);
           this.params.db.prepare(
             "UPDATE task_graph SET status = 'pending', assigned_to = NULL, started_at = NULL WHERE id = ?",
           ).run(task.id);
@@ -551,6 +669,17 @@ export class Orchestrator {
       .filter((task) => task.goalId === goal.id);
 
     for (const task of ready) {
+      // Multi-goal scheduling passes the pool's capacity: stop assigning instead of failing tasks.
+      if (this.params.hasWorkerCapacity && !this.params.hasWorkerCapacity()) break;
+      if (this.params.autonomyControls) {
+        const admission = admitTask(this.params.db, task, this.params.autonomyControls.quotas);
+        if (!admission.ok) {
+          if (!admission.terminal) break; // quota / pause: the task stays pending for a later tick
+          failTask(this.params.db, task.id, admission.reason, false);
+          appendAudit(this.params.db, { actor: "orchestrator", action: "admit_task", decision: "refused", taskId: task.id, goalId: task.goalId, outcome: admission.reason });
+          continue;
+        }
+      }
       try {
         const assignment = await this.matchTaskToAgent(task);
         assignTask(this.params.db, task.id, assignment.agentAddress);
@@ -608,41 +737,8 @@ export class Orchestrator {
       }
     }
 
-    await this.collectResults();
-
-    for (const event of this.pendingTaskResults) {
-      const taskRow = getTaskById(this.params.db, event.taskId);
-      if (!taskRow) {
-        continue;
-      }
-
-      if (event.result.success) {
-        try {
-          completeTask(this.params.db, taskRow.id, event.result);
-          counters.tasksCompleted += 1;
-
-          if (taskRow.assignedTo) {
-            this.params.agentTracker.updateStatus(taskRow.assignedTo, "healthy");
-          }
-        } catch (error) {
-          const err = normalizeError(error);
-          const taskNode = taskRowToTaskNode(taskRow);
-          await this.handleFailure(taskNode, err.message);
-          const latest = getTaskById(this.params.db, taskNode.id);
-          if (taskRow.status !== "failed" && latest?.status === "failed") {
-            counters.tasksFailed += 1;
-          }
-        }
-
-        continue;
-      }
-
-      const taskNode = taskRowToTaskNode(taskRow);
-      await this.handleFailure(taskNode, event.error ?? event.result.output);
-      const latest = getTaskById(this.params.db, taskNode.id);
-      if (taskRow.status !== "failed" && latest?.status === "failed") {
-        counters.tasksFailed += 1;
-      }
+    if (!opts.resultsProcessed) {
+      await this.processTaskResults(counters);
     }
 
     const progress = getGoalProgress(this.params.db, goal.id);
@@ -758,7 +854,7 @@ export class Orchestrator {
 
     updateGoalStatus(this.params.db, goal.id, "active");
 
-    decomposeGoal(this.params.db, goal.id, plannerOutputToTasks(goal.id, output));
+    decomposeGoal(this.params.db, goal.id, plannerOutputToTasks(goal.id, output).map((t) => ({ ...t, status: this.derivedStatus(t.status) })));
     this.persistPlannerOutput(goal.id, output, "replan");
 
     return {
@@ -883,7 +979,7 @@ export class Orchestrator {
     const rows = this.params.db.prepare(
       `SELECT name, address, status
        FROM children
-       WHERE status IN ('running', 'healthy')
+       WHERE status IN ('running', 'healthy') AND address LIKE 'local://%'
        ORDER BY created_at ASC`,
     ).all() as { name: string; address: string; status: string }[];
 
@@ -899,6 +995,7 @@ export class Orchestrator {
   }
 
   private async trySpawnAgent(task: TaskNode): Promise<AgentAssignment | null> {
+    this.params.leaseFence?.assertHeld(); // re-check right before the side effect (tick may have been long)
     if (this.params.config?.disableSpawn === true) {
       return null;
     }
@@ -930,21 +1027,8 @@ export class Orchestrator {
   }
 
   private async recallAgentCredits(): Promise<void> {
-    const children = this.params.db.prepare(
-      `SELECT address FROM children WHERE status IN ('running', 'healthy')`,
-    ).all() as { address: string }[];
-
-    for (const child of children) {
-      try {
-        await this.params.funding.recallCredits(child.address);
-      } catch (error) {
-        const err = normalizeError(error);
-        logger.warn("Failed to recall credits", {
-          address: child.address,
-          error: err.message,
-        });
-      }
-    }
+    // Zero-Spend guard: never initiate external credit movements automatically.
+    logger.info("Automatic credit recall disabled by Zero-Spend policy.");
   }
 
   private persistTodo(): void {
@@ -959,6 +1043,112 @@ export class Orchestrator {
     this.params.db.prepare(
       "INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, datetime('now'))",
     ).run(key, JSON.stringify(output));
+  }
+
+  private async tickMulti(counters: TickCounters): Promise<OrchestratorTickResult> {
+    const states = this.loadGoalStates();
+    await this.processTaskResults(counters);
+
+    const active = getActiveGoals(this.params.db);
+    const activeIds = new Set(active.map((goal) => goal.id));
+    for (const goalId of Object.keys(states)) {
+      if (!activeIds.has(goalId)) delete states[goalId];
+    }
+
+    // Round-robin: start after the goal served first last tick, so no goal starves.
+    const cursor = this.loadKv(ORCHESTRATOR_GOALS_CURSOR_KEY);
+    const startIndex = cursor ? (active.findIndex((goal) => goal.id === cursor) + 1) % Math.max(active.length, 1) : 0;
+    const order = [...active.slice(startIndex), ...active.slice(0, startIndex)];
+
+    for (const goal of order) {
+      this.params.leaseFence?.assertHeld();
+      if (this.goalOnlyAwaitsApproval(goal.id)) continue;
+      if (this.params.autonomyControls) {
+        // Kill switch and goals-per-hour quota: the goal is simply not advanced this tick.
+        if (isAutonomyPaused(this.params.db, goal.id)) continue;
+        if (!admitGoal(this.params.db, goal.id, this.params.autonomyControls.quotas)) continue;
+      }
+      let goalState: OrchestratorState = states[goal.id] ?? { ...DEFAULT_STATE, phase: "classifying", goalId: goal.id };
+      if (goalState.phase === "idle" || goalState.goalId !== goal.id) goalState = { ...goalState, phase: "classifying", goalId: goal.id };
+      try {
+        goalState = await this.runGoalPhase(goalState, counters);
+      } catch (error) {
+        if (isLeaseLostError(error)) throw error;
+        const err = normalizeError(error);
+        logger.error("Orchestrator goal step failed", err, { phase: goalState.phase, goalId: goal.id });
+        updateGoalStatus(this.params.db, goal.id, "failed");
+        goalState = { ...goalState, phase: "failed", failedError: err.message };
+      }
+      if (goalState.phase === "idle" || !goalState.goalId) delete states[goal.id];
+      else states[goal.id] = goalState;
+    }
+
+    this.saveGoalStates(states);
+    if (order.length > 0) this.saveKv(ORCHESTRATOR_GOALS_CURSOR_KEY, order[0].id);
+    const tracked = Object.values(states);
+    const summary: OrchestratorState = tracked.length > 0 ? { ...tracked[0] } : { ...DEFAULT_STATE };
+    this.saveState(summary);
+    this.persistTodo();
+
+    return {
+      phase: summary.phase,
+      tasksAssigned: counters.tasksAssigned,
+      tasksCompleted: counters.tasksCompleted,
+      tasksFailed: counters.tasksFailed,
+      goalsActive: active.length,
+      agentsActive: this.getActiveAgentCount(),
+    };
+  }
+
+  private async runGoalPhase(state: OrchestratorState, counters: TickCounters): Promise<OrchestratorState> {
+    switch (state.phase) {
+      case "classifying": return this.handleClassifyingPhase(state);
+      case "planning": return this.handlePlanningPhase(state);
+      case "plan_review": return this.handlePlanReviewPhase(state);
+      case "executing": return this.handleExecutingPhase(state, counters, { resultsProcessed: true });
+      case "replanning": return this.handleReplanningPhase(state);
+      case "complete": return this.handleCompletePhase(state);
+      case "failed": return this.handleFailedPhase(state);
+      default: return { ...state, phase: "classifying" };
+    }
+  }
+
+  /** True when every open task of the goal is waiting for a human approval (nothing to schedule). */
+  private goalOnlyAwaitsApproval(goalId: string): boolean {
+    const rows = this.params.db.prepare(
+      "SELECT status, COUNT(*) AS n FROM task_graph WHERE goal_id = ? AND status NOT IN ('completed','failed','cancelled') GROUP BY status",
+    ).all(goalId) as Array<{ status: string; n: number }>;
+    return rows.length > 0 && rows.every((row) => row.status === "awaiting_approval");
+  }
+
+  private loadGoalStates(): Record<string, OrchestratorState> {
+    const parsed = safeJsonParse(this.loadKv(ORCHESTRATOR_GOALS_KEY) ?? "");
+    const states: Record<string, OrchestratorState> = {};
+    if (!parsed || typeof parsed !== "object") return states;
+    for (const [goalId, raw] of Object.entries(parsed as Record<string, any>)) {
+      if (!raw || typeof raw !== "object") continue;
+      states[goalId] = {
+        phase: asPhase(raw.phase) ?? "classifying",
+        goalId,
+        replanCount: typeof raw.replanCount === "number" ? Math.max(0, Math.floor(raw.replanCount)) : 0,
+        failedTaskId: typeof raw.failedTaskId === "string" ? raw.failedTaskId : null,
+        failedError: typeof raw.failedError === "string" ? raw.failedError : null,
+      };
+    }
+    return states;
+  }
+
+  private saveGoalStates(states: Record<string, OrchestratorState>): void {
+    this.saveKv(ORCHESTRATOR_GOALS_KEY, JSON.stringify(states));
+  }
+
+  private loadKv(key: string): string | null {
+    const row = this.params.db.prepare("SELECT value FROM kv WHERE key = ?").get(key) as { value: string } | undefined;
+    return row?.value ?? null;
+  }
+
+  private saveKv(key: string, value: string): void {
+    this.params.db.prepare("INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, datetime('now'))").run(key, value);
   }
 
   private loadState(): OrchestratorState {

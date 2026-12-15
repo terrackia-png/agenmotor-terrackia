@@ -339,8 +339,7 @@ async function chatViaAnthropic(params: {
 
   const textContent = textBlocks
     .map((block: any) => String(block.text || ""))
-    .join("
-")
+    .join("\n")
     .trim();
 
   if (!textContent && !toolCalls?.length) {
@@ -385,8 +384,7 @@ function transformMessagesForAnthropic(
       // Merge consecutive user messages
       const last = transformed[transformed.length - 1];
       if (last && last.role === "user" && typeof last.content === "string") {
-        last.content = last.content + "
-" + msg.content;
+        last.content = last.content + "\n" + msg.content;
         continue;
       }
       transformed.push({
@@ -449,9 +447,7 @@ function transformMessagesForAnthropic(
   }
 
   return {
-    system: systemParts.length > 0 ? systemParts.join("
-
-") : undefined,
+    system: systemParts.length > 0 ? systemParts.join("\n\n") : undefined,
     messages: transformed,
   };
 }

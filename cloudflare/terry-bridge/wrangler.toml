@@ -1,0 +1,14 @@
+name = "terry-agenmotor-bridge"
+main = "src/index.ts"
+compatibility_date = "2026-12-03"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "TERRY_RELAY"
+class_name = "TerryRelayDurableObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TerryRelayDurableObject"]
+
+# No public Agenmotor origin or deployment required. Connector is opt-in.

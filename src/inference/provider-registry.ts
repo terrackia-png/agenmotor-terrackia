@@ -55,16 +55,16 @@ const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
-    preferredProvider: "openai",
-    fallbackOrder: ["groq", "together"],
+    preferredProvider: "local",
+    fallbackOrder: [],
   },
   fast: {
-    preferredProvider: "groq",
-    fallbackOrder: ["openai", "together", "local"],
+    preferredProvider: "local",
+    fallbackOrder: [],
   },
   cheap: {
-    preferredProvider: "groq",
-    fallbackOrder: ["together", "local", "openai"],
+    preferredProvider: "local",
+    fallbackOrder: [],
   },
 };
 
@@ -112,7 +112,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 500,
     maxTokensPerMinute: 2_000_000,
     priority: 1,
-    enabled: true,
+    enabled: false,
   },
   {
     id: "groq",
@@ -157,7 +157,7 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
     maxRequestsPerMinute: 14400,
     maxTokensPerMinute: 500000,
     priority: 2,
-    enabled: true,
+    enabled: false,
   },
   {
     id: "together",
@@ -206,37 +206,18 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
   },
   {
     id: "local",
-    name: "Local (Ollama/vLLM)",
-    baseUrl: "http://localhost:11434/v1",
-    apiKeyEnvVar: "LOCAL_API_KEY",
+    name: "Local llama.cpp (Qwen3-Coder)",
+    baseUrl: process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1",
+    apiKeyEnvVar: "QWEN_API_KEY",
     models: [
-      {
-        id: "llama3.3:70b",
-        tier: "fast",
-        contextWindow: 131072,
-        maxOutputTokens: 8192,
-        costPerInputToken: 0,
-        costPerOutputToken: 0,
-        supportsTools: true,
-        supportsVision: false,
-        supportsStreaming: true,
-      },
-      {
-        id: "llama3.1:8b",
-        tier: "cheap",
-        contextWindow: 131072,
-        maxOutputTokens: 4096,
-        costPerInputToken: 0,
-        costPerOutputToken: 0,
-        supportsTools: true,
-        supportsVision: false,
-        supportsStreaming: true,
-      },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "reasoning", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "fast", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "cheap", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
     ],
     maxRequestsPerMinute: 100,
     maxTokensPerMinute: 200000,
-    priority: 10,
-    enabled: false,
+    priority: 1,
+    enabled: true,
   },
 ];
 
@@ -244,6 +225,7 @@ export class ProviderRegistry {
   private readonly providers: ProviderConfig[];
   private readonly tierDefaults: Record<ModelTier, TierDefault>;
   private readonly disablements = new Map<string, ProviderDisablement>();
+  private localOnly = false;
   private readonly emergencyStopCredits: number;
 
   constructor(
@@ -260,6 +242,120 @@ export class ProviderRegistry {
       cheap: normalizeTierDefault(tierDefaults.cheap, DEFAULT_TIER_DEFAULTS.cheap),
     };
     this.emergencyStopCredits = emergencyStopCredits;
+  }
+
+  configureQwenLocalOnly(): void {
+    const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
+    const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
+    let parsedBaseUrl: URL;
+    try {
+      parsedBaseUrl = new URL(configuredBaseUrl);
+    } catch {
+      throw new Error("QWEN_BASE_URL must be a valid loopback URL (localhost, 127.0.0.1, or ::1).");
+    }
+    const hostname = parsedBaseUrl.hostname.toLowerCase();
+    const isLoopback = hostname === "localhost" || hostname === "127.0.0.1"
+      || hostname === "[::1]" || hostname === "::1";
+    const basePath = parsedBaseUrl.pathname.replace(/\/+$/, "");
+    if (!isLoopback || !["http:", "https:"].includes(parsedBaseUrl.protocol)
+      || parsedBaseUrl.username || parsedBaseUrl.password
+      || parsedBaseUrl.search || parsedBaseUrl.hash
+      || (basePath !== "" && basePath !== "/v1")) {
+      throw new Error("QWEN_BASE_URL must use HTTP(S) on localhost, 127.0.0.1, or ::1 with no credentials, query, or custom path.");
+    }
+    parsedBaseUrl.pathname = "/v1";
+    const baseUrl = parsedBaseUrl.toString().replace(/\/$/, "");
+
+    let local = this.providers.find((provider) => provider.id === "local");
+    if (!local) {
+      local = {
+        id: "local",
+        name: "Local llama.cpp (Qwen3-Coder)",
+        baseUrl,
+        apiKeyEnvVar: "QWEN_API_KEY",
+        models: [],
+        maxRequestsPerMinute: 100,
+        maxTokensPerMinute: 200000,
+        priority: 0,
+        enabled: true,
+      };
+      this.providers.push(local);
+    }
+
+    local.name = "Local llama.cpp (Qwen3-Coder)";
+    local.baseUrl = baseUrl;
+    local.apiKeyEnvVar = "QWEN_API_KEY";
+    local.priority = 0;
+    local.enabled = true;
+    local.models = (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+      id: modelId,
+      tier,
+      contextWindow: 8192,
+      maxOutputTokens: 4096,
+      costPerInputToken: 0,
+      costPerOutputToken: 0,
+      supportsTools: true,
+      supportsVision: false,
+      supportsStreaming: true,
+    }));
+
+    for (const provider of this.providers) {
+      if (provider.id !== "local") {
+        provider.enabled = false;
+      }
+    }
+
+    this.tierDefaults.reasoning = { preferredProvider: "local", fallbackOrder: [] };
+    this.tierDefaults.fast = { preferredProvider: "local", fallbackOrder: [] };
+    this.tierDefaults.cheap = { preferredProvider: "local", fallbackOrder: [] };
+    this.localOnly = true;
+  }
+
+  /**
+   * Local-only mode: append another LOCAL OpenAI-compatible server (already validated as loopback by
+   * the caller) as an ordered fallback for every tier. Cost is always 0. Refused outside local-only
+   * mode so a fallback can never sit next to a paid/cloud provider.
+   */
+  addLocalFallbackProvider(id: string, baseUrl: string, modelId: string): void {
+    if (!this.localOnly) throw new Error("addLocalFallbackProvider requires local-only mode (configureQwenLocalOnly first)");
+    if (this.providers.some((provider) => provider.id === id)) throw new Error(`provider '${id}' already exists`);
+    const priority = 1 + this.providers.filter((provider) => provider.id.startsWith("local")).length;
+    this.providers.push({
+      id,
+      name: `Local fallback ${id}`,
+      baseUrl,
+      apiKeyEnvVar: "QWEN_API_KEY",
+      models: (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+        id: modelId,
+        tier,
+        contextWindow: 8192,
+        maxOutputTokens: 4096,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsStreaming: true,
+      })),
+      maxRequestsPerMinute: 100,
+      maxTokensPerMinute: 200000,
+      priority,
+      enabled: true,
+    });
+    for (const tier of ["reasoning", "fast", "cheap"] as ModelTier[]) {
+      this.tierDefaults[tier] = { ...this.tierDefaults[tier], fallbackOrder: [...this.tierDefaults[tier].fallbackOrder, id] };
+    }
+  }
+
+  isLocalOnly(): boolean {
+    return this.localOnly;
+  }
+
+  /** Configured (enabled-flag) providers with their first model id, regardless of temporary disablements. */
+  listConfiguredProviders(): Array<{ id: string; baseUrl: string; modelId: string | undefined }> {
+    return this.providers
+      .filter((provider) => provider.enabled)
+      .sort((a, b) => a.priority - b.priority)
+      .map((provider) => ({ id: provider.id, baseUrl: provider.baseUrl, modelId: provider.models[0]?.id }));
   }
 
   overrideBaseUrl(providerId: string, baseUrl: string): void {
@@ -467,9 +563,15 @@ export class ProviderRegistry {
 
   private buildResolvedModel(provider: ProviderConfig, model: ModelConfig): ResolvedModel {
     const apiKey = this.resolveApiKey(provider);
+    const isLocalProvider = provider.id === "local";
+    const configuredTimeout = Number(process.env.QWEN_REQUEST_TIMEOUT_MS);
+    const localTimeout = Number.isFinite(configuredTimeout) && configuredTimeout >= 1_000
+      ? Math.min(Math.floor(configuredTimeout), 600_000)
+      : 120_000;
     const client = new OpenAI({
       apiKey,
       baseURL: provider.baseUrl,
+      ...(isLocalProvider ? { timeout: localTimeout, maxRetries: 0 } : {}),
     });
 
     return {
@@ -527,6 +629,13 @@ export class ProviderRegistry {
   }
 
   private assertEmergencyPolicy(): void {
+    // Local-only inference has no external compute spend and must remain
+    // available even when Conway credits are low or exhausted.
+    const enabledProviders = this.providers.filter((provider) => provider.enabled);
+    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local")) {
+      return;
+    }
+
     const rawCredits = process.env.AUTOMATON_CREDITS_BALANCE;
     if (!rawCredits) {
       return;

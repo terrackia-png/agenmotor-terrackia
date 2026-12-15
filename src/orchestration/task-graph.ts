@@ -14,6 +14,7 @@ import type { GoalRow, TaskGraphRow } from "../state/database.js";
 
 export type TaskStatus =
   | "pending"
+  | "awaiting_approval"
   | "assigned"
   | "running"
   | "completed"
@@ -533,7 +534,7 @@ function resolveInitialTaskStatus(
     return requestedStatus;
   }
 
-  if (requestedStatus === "assigned" || requestedStatus === "running") {
+  if (requestedStatus === "awaiting_approval" || requestedStatus === "assigned" || requestedStatus === "running") {
     return requestedStatus;
   }
 
@@ -697,4 +698,35 @@ function resolveReference(reference: string | null | undefined, map: Map<string,
   }
 
   return map.get(reference) ?? reference;
+}
+
+/**
+ * Crash recovery for the single-process runtime. Call once at boot, before any
+ * worker is started: any task still 'assigned'/'running' belonged to a process
+ * that no longer exists (e.g. kill -9). Retry when retries remain, otherwise
+ * mark failed. 'awaiting_approval' is never touched (human gate stays closed).
+ */
+export function recoverOrphanedTasks(db: Database): { retried: string[]; failed: string[] } {
+  const rows = db.prepare(
+    "SELECT id, agent_role AS agentRole FROM task_graph WHERE status IN ('assigned','running')",
+  ).all() as Array<{ id: string; agentRole: string | null }>;
+  const retried: string[] = [];
+  const failed: string[] = [];
+  const hasProtectedActions = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'protected_actions'").get());
+  for (const { id, agentRole } of rows) {
+    if (agentRole === "protected_action") {
+      // A protected action interrupted mid-execution is never re-run nor handed to a worker:
+      // its one-use approval is already spent, so a NEW human approval is required.
+      failTask(db, id, "Interrupted: the runtime restarted during a protected action; a new approval is required.", false);
+      if (hasProtectedActions) {
+        db.prepare("UPDATE protected_actions SET status = 'failed', result = 'INTERRUPTED_BY_RESTART' WHERE node_task_id = ? AND status IN ('awaiting_approval','executing')").run(id);
+      }
+      failed.push(id);
+      continue;
+    }
+    failTask(db, id, "Interrupted: the Agenmotor runtime restarted while this task was in progress.", true);
+    const after = getTaskById(db, id);
+    (after?.status === "failed" ? failed : retried).push(id);
+  }
+  return { retried, failed };
 }

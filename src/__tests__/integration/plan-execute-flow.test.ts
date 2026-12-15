@@ -104,7 +104,7 @@ function makeMocks() {
       id: "msg-1",
       type: "task_assignment",
       from: "0xparent",
-      to: "0xchild",
+      to: "local://child",
       goalId: null,
       taskId: null,
       content: "{}",
@@ -144,7 +144,7 @@ function makeTaskResultInboxEntry(goalId: string, taskId: string) {
     message: {
       id: "m1",
       type: "task_result",
-      from: "0xchild",
+      from: "local://child",
       to: "0xparent",
       goalId,
       taskId,
@@ -265,7 +265,7 @@ describe("integration/plan-execute-flow", () => {
 
       // Provide an idle agent so task assignment succeeds
       mocks.agentTracker.getIdle.mockReturnValue([
-        { address: "0xchild", name: "Worker", role: "generalist", status: "healthy" },
+        { address: "local://child", name: "Worker", role: "generalist", status: "healthy" },
       ]);
 
       // First tick: assigns the task (inbox empty)
@@ -275,7 +275,7 @@ describe("integration/plan-execute-flow", () => {
 
       // Verify task was assigned
       const tasks = getTasksForGoal(db, goalId);
-      expect(tasks[0].assigned_to).toBe("0xchild");
+      expect(tasks[0].assigned_to).toBe("local://child");
 
       // Second tick: process task result
       mocks.messaging.processInbox.mockResolvedValue([
@@ -302,7 +302,7 @@ describe("integration/plan-execute-flow", () => {
       setState(db, { phase: "executing", goalId, replanCount: 0, failedTaskId: null, failedError: null });
 
       mocks.agentTracker.getIdle.mockReturnValue([
-        { address: "0xchild", name: "Worker", role: "generalist", status: "healthy" },
+        { address: "local://child", name: "Worker", role: "generalist", status: "healthy" },
       ]);
 
       // Return a failed task result
@@ -312,7 +312,7 @@ describe("integration/plan-execute-flow", () => {
           message: {
             id: "m2",
             type: "task_result",
-            from: "0xchild",
+            from: "local://child",
             to: "0xparent",
             goalId,
             taskId,
@@ -370,7 +370,7 @@ describe("integration/plan-execute-flow", () => {
       setState(db, { phase: "executing", goalId, replanCount: 3, failedTaskId: null, failedError: null });
 
       mocks.agentTracker.getIdle.mockReturnValue([
-        { address: "0xchild", name: "Worker", role: "generalist", status: "healthy" },
+        { address: "local://child", name: "Worker", role: "generalist", status: "healthy" },
       ]);
 
       // Return a failed task result
@@ -380,7 +380,7 @@ describe("integration/plan-execute-flow", () => {
           message: {
             id: "m3",
             type: "task_result",
-            from: "0xchild",
+            from: "local://child",
             to: "0xparent",
             goalId,
             taskId,

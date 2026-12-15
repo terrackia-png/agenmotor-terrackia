@@ -43,7 +43,31 @@ const ORIGINAL_ENV = { ...process.env };
 const BASE_MESSAGES: ChatMessage[] = [{ role: "user", content: "hello" }];
 
 function createDefaultRegistry(): ProviderRegistry {
-  return ProviderRegistry.fromConfig("/tmp/definitely-missing-provider-config.json");
+  const model = (id: string, tier: "reasoning" | "fast" | "cheap", costPerInputToken = 1, costPerOutputToken = 1) => ({
+    id, tier, contextWindow: 128_000, maxOutputTokens: 8_192,
+    costPerInputToken, costPerOutputToken,
+    supportsTools: true, supportsVision: false, supportsStreaming: true,
+  });
+  const provider = (id: string, priority: number, enabled: boolean, models: ReturnType<typeof model>[]) => ({
+    id, name: id, baseUrl: `https://${id}.example/v1`, apiKeyEnvVar: `${id.toUpperCase()}_API_KEY`,
+    models, maxRequestsPerMinute: 100, maxTokensPerMinute: 100_000, priority, enabled,
+  });
+  const providers = [
+    provider("openai", 1, true, [
+      model("gpt-4.1", "reasoning", 2, 8), model("gpt-4.1-mini", "fast", 0.4, 1.6), model("gpt-4.1-nano", "cheap", 0.1, 0.4),
+    ]),
+    provider("groq", 2, true, [
+      model("llama-3.3-70b-versatile", "reasoning", 0.2, 0.2),
+      model("llama-3.3-70b-versatile", "fast", 0.2, 0.2),
+      model("llama-3.1-8b-instant", "cheap", 0.05, 0.08),
+    ]),
+    
+  ];
+  return new ProviderRegistry(providers, {
+    reasoning: { preferredProvider: "openai", fallbackOrder: ["groq"] },
+    fast: { preferredProvider: "groq", fallbackOrder: ["openai"] },
+    cheap: { preferredProvider: "groq", fallbackOrder: ["openai"] },
+  });
 }
 
 function createClient(registry = createDefaultRegistry()): UnifiedInferenceClient {
