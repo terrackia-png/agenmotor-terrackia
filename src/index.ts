@@ -26,6 +26,7 @@ import type { LocalWorkerPool } from "./orchestration/local-worker.js";
 import { AssistantGateway } from "./assistant/gateway.js";
 import { TerryBridge } from "./orchestration/terry-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
+import { checkBrainModel, resolveBrainConfig, type BrainConfig } from "./inference/brain-config.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { checkLocalProviderHealth, parseLocalFallbacks, registerLocalFallbacks } from "./inference/local-fallback.js";
 import { loadSkills } from "./skills/loader.js";
@@ -197,6 +198,30 @@ async function run(): Promise<void> {
   // Local-only mode is explicit and must be detected before first-run setup.
   const localOnly = isLocalOnlyMode();
   logger.info(`Autonomy mode: ${getAutonomyMode()} (AUTONOMY_MODE; default supervised)`);
+
+  // E3.1: TERRY's brain is configured by role and there is no default model. Refuse to start
+  // (before touching the database) when it is missing, is Qwen3-Coder, is not loopback, or the
+  // server lists other model ids. An unreachable server is only a warning: llama-server may start later.
+  let brain: BrainConfig;
+  try {
+    brain = resolveBrainConfig();
+  } catch (error) {
+    logger.error(`Cannot start: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+  const brainCheck = await checkBrainModel(brain);
+  if (brainCheck.status === "mismatch") {
+    logger.error(
+      `Cannot start: TERRY_BRAIN_MODEL='${brain.model}' is not served by ${brain.baseUrl}/models `
+      + `(available: ${brainCheck.available.join(", ") || "none"}). Set TERRY_BRAIN_MODEL to one of those ids.`,
+    );
+    process.exit(1);
+  }
+  if (brainCheck.status === "unreachable") {
+    logger.warn(`TERRY brain at ${brain.baseUrl} is not reachable yet (${brainCheck.reason}); model id not verified.`);
+  } else {
+    logger.info(`TERRY brain: ${brain.model} at ${brain.baseUrl} (brain-local).`);
+  }
 
   // Load config — local-only first run creates a local profile without Conway provisioning.
   let config = loadConfig();

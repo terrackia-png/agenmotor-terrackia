@@ -1,5 +1,9 @@
 import fs from "node:fs";
 import OpenAI from "openai";
+import { DEFAULT_BRAIN_BASE_URL, resolveBrainConfig } from "./brain-config.js";
+
+/** Placeholder until resolveBrainConfig() runs: there is no default brain model (E3.1). */
+const UNCONFIGURED_BRAIN_MODEL = "terry-brain-model-not-configured";
 
 export type ModelTier = "reasoning" | "fast" | "cheap";
 
@@ -206,13 +210,13 @@ const DEFAULT_PROVIDERS: ProviderConfig[] = [
   },
   {
     id: "local",
-    name: "Local llama.cpp (Qwen3-Coder)",
-    baseUrl: process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1",
+    name: "Local llama.cpp (TERRY brain)",
+    baseUrl: DEFAULT_BRAIN_BASE_URL,
     apiKeyEnvVar: "QWEN_API_KEY",
     models: [
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "reasoning", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "fast", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
-      { id: process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", tier: "cheap", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: UNCONFIGURED_BRAIN_MODEL, tier: "reasoning", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: UNCONFIGURED_BRAIN_MODEL, tier: "fast", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
+      { id: UNCONFIGURED_BRAIN_MODEL, tier: "cheap", contextWindow: 8192, maxOutputTokens: 4096, costPerInputToken: 0, costPerOutputToken: 0, supportsTools: true, supportsVision: false, supportsStreaming: true },
     ],
     maxRequestsPerMinute: 100,
     maxTokensPerMinute: 200000,
@@ -244,35 +248,21 @@ export class ProviderRegistry {
     this.emergencyStopCredits = emergencyStopCredits;
   }
 
-  configureQwenLocalOnly(): void {
-    const modelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
-    const configuredBaseUrl = process.env.QWEN_BASE_URL || "http://127.0.0.1:8080/v1";
-    let parsedBaseUrl: URL;
-    try {
-      parsedBaseUrl = new URL(configuredBaseUrl);
-    } catch {
-      throw new Error("QWEN_BASE_URL must be a valid loopback URL (localhost, 127.0.0.1, or ::1).");
-    }
-    const hostname = parsedBaseUrl.hostname.toLowerCase();
-    const isLoopback = hostname === "localhost" || hostname === "127.0.0.1"
-      || hostname === "[::1]" || hostname === "::1";
-    const basePath = parsedBaseUrl.pathname.replace(/\/+$/, "");
-    if (!isLoopback || !["http:", "https:"].includes(parsedBaseUrl.protocol)
-      || parsedBaseUrl.username || parsedBaseUrl.password
-      || parsedBaseUrl.search || parsedBaseUrl.hash
-      || (basePath !== "" && basePath !== "/v1")) {
-      throw new Error("QWEN_BASE_URL must use HTTP(S) on localhost, 127.0.0.1, or ::1 with no credentials, query, or custom path.");
-    }
-    parsedBaseUrl.pathname = "/v1";
-    const baseUrl = parsedBaseUrl.toString().replace(/\/$/, "");
+  /**
+   * brain-local profile: every tier goes to TERRY's brain on loopback (TERRY_BRAIN_BASE_URL /
+   * TERRY_BRAIN_MODEL, see brain-config.ts). Throws BrainConfigError when the model is missing,
+   * is a Qwen3-Coder model, or the URL is not loopback.
+   */
+  configureQwenLocalOnly(env: NodeJS.ProcessEnv = process.env): void {
+    const { baseUrl, model: modelId, apiKeyEnvVar } = resolveBrainConfig(env);
 
     let local = this.providers.find((provider) => provider.id === "local");
     if (!local) {
       local = {
         id: "local",
-        name: "Local llama.cpp (Qwen3-Coder)",
+        name: "Local llama.cpp (TERRY brain)",
         baseUrl,
-        apiKeyEnvVar: "QWEN_API_KEY",
+        apiKeyEnvVar,
         models: [],
         maxRequestsPerMinute: 100,
         maxTokensPerMinute: 200000,
@@ -282,9 +272,9 @@ export class ProviderRegistry {
       this.providers.push(local);
     }
 
-    local.name = "Local llama.cpp (Qwen3-Coder)";
+    local.name = "Local llama.cpp (TERRY brain)";
     local.baseUrl = baseUrl;
-    local.apiKeyEnvVar = "QWEN_API_KEY";
+    local.apiKeyEnvVar = apiKeyEnvVar;
     local.priority = 0;
     local.enabled = true;
     local.models = (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
@@ -366,42 +356,9 @@ export class ProviderRegistry {
   }
 
   static fromConfig(configPath: string): ProviderRegistry {
-    // When Kaggle Qwen credentials are present, route every tier exclusively
-    // to that OpenAI-compatible endpoint. No paid-provider fallback is enabled.
-    const qwenBaseUrl = process.env.QWEN_BASE_URL;
-    const qwenApiKey = process.env.QWEN_API_KEY;
-    if (qwenBaseUrl && qwenApiKey) {
-      const modelId = process.env.QWEN_MODEL || "qwen3-30b-a3b";
-      const qwenModel = (tier: ModelTier): ModelConfig => ({
-        id: modelId,
-        tier,
-        contextWindow: 8192,
-        maxOutputTokens: 2048,
-        costPerInputToken: 0,
-        costPerOutputToken: 0,
-        supportsTools: true,
-        supportsVision: false,
-        supportsStreaming: true,
-      });
-      const qwenProvider: ProviderConfig = {
-        id: "qwen",
-        name: "Qwen (Kaggle T4)",
-        baseUrl: qwenBaseUrl.replace(/\/$/, "").endsWith("/v1") ? qwenBaseUrl.replace(/\/$/, "") : `${qwenBaseUrl.replace(/\/$/, "")}/v1`,
-        apiKeyEnvVar: "QWEN_API_KEY",
-        models: [qwenModel("reasoning"), qwenModel("fast"), qwenModel("cheap")],
-        maxRequestsPerMinute: 60,
-        maxTokensPerMinute: 100000,
-        priority: 1,
-        enabled: true,
-      };
-      const qwenDefaults: Record<ModelTier, TierDefault> = {
-        reasoning: { preferredProvider: "qwen", fallbackOrder: [] },
-        fast: { preferredProvider: "qwen", fallbackOrder: [] },
-        cheap: { preferredProvider: "qwen", fallbackOrder: [] },
-      };
-      return new ProviderRegistry([qwenProvider], qwenDefaults, DEFAULT_EMERGENCY_STOP_CREDITS);
-    }
-
+    // E3.1: no implicit remote routing. The old branch that sent every tier to a non-loopback
+    // "Qwen (Kaggle T4)" endpoint whenever QWEN_BASE_URL + QWEN_API_KEY were set is gone;
+    // brain-local is the default (configureQwenLocalOnly) and brain-kaggle arrives in E3.4.
     let providers = DEFAULT_PROVIDERS.map((provider) => deepCloneProvider(provider));
     let tierDefaults = DEFAULT_TIER_DEFAULTS;
     let emergencyStopCredits = DEFAULT_EMERGENCY_STOP_CREDITS;

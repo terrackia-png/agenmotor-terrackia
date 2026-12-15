@@ -64,6 +64,7 @@ import { EventStream } from "../memory/event-stream.js";
 import { consumePerceptionContext } from "../assistant/perception.js";
 import { KnowledgeStore } from "../memory/knowledge-store.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { resolveBrainConfig } from "../inference/brain-config.js";
 
 const logger = createLogger("loop");
 const MAX_TOOL_CALLS_PER_TURN = 10;
@@ -108,7 +109,6 @@ export async function runAgentLoop(
   // only locally safe tools plus operations routed through the one-use human approval ledger.
   const tools = selectTerryTools(allTools, { localOnly, mode: getAutonomyMode() });
   // The main agent, orchestrator, local workers, and assistant API share one Qwen-only client.
-  const qwenModelId = process.env.QWEN_MODEL || "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf";
   const qwenToolInference: InferenceClient = {
     chat: async (messages, options) => {
       const result = await unifiedInference.chat({
@@ -134,7 +134,8 @@ export async function runAgentLoop(
     setLowComputeMode: (_enabled: boolean) => {
       // The main loop selects the local Qwen tier from agent state and credits.
     },
-    getDefaultModel: () => qwenModelId,
+    // No default model (E3.1): TERRY_BRAIN_MODEL, validated at startup by index.ts.
+    getDefaultModel: () => resolveBrainConfig().model,
   };
   const toolContext: ToolContext = {
     identity,
