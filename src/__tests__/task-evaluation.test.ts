@@ -174,3 +174,53 @@ describe("TaskEvaluator (C4)", () => {
     expect(getTaskEvaluation(db, "k1")?.decision).toBe("accepted");
   });
 });
+
+describe("Orchestrator and contract tasks (E4.3)", () => {
+  async function setup(withContract: boolean) {
+    const { createInMemoryDb } = await import("./orchestration/test-db.js");
+    const { MIGRATION_V4 } = await import("../state/schema.js");
+    const { Orchestrator } = await import("../orchestration/orchestrator.js");
+    const { ColonyMessaging } = await import("../orchestration/messaging.js");
+    const db = createInMemoryDb();
+    db.exec(MIGRATION_V4);
+    ensureTaskContractTables(db as any);
+    db.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES ('g', 'g', 'd', 'active', datetime('now'))").run();
+    const failure = JSON.stringify({ success: false, output: "budget_exceeded: 900 tokens used > budget.maxTokens 50", artifacts: [], costCents: 0, duration: 0, failureReason: "budget_exceeded" });
+    db.prepare("INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, result, retry_count, created_at) VALUES ('t1', 'g', 't', 'd', 'failed', 'generalist', ?, 0, datetime('now'))").run(failure);
+    if (withContract) insertTaskContract(db as any, "t1", parseTaskContract({ riskClass: 1, budget: { maxTokens: 50 } })!);
+    const evaluator = vi.fn();
+    const automataDb = { raw: db, getIdentity: () => "0x1234", getChildren: () => [], getUnprocessedInboxMessages: () => [], markInboxMessageProcessed: () => {} } as any;
+    const orc = new Orchestrator({
+      db,
+      agentTracker: { getIdle: () => [], getBestForTask: () => null, updateStatus: vi.fn(), register: vi.fn() } as any,
+      funding: { fundChild: vi.fn(), recallCredits: vi.fn(), getBalance: vi.fn() } as any,
+      messaging: new ColonyMessaging({ deliver: vi.fn(), getRecipients: () => [] } as any, automataDb),
+      inference: { chat: vi.fn(async () => { throw new Error("planner not needed"); }) } as any,
+      identity: { name: "t", address: "0x1234" } as any,
+      isWorkerAlive: () => true,
+      config: { spawnAgent: vi.fn(() => null) },
+      requireApprovalForDerivedTasks: true,
+      resultEvaluator: evaluator,
+    });
+    return { db, orc, evaluator };
+  }
+
+  it("a failed contract task (budget exceeded) is not replanned or re-queued; the evaluator hook runs every tick", async () => {
+    const { db, orc, evaluator } = await setup(true);
+    for (let i = 0; i < 6; i++) await orc.tick();
+    const t1 = db.prepare("SELECT status, result, retry_count AS retryCount FROM task_graph WHERE id = 't1'").get() as any;
+    expect(t1.status).toBe("failed");
+    expect(JSON.parse(t1.result).failureReason).toBe("budget_exceeded");
+    expect(db.prepare("SELECT COUNT(*) AS n FROM task_graph").get()).toEqual({ n: 1 });
+    expect(evaluator).toHaveBeenCalledTimes(6);
+    // Nothing left to run: the goal is closed; the escalation lives in task_evaluations.
+    expect((db.prepare("SELECT status FROM goals WHERE id = 'g'").get() as any).status).toBe("completed");
+  });
+
+  it("a failed legacy task still follows the existing replanning path (unchanged)", async () => {
+    const { db, orc } = await setup(false);
+    for (let i = 0; i < 6; i++) await orc.tick();
+    const t1 = db.prepare("SELECT status FROM task_graph WHERE id = 't1'").get() as any;
+    expect(t1.status).not.toBe("failed");
+  });
+});
