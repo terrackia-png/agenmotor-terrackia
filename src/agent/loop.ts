@@ -193,6 +193,8 @@ export async function runAgentLoop(
           return {
             content: response.content ?? "",
             toolCalls: response.toolCalls,
+            // E4.1: token usage feeds the task budget (budget.maxTokens).
+            usage: response.usage,
           };
         },
       };

@@ -12,13 +12,15 @@
 
 import { ulid } from "ulid";
 import { exec as execCb } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants as fsConstants, promises as fs, realpathSync } from "node:fs";
 import path from "node:path";
 import { createLogger } from "../observability/logger.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { MAX_BRAIN_WAITS, completeTask, failTask, requeueForUnavailableBrain, resumeTasksWaitingForBrain } from "./task-graph.js";
 import { InferenceUnavailableError, inferenceUnavailableReason } from "../inference/availability.js";
-import type { TaskNode, TaskResult } from "./task-graph.js";
+import type { TaskEvidence, TaskFailureReason, TaskNode, TaskResult } from "./task-graph.js";
+import { getTaskContract, type ExecutionScope, type StoredTaskContract } from "./task-contract.js";
 import type { Database } from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
 import { isWorkerExecutionEnabled } from "../runtime/local-mode.js";
@@ -46,7 +48,7 @@ function truncateOutput(text: string, maxLen: number): string {
   return text.slice(0, maxLen) + `\n[TRUNCATED: ${text.length - maxLen} chars omitted]`;
 }
 
-function localExec(command: string, timeoutMs: number, signal?: AbortSignal, env?: NodeJS.ProcessEnv): Promise<{ stdout: string; stderr: string }> {
+function localExec(command: string, timeoutMs: number, signal?: AbortSignal, env?: NodeJS.ProcessEnv): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error("Worker execution aborted"));
@@ -64,7 +66,8 @@ function localExec(command: string, timeoutMs: number, signal?: AbortSignal, env
         reject(error);
         return;
       }
-      resolve({ stdout: stdout ?? "", stderr: stderr ?? "" });
+      const code = (error as { code?: unknown } | null)?.code;
+      resolve({ stdout: stdout ?? "", stderr: stderr ?? "", exitCode: error ? (typeof code === "number" ? code : 1) : 0 });
     });
     const onAbort = () => proc.kill();
     if (signal?.aborted) onAbort();
@@ -361,7 +364,24 @@ interface WorkerInferenceClient {
     temperature?: number;
     responseFormat?: { type: string };
     signal?: AbortSignal;
-  }): Promise<{ content: string; toolCalls?: unknown[] }>;
+  }): Promise<{ content: string; toolCalls?: unknown[]; usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number } }>;
+}
+
+/**
+ * E4.1: tools the worker gets for each executionScope of a C1+ contract. Legacy tasks (no contract)
+ * keep every tool. 'external' is refused at submission (DECISIONES 8); if it ever reaches a worker
+ * it gets the narrowest set.
+ */
+const PEER_TOOLS = ["send_message", "list_workers", "read_messages", "task_done"];
+export const SCOPE_TOOLS: Record<ExecutionScope, readonly string[]> = {
+  local_analysis: PEER_TOOLS,
+  local_read: ["read_file", ...PEER_TOOLS],
+  local_write: ["exec", "write_file", "read_file", ...PEER_TOOLS],
+  external: PEER_TOOLS,
+};
+
+function emptyEvidence(): TaskEvidence {
+  return { checks: [], files: [], tokens: { input: 0, output: 0, total: 0 }, turns: 0, toolCalls: 0 };
 }
 
 interface LocalWorkerConfig {
@@ -572,7 +592,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
           taskId: task.id,
         });
         try {
-          this.markTaskFailed(task.id, `Worker crashed: ${error instanceof Error ? error.message : String(error)}`, true);
+          this.markTaskFailed(task.id, `Worker crashed: ${error instanceof Error ? error.message : String(error)}`, true, { failureReason: "worker_crash" });
         } catch { /* task may already be in terminal state */ }
       })
       .finally(() => {
@@ -741,8 +761,13 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     if (resumed.length > 0) logger.info(`TERRY brain is back: ${resumed.length} task(s) resumed from waiting_brain.`);
   }
 
-  private markTaskFailed(taskId: string, error: string, shouldRetry: boolean): void {
-    failTask(this.config.db, taskId, error, shouldRetry);
+  private markTaskFailed(
+    taskId: string,
+    error: string,
+    shouldRetry: boolean,
+    details: { failureReason?: TaskFailureReason; evidence?: TaskEvidence } = {},
+  ): void {
+    failTask(this.config.db, taskId, error, shouldRetry, details);
     this.notifyTaskState(taskId, "failed", error);
   }
 
@@ -751,7 +776,28 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     const maxTurns = this.autonomous ? Math.min(configuredTurns, this.quotas.maxTurnsPerTask) : configuredTurns;
     const repeats = this.autonomous ? new RepeatDetector(this.quotas.maxRepeatedToolCalls) : undefined;
     let toolCallCount = 0;
-    const tools = this.buildWorkerTools(workerId, task.id, signal);
+    // E4.1: C1+ contract (null = legacy task: every tool, legacy timeout, no token budget).
+    const contract: StoredTaskContract | null = getTaskContract(this.config.db, task.id);
+    // E4.2: evidence collected while the worker runs; attached to the result (success or failure).
+    const evidence = emptyEvidence();
+    const allowedTools = contract ? SCOPE_TOOLS[contract.executionScope] : null;
+    const tools = this.buildWorkerTools(workerId, task.id, signal, evidence)
+      .filter((t) => !allowedTools || allowedTools.includes(t.name));
+    const fail = (error: string, shouldRetry: boolean, failureReason: TaskFailureReason) =>
+      this.markTaskFailed(task.id, error, shouldRetry, { failureReason, evidence });
+    // E4.1: the budget is a hard limit. Exceeding it fails the task with no retry; nothing is sent to
+    // another provider or model (there is no fallback path here).
+    const budgetExceeded = (): string | null => {
+      if (!contract) return null;
+      if (evidence.tokens.total > contract.budget.maxTokens) {
+        return `budget_exceeded: ${evidence.tokens.total} tokens used > budget.maxTokens ${contract.budget.maxTokens}`;
+      }
+      const elapsedMs = Date.now() - startedAt;
+      if (elapsedMs > contract.budget.maxMinutes * 60_000) {
+        return `budget_exceeded: ${Math.round(elapsedMs / 1000)} s elapsed > budget.maxMinutes ${contract.budget.maxMinutes}`;
+      }
+      return null;
+    };
     const toolDefs = tools.map((t) => ({
       type: "function" as const,
       function: {
@@ -764,7 +810,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     const systemPrompt = this.buildWorkerSystemPrompt(task);
     const messages: Array<{ role: string; content: string; tool_calls?: any[]; tool_call_id?: string }> = [
       { role: "system", content: systemPrompt },
-      { role: "user", content: this.buildTaskPrompt(task, workerId) },
+      { role: "user", content: this.buildTaskPrompt(task, workerId, contract) },
     ];
 
     const artifacts: string[] = [];
@@ -798,7 +844,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     for (let turn = 0; turn < maxTurns; turn++) {
       if (signal.aborted) {
         logger.info(`[WORKER ${workerId}] Aborted on turn ${turn}`);
-        this.markTaskFailed(task.id, "Worker aborted", false);
+        fail("Worker aborted", false, "aborted");
         return;
       }
 
@@ -807,10 +853,17 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
         return;
       }
 
+      const overBudget = budgetExceeded();
+      if (overBudget) {
+        logger.warn(`[WORKER ${workerId}] ${overBudget} (task ${task.id}); failing without retry or provider change`);
+        fail(overBudget, false, "budget_exceeded");
+        return;
+      }
+      // A C1+ contract replaces the legacy timeout with budget.maxMinutes (checked above).
       const timeoutMs = task.metadata.timeoutMs || DEFAULT_TIMEOUT_MS;
-      if (Date.now() - startedAt > timeoutMs) {
+      if (!contract && Date.now() - startedAt > timeoutMs) {
         logger.warn(`[WORKER ${workerId}] Timed out after ${timeoutMs}ms on turn ${turn}`);
-        this.markTaskFailed(task.id, `Worker timed out after ${timeoutMs}ms`, true);
+        fail(`Worker timed out after ${timeoutMs}ms`, true, "timeout");
         return;
       }
 
@@ -829,7 +882,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         if (signal.aborted) {
-          this.markTaskFailed(task.id, "Worker aborted during inference", false);
+          fail("Worker aborted during inference", false, "aborted");
           return;
         }
         // E3.3: an unavailable brain is not a task failure: the task waits, no retry is consumed.
@@ -839,13 +892,29 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
           return;
         }
         logger.error(`[WORKER ${workerId}] Inference failed on turn ${turn + 1}`, error instanceof Error ? error : new Error(msg));
-        this.markTaskFailed(task.id, `Inference failed: ${msg}`, true);
+        fail(`Inference failed: ${msg}`, true, "inference_error");
         return;
       }
       this.markBrainAvailable();
+      evidence.turns += 1;
+      const usage = response.usage;
+      if (usage) {
+        const input = Number(usage.inputTokens) || 0;
+        const output = Number(usage.outputTokens) || 0;
+        evidence.tokens.input += input;
+        evidence.tokens.output += output;
+        evidence.tokens.total += Number(usage.totalTokens) || input + output;
+      }
 
       if (signal.aborted) {
-        this.markTaskFailed(task.id, "Worker aborted after inference", false);
+        fail("Worker aborted after inference", false, "aborted");
+        return;
+      }
+      // The answer that crossed the budget is not used: the task fails here.
+      const overBudgetAfterCall = budgetExceeded();
+      if (overBudgetAfterCall) {
+        logger.warn(`[WORKER ${workerId}] ${overBudgetAfterCall} (task ${task.id}); failing without retry or provider change`);
+        fail(overBudgetAfterCall, false, "budget_exceeded");
         return;
       }
 
@@ -864,7 +933,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
         // Execute each tool call
         for (const rawToolCall of response.toolCalls) {
           if (signal.aborted) {
-            this.markTaskFailed(task.id, "Worker aborted before tool execution", false);
+            fail("Worker aborted before tool execution", false, "aborted");
             return;
           }
           const toolCall = rawToolCall as { id: string; function: { name: string; arguments: string | Record<string, unknown> } };
@@ -880,10 +949,11 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
             try {
               const args = typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments;
               toolCallCount += 1;
+              evidence.toolCalls += 1;
               if (repeats?.record(fn.name, args as Record<string, unknown>)) {
                 const reason = `LOOP_DETECTED: ${fn.name} called with identical arguments more than ${this.quotas.maxRepeatedToolCalls} times`;
                 this.audit({ actor: workerId, action: "tool_call", decision: "loop_detected", taskId: task.id, goalId: task.goalId, tool: fn.name, args, outcome: reason });
-                this.markTaskFailed(task.id, reason, false);
+                fail(reason, false, "loop_detected");
                 return;
               }
               const verdict = this.autonomous ? this.evaluatePolicy(fn.name, args as Record<string, unknown>, toolCallCount) : { action: "allow" as const, reason: "" };
@@ -954,11 +1024,11 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     }
 
     if (signal.aborted) {
-      this.markTaskFailed(task.id, "Worker aborted before completion", false);
+      fail("Worker aborted before completion", false, "aborted");
       return;
     }
     if (!completed) {
-      this.markTaskFailed(task.id, `Worker exceeded maximum turn limit (${maxTurns})`, true);
+      fail(`Worker exceeded maximum turn limit (${maxTurns})`, true, "max_turns");
       return;
     }
 
@@ -970,6 +1040,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
       artifacts,
       costCents: 0,
       duration,
+      evidence,
     };
 
     try {
@@ -1019,7 +1090,7 @@ ${this.autonomous
 - Never claim that a blocked command or write operation succeeded.`;
   }
 
-  private buildTaskPrompt(task: TaskNode, workerId: string): string {
+  private buildTaskPrompt(task: TaskNode, workerId: string, contract: StoredTaskContract | null = null): string {
     const peerIds = this.getSnapshot()
       .map((worker) => worker.workerId)
       .filter((id) => id !== workerId);
@@ -1038,11 +1109,19 @@ ${this.autonomous
       lines.push(`**Dependencies (completed):** ${task.dependencies.join(", ")}`);
     }
 
+    if (contract) {
+      lines.push(`**Execution scope:** ${contract.executionScope} (only the tools you were given are available)`);
+      if (contract.acceptanceCriteria.length > 0) {
+        lines.push("**Acceptance criteria (your result will be checked against them):**");
+        contract.acceptanceCriteria.forEach((criterion, index) => lines.push(`${index + 1}. ${criterion}`));
+      }
+    }
+
     lines.push("", "Complete this task and provide your results.");
     return lines.join("\n");
   }
 
-  private buildWorkerTools(workerId: string, taskId: string, signal: AbortSignal): WorkerTool[] {
+  private buildWorkerTools(workerId: string, taskId: string, signal: AbortSignal, evidence: TaskEvidence = emptyEvidence()): WorkerTool[] {
     return [
       {
         name: "exec",
@@ -1063,9 +1142,14 @@ ${this.autonomous
             // autonomous: wider list (tests/build/typecheck) run in a secret-free, offline-declared env.
             guardPassed: this.autonomous ? isAutonomousSafeCommand(String(args.command ?? "")) : isSafeLocalCommand(String(args.command ?? "")),
           });
-          if (!authorization.allowed) return authorization.output;
+          const command = String(args.command ?? "").slice(0, 200);
+          if (!authorization.allowed) {
+            evidence.checks.push({ tool: "exec", target: command, ok: false, detail: "not run: needs approval" });
+            return authorization.output;
+          }
           const timeout = Math.min(Math.max(Number(args.timeout_ms) || 30_000, 1_000), 120_000);
           const result = await localExec(String(args.command || ""), timeout, signal, this.autonomous ? sanitizedExecEnv() : undefined);
+          evidence.checks.push({ tool: "exec", target: command, ok: result.exitCode === 0, detail: `exit ${result.exitCode}` });
           return `stdout: ${truncateOutput(result.stdout, 8_000)}\nstderr: ${truncateOutput(result.stderr, 4_000)}`;
         },
       },
@@ -1097,7 +1181,10 @@ ${this.autonomous
           });
           if (!authorization.allowed) return authorization.output;
           try {
-            await localWriteFile(String(args.path || ""), String(args.content || ""));
+            const content = String(args.content || "");
+            await localWriteFile(String(args.path || ""), content);
+            const bytes = Buffer.from(content, "utf8");
+            evidence.files.push({ path: String(args.path), sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length });
             return `File written inside workspace: ${String(args.path)}`;
           } catch (error) {
             return `Blocked: ${error instanceof Error ? error.message : String(error)}`;
@@ -1117,8 +1204,10 @@ ${this.autonomous
         execute: async (args) => {
           try {
             const content = await localReadFile(args.path as string);
+            evidence.checks.push({ tool: "read_file", target: String(args.path).slice(0, 200), ok: true });
             return content.slice(0, 10_000) || "(empty file)";
           } catch (error) {
+            evidence.checks.push({ tool: "read_file", target: String(args.path).slice(0, 200), ok: false, detail: "read error" });
             return `read error: ${error instanceof Error ? error.message : String(error)}`;
           }
         },
