@@ -26,7 +26,7 @@ import type { LocalWorkerPool } from "./orchestration/local-worker.js";
 import { AssistantGateway } from "./assistant/gateway.js";
 import { TerryBridge } from "./orchestration/terry-bridge.js";
 import { ProviderRegistry } from "./inference/provider-registry.js";
-import { brainFamilyWarning, checkBrainModel, isCoderModelId, resolveBrainConfig, type BrainConfig } from "./inference/brain-config.js";
+import { brainFamilyWarning, brainProfileLabel, checkBrainModel, describeBrainEndpoint, isCoderModelId, resolveBrainConfig, type BrainConfig } from "./inference/brain-config.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { checkLocalProviderHealth, parseLocalFallbacks, registerLocalFallbacks } from "./inference/local-fallback.js";
 import { loadSkills } from "./skills/loader.js";
@@ -212,13 +212,13 @@ async function run(): Promise<void> {
   const brainCheck = await checkBrainModel(brain);
   if (brainCheck.status === "mismatch") {
     logger.error(
-      `Cannot start: TERRY_BRAIN_MODEL='${brain.model}' is not served by ${brain.baseUrl}/models `
+      `Cannot start: TERRY_BRAIN_MODEL='${brain.model}' is not served by ${describeBrainEndpoint(brain)} (GET /v1/models) `
       + `(available: ${brainCheck.available.join(", ") || "none"}). Set TERRY_BRAIN_MODEL to one of those ids.`,
     );
     process.exit(1);
   }
   if (brainCheck.status === "unreachable") {
-    logger.warn(`TERRY brain at ${brain.baseUrl} is not reachable yet (${brainCheck.reason}); model id not verified.`);
+    logger.warn(`TERRY brain at ${describeBrainEndpoint(brain)} is not reachable yet (${brainCheck.reason}); model id not verified.`);
   } else {
     if (brainCheck.modelPath && isCoderModelId(brainCheck.modelPath)) {
       logger.error(
@@ -227,7 +227,7 @@ async function run(): Promise<void> {
       );
       process.exit(1);
     }
-    logger.info(`TERRY brain: ${brain.model}${brainCheck.modelPath ? ` (${brainCheck.modelPath})` : ""} at ${brain.baseUrl} (brain-local).`);
+    logger.info(`TERRY brain: ${brain.model}${brainCheck.modelPath ? ` (${brainCheck.modelPath})` : ""} at ${describeBrainEndpoint(brain)} (${brainProfileLabel(brain.profile)}).`);
     // Warning only, never an error: a non-30B-A3B model may be used as a test bench.
     const familyWarning = brainFamilyWarning(brainCheck.modelPath ?? brain.model);
     if (familyWarning) logger.warn(familyWarning);
@@ -327,10 +327,15 @@ async function run(): Promise<void> {
   // local workers, and the conversational assistant API.
   const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
   const providerRegistry = ProviderRegistry.fromConfig(providerConfigPath);
-  providerRegistry.configureQwenLocalOnly();
+  // E3.4: brain-local (default) or brain-kaggle (tests only, single remote provider, no fallback).
+  const brainProfile = providerRegistry.configureBrain();
+  logger.info(`TERRY brain profile: ${brainProfileLabel(brainProfile)} (TERRY_BRAIN_PROFILE; default local).`);
   // Optional ordered LOCAL fallbacks (LOCAL_LLM_FALLBACKS, loopback only, cost 0) with a health probe.
-  // Unset => exactly one local provider, as before.
-  const localFallbacks = registerLocalFallbacks(providerRegistry, parseLocalFallbacks());
+  // Unset => exactly one local provider, as before. brain-kaggle has no fallback: the setting is ignored.
+  if (brainProfile === "kaggle" && process.env.LOCAL_LLM_FALLBACKS?.trim()) {
+    logger.warn("LOCAL_LLM_FALLBACKS is ignored with TERRY_BRAIN_PROFILE=kaggle: brain-kaggle has no local fallback.");
+  }
+  const localFallbacks = brainProfile === "kaggle" ? [] : registerLocalFallbacks(providerRegistry, parseLocalFallbacks());
   if (localFallbacks.length > 0) {
     const probe = () => checkLocalProviderHealth(providerRegistry)
       .then((report) => logger.info(`Local inference health: ${report.map((r) => `${r.id}=${r.ok ? "ok" : "down"}`).join(", ")}`))
