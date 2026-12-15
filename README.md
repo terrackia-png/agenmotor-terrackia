@@ -44,8 +44,8 @@ Estado al 2026-12-13, rama `main`:
 | Agenmotor: protección de rutas y comandos | implementado | 19 tests fallan en local, en Windows: `command-injection` (5), `skills-hardening` (12), `path-protection` (1) y `heartbeat` (1). |
 | Workers locales (`src/orchestration/local-worker.ts`) | implementado | Sin tests. |
 | Configuración del cerebro por rol (`TERRY_BRAIN_BASE_URL`, `TERRY_BRAIN_MODEL`) | probado | `brain-config`, `qwen-local-only` y `provider-registry` pasan en local. Arranque estricto comprobado contra `llama-server` en loopback con un modelo de prueba (E3.1). |
-| Cerebro brain-local (llama.cpp + Qwen3-30B-A3B) | documentado | `llama-server` está instalado en la PC de referencia, pero todavía no se probó con el modelo real. |
-| Cerebro brain-kaggle (solo pruebas) | implementado | `scripts/kaggle_start_qwen.sh`. |
+| Cerebro brain-local (llama.cpp + Qwen3-30B-A3B) | operativo | Prueba E-6 VERIFICADA el 15/12/2026 en la PC de referencia con Qwen3-30B-A3B-Instruct-2507 (Q4_K_M), solo en 127.0.0.1. |
+| Cerebro brain-kaggle (solo pruebas) | probado | Perfil `TERRY_BRAIN_PROFILE=kaggle`, apagado por defecto y sin URL configurada (E3.4). `brain-config` y `brain-kaggle` pasan en local, con fetch simulado y sin red real. Nunca se conectó a una sesión real de Kaggle (E-7 pendiente). Ver `docs/CONNECT_QWEN_KAGGLE_TO_AGENMOTOR.md`. |
 | AutoML (cliente) | implementado | Solo existe el cliente (`src/integrations/automl-client.ts`, herramienta `automl_predict`). El servicio no está ubicado, ni en el repo ni en la PC de referencia, y el circuito TERRY → Agenmotor → Worker → AutoML no se probó. Se verifica en E5. |
 | Base44 (interfaz) | documentado | No hay integración en `main`. |
 | CI (GitHub Actions) | implementado | Corre, pero falla por dos causas que vienen de `main`, no de E1: `build-and-test` por los 12 errores "Unterminated string literal" de `src/conway/inference.ts`, y `security-audit` porque `pnpm audit --audit-level=high` encuentra vulnerabilidades (ya no lleva `\|\| true`). Los jobs con Node 20 terminaron cancelados. |
