@@ -7,7 +7,7 @@
 import type BetterSqlite3 from "better-sqlite3";
 import OpenAI from "openai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { inferenceUnavailableReason } from "../inference/availability.js";
+import { InferenceUnavailableError, inferenceUnavailableReason } from "../inference/availability.js";
 import { BrainConfigError } from "../inference/brain-config.js";
 import { BRAIN_COOLDOWN_MS, LocalWorkerPool } from "../orchestration/local-worker.js";
 import { MAX_BRAIN_WAITS, requeueForUnavailableBrain, resumeTasksWaitingForBrain } from "../orchestration/task-graph.js";
@@ -171,25 +171,40 @@ describe("requeueForUnavailableBrain / resumeTasksWaitingForBrain", () => {
   });
 });
 
+function makeOrchestrator(db: BetterSqlite3.Database, spawn: (task: any) => any, isBrainUnavailable?: () => boolean) {
+  const automataDb = { raw: db, getIdentity: () => "0x1234", getChildren: () => [], getUnprocessedInboxMessages: () => [], markInboxMessageProcessed: () => {} } as any;
+  return new Orchestrator({
+    db,
+    agentTracker: { getIdle: () => [], getBestForTask: () => null, updateStatus: vi.fn(), register: vi.fn() } as any,
+    funding: { fundChild: vi.fn(), recallCredits: vi.fn(), getBalance: vi.fn() } as any,
+    messaging: new ColonyMessaging({ deliver: vi.fn(), getRecipients: () => [] } as any, automataDb),
+    inference: { chat: vi.fn(async () => { throw new Error("planner not needed"); }) } as any,
+    identity: { name: "t", address: "0x1234" } as any,
+    isWorkerAlive: () => true,
+    config: { spawnAgent: spawn },
+    ...(isBrainUnavailable ? { isBrainUnavailable } : {}),
+  });
+}
+
 describe("Orchestrator while the brain is unavailable", () => {
+  it("a spawn refused because the brain is unavailable leaves the task pending, even without isBrainUnavailable wired", async () => {
+    const db = createInMemoryDb();
+    db.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES ('g', 'g', 'd', 'active', datetime('now'))").run();
+    db.prepare("INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at) VALUES ('t1', 'g', 't', 'd', 'pending', 'generalist', datetime('now'))").run();
+    const spawn = vi.fn(() => { throw new InferenceUnavailableError("TERRY brain unavailable: waiting before starting new workers."); });
+    const orc = makeOrchestrator(db, spawn);
+    for (let i = 0; i < 4; i++) await orc.tick();
+    expect(spawn).toHaveBeenCalled();
+    expect(row(db)).toMatchObject({ status: "pending", retryCount: 0 });
+  });
+
   it("leaves ready tasks pending: no spawn and no self-assignment fallback", async () => {
     const db = createInMemoryDb();
     db.prepare("INSERT INTO goals (id, title, description, status, created_at) VALUES ('g', 'g', 'd', 'active', datetime('now'))").run();
     db.prepare("INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at) VALUES ('t1', 'g', 't', 'd', 'pending', 'generalist', datetime('now'))").run();
-    const automataDb = { raw: db, getIdentity: () => "0x1234", getChildren: () => [], getUnprocessedInboxMessages: () => [], markInboxMessageProcessed: () => {} } as any;
     const spawn = vi.fn(() => null);
     let unavailable = true;
-    const orc = new Orchestrator({
-      db,
-      agentTracker: { getIdle: () => [], getBestForTask: () => null, updateStatus: vi.fn(), register: vi.fn() } as any,
-      funding: { fundChild: vi.fn(), recallCredits: vi.fn(), getBalance: vi.fn() } as any,
-      messaging: new ColonyMessaging({ deliver: vi.fn(), getRecipients: () => [] } as any, automataDb),
-      inference: { chat: vi.fn(async () => { throw new Error("planner not needed"); }) } as any,
-      identity: { name: "t", address: "0x1234" } as any,
-      isWorkerAlive: () => true,
-      config: { spawnAgent: spawn },
-      isBrainUnavailable: () => unavailable,
-    });
+    const orc = makeOrchestrator(db, spawn, () => unavailable);
     for (let i = 0; i < 4; i++) await orc.tick();
     expect(row(db).status).toBe("pending");
     expect(spawn).not.toHaveBeenCalled();

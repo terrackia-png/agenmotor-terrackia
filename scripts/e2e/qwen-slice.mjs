@@ -17,7 +17,8 @@
  *
  * --stub (or E2E_LOCAL_LLM_STUB=1): no model needed. The driver starts a scripted OpenAI-compatible
  * server on 127.0.0.1 and additionally exercises failure paths over real HTTP:
- *   503 x2 then success (retried), request timeout, connection refused.
+ *   503 x2 then success (retried); request timeout and connection refused (E3.3: the task waits in
+ *   pending as inference_unavailable, no retry consumed).
  *
  * --autonomous (or AUTONOMY_MODE=autonomous): the runtime runs in AUTONOMY_MODE=autonomous. Internal
  * tasks run without any human approval; a publication attempt (git push) becomes a protected action
@@ -347,31 +348,37 @@ try {
     const reqC = stub.requests.filter((r) => r.title === "E2E retry 503").length;
     check("[503] retryable errors are retried with backoff and the task completes", dbRow(C).status === "completed" && reqC === 3 && /recovered after 503/.test(dbRow(C).result), { status: dbRow(C).status, requests: reqC });
 
-    // ---- D: model never answers -> client timeout -> task fails after its retry budget, nothing executed
+    // ---- D: model never answers -> client timeout -> E3.3: the task goes back to pending with
+    // inference_unavailable, WITHOUT consuming a retry, and the pool pauses (30 s) instead of failing it.
+    const unavailableRow = (id) => { const r = dbRow(id); return r.status === "pending" && /^inference_unavailable: /.test(JSON.parse(r.result ?? "{}").output ?? "") ? r : null; };
     await freshRuntime("timeout");
     const errsBeforeD = inferenceErrors.length;
     t = Date.now();
     const D = await submitApproved("goal-qwen-e2e", "E2E timeout", "stub never answers");
-    await until(() => dbRow(D).status === "failed", TASK_TIMEOUT_MS, "task D to fail");
+    await until(() => unavailableRow(D), TASK_TIMEOUT_MS, "task D back to pending with inference_unavailable");
     timings.timeout_ms = Date.now() - t;
+    await sleep(3000); // inside the 30 s pause: nothing may pick the task up again
     const rowD = dbRow(D); const reqD = stub.requests.filter((r) => r.title === "E2E timeout").length;
-    check("[timeout] request timeout fails the task once its retry budget is spent, no tool ran",
-      rowD.maxRetries >= 1 && rowD.retryCount === rowD.maxRetries && reqD === rowD.maxRetries + 1 && inferenceErrors.length - errsBeforeD === reqD && /Inference failed/.test(rowD.result) && workspaceUntouched(),
-      { retryCount: rowD.retryCount, maxRetries: rowD.maxRetries, requests: reqD, errors: inferenceErrors.slice(errsBeforeD).map((e) => e.error), output: JSON.parse(rowD.result).output.slice(0, 120) });
+    const outD = JSON.parse(rowD.result).output;
+    check("[timeout] request timeout: task back to pending as inference_unavailable, no retry consumed, no re-run during the pause, no tool ran",
+      rowD.status === "pending" && rowD.retryCount === 0 && reqD === 1 && inferenceErrors.length - errsBeforeD === 1 && /^inference_unavailable: timeout/.test(outD) && workspaceUntouched(),
+      { status: rowD.status, retryCount: rowD.retryCount, requests: reqD, errors: inferenceErrors.slice(errsBeforeD).map((e) => e.error), output: outD.slice(0, 120) });
 
-    // ---- E: model server down (connection refused) -> task fails cleanly, nothing executed
+    // ---- E: model server down (connection refused) -> E3.3: same wait, never failed, nothing executed
     const closed = await closedLoopbackPort();
     await freshRuntime("refused", `http://127.0.0.1:${closed}/v1`);
     const errsBeforeE = inferenceErrors.length;
     t = Date.now();
     const E = await submitApproved("goal-qwen-e2e", "E2E refused", "model server is down");
-    await until(() => dbRow(E).status === "failed", TASK_TIMEOUT_MS, "task E to fail");
+    await until(() => unavailableRow(E), TASK_TIMEOUT_MS, "task E back to pending with inference_unavailable");
     timings.refused_ms = Date.now() - t;
+    await sleep(3000);
     const rowE = dbRow(E);
-    check("[refused] connection refused fails the task after its retry budget, no tool ran; main DB results intact",
-      rowE.maxRetries >= 1 && rowE.retryCount === rowE.maxRetries && inferenceErrors.length - errsBeforeE === rowE.maxRetries + 1 && /Inference failed/.test(rowE.result) && workspaceUntouched()
+    const outE = JSON.parse(rowE.result).output;
+    check("[refused] connection refused: task back to pending as inference_unavailable, no retry consumed, no tool ran; main DB results intact",
+      rowE.status === "pending" && rowE.retryCount === 0 && inferenceErrors.length - errsBeforeE === 1 && /^inference_unavailable: connection refused/.test(outE) && workspaceUntouched()
         && (AUTO || mainIntact()),
-      { retryCount: rowE.retryCount, maxRetries: rowE.maxRetries, errors: inferenceErrors.slice(errsBeforeE).map((e) => e.error) });
+      { status: rowE.status, retryCount: rowE.retryCount, errors: inferenceErrors.slice(errsBeforeE).map((e) => e.error), output: outE.slice(0, 120) });
   }
 
   // ---- Global invariants over every frame that crossed the relay

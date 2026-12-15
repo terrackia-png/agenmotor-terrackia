@@ -17,7 +17,7 @@ import path from "node:path";
 import { createLogger } from "../observability/logger.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { MAX_BRAIN_WAITS, completeTask, failTask, requeueForUnavailableBrain, resumeTasksWaitingForBrain } from "./task-graph.js";
-import { inferenceUnavailableReason } from "../inference/availability.js";
+import { InferenceUnavailableError, inferenceUnavailableReason } from "../inference/availability.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
@@ -554,7 +554,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
       throw new Error(`Local worker capacity reached (${this.maxConcurrentWorkers}).`);
     }
     if (this.isBrainCoolingDown()) {
-      throw new Error("TERRY brain unavailable: waiting before starting new workers.");
+      throw new InferenceUnavailableError("TERRY brain unavailable: waiting before starting new workers.");
     }
     const workerId = `local-worker-${ulid()}`;
     const workerName = `worker-${task.agentRole ?? "generalist"}-${workerId.slice(-6)}`;

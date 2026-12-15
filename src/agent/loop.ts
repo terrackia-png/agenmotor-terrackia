@@ -65,6 +65,7 @@ import { consumePerceptionContext } from "../assistant/perception.js";
 import { KnowledgeStore } from "../memory/knowledge-store.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { resolveBrainConfig } from "../inference/brain-config.js";
+import { InferenceUnavailableError } from "../inference/availability.js";
 
 const logger = createLogger("loop");
 const MAX_TOOL_CALLS_PER_TURN = 10;
@@ -252,6 +253,9 @@ export async function runAgentLoop(
             try {
               return activeWorkerPool.spawn(task);
             } catch (error) {
+              // E3.3: an unavailable brain must reach the orchestrator (task stays pending); returning
+              // null here would fall back to self-assigning the task to TERRY.
+              if (error instanceof InferenceUnavailableError) throw error;
               logger.warn("Local worker spawn failed", {
                 taskId: task.id,
                 error: error instanceof Error ? error.message : String(error),

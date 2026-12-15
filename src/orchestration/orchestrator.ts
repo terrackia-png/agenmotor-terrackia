@@ -25,6 +25,7 @@ import {
 import { ColonyMessaging, type AgentMessage } from "./messaging.js";
 import { generateTodoMd } from "./attention.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
+import { InferenceUnavailableError } from "../inference/availability.js";
 import { reviewPlan } from "./plan-mode.js";
 import {
   getActiveGoals,
@@ -723,6 +724,13 @@ export class Orchestrator {
         this.params.agentTracker.updateStatus(assignment.agentAddress, "running");
         counters.tasksAssigned += 1;
       } catch (error) {
+        // E3.3: the pool refused to start a worker because the brain is unavailable. The task was
+        // not assigned yet: it stays pending, and the rest of this tick waits too.
+        if (error instanceof InferenceUnavailableError) {
+          logger.warn("TERRY brain unavailable, task stays pending", { taskId: task.id });
+          break;
+        }
+
         const err = normalizeError(error);
 
         // If no agent is available, skip this task — it stays pending and will
