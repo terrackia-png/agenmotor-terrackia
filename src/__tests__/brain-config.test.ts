@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BrainConfigError,
+  brainFamilyWarning,
   checkBrainModel,
   DEFAULT_BRAIN_BASE_URL,
   resolveBrainConfig,
@@ -90,7 +91,7 @@ describe("checkBrainModel", () => {
     expect((await checkBrainModel(config, { fetchImpl: respond({}, 503) })).status).toBe("unreachable");
   });
 
-  it("calls only the configured loopback URL and sends the key only when set", async () => {
+  it("calls only the configured loopback server and sends the key only when set", async () => {
     const calls: Array<{ url: string; auth?: string }> = [];
     const spy = (async (url: string, init?: RequestInit) => {
       calls.push({ url, auth: (init?.headers as Record<string, string> | undefined)?.Authorization });
@@ -100,8 +101,35 @@ describe("checkBrainModel", () => {
     await checkBrainModel(config, { fetchImpl: spy, env: { QWEN_API_KEY: "k" } });
     expect(calls).toEqual([
       { url: "http://127.0.0.1:8080/v1/models", auth: undefined },
+      { url: "http://127.0.0.1:8080/props", auth: undefined },
       { url: "http://127.0.0.1:8080/v1/models", auth: "Bearer k" },
+      { url: "http://127.0.0.1:8080/props", auth: "Bearer k" },
     ]);
+  });
+
+  it("reports the GGUF path behind an --alias id (llama-server /props)", async () => {
+    const aliased = { ...config, model: "terry-brain" };
+    const spy = (async (url: string) => new Response(JSON.stringify(
+      url.endsWith("/props") ? { model_alias: "terry-brain", model_path: MODEL } : { data: [{ id: "terry-brain" }] },
+    ))) as unknown as typeof fetch;
+    expect(await checkBrainModel(aliased, { fetchImpl: spy })).toEqual({ status: "ok", available: ["terry-brain"], modelPath: MODEL });
+  });
+});
+
+describe("brainFamilyWarning", () => {
+  it.each([
+    MODEL,
+    "C:/llama.cpp/models/Qwen3-30B-A3B-Q4_K_M.gguf",
+    "qwen3-30b-a3b",
+  ])("no warning for the Qwen3-30B-A3B family: %s", (model) => {
+    expect(brainFamilyWarning(model)).toBeNull();
+  });
+
+  it.each([
+    "C:/llama.cpp/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "terry-brain",
+  ])("warns (does not throw) for other models: %s", (model) => {
+    expect(brainFamilyWarning(model)).toMatch(/does not look like a Qwen3-30B-A3B model.*test bench/);
   });
 });
 

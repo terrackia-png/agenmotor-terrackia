@@ -71,6 +71,18 @@ export function isCoderModelId(model: string): boolean {
   return /coder/i.test(model);
 }
 
+/**
+ * TERRY's chosen brain is the Qwen3-30B-A3B family (the exact variant is decided by test E-8).
+ * Other models (e.g. a small test bench) are allowed but produce a warning, never an error.
+ * Pass the GGUF path from checkBrainModel when known: with `--alias terry-brain` the id alone
+ * does not tell the family.
+ */
+export function brainFamilyWarning(model: string): string | null {
+  if (/30b[-_.]?a3b/i.test(model)) return null;
+  return `TERRY brain model '${model}' does not look like a Qwen3-30B-A3B model (TERRY's chosen brain family). `
+    + "Continuing; use it only as a test bench.";
+}
+
 /** Resolve the brain configuration or throw a BrainConfigError explaining what is missing. */
 export function resolveBrainConfig(env: NodeJS.ProcessEnv = process.env): BrainConfig {
   const baseUrl = normalizeBrainBaseUrl(pick(env, "TERRY_BRAIN_BASE_URL", "QWEN_BASE_URL") ?? DEFAULT_BRAIN_BASE_URL);
@@ -91,7 +103,8 @@ export function resolveBrainConfig(env: NodeJS.ProcessEnv = process.env): BrainC
 }
 
 export type BrainModelCheck =
-  | { status: "ok"; available: string[] }
+  /** modelPath: the GGUF file behind the id (llama-server GET /props), when the server reports it. */
+  | { status: "ok"; available: string[]; modelPath?: string }
   | { status: "mismatch"; available: string[] }
   | { status: "unreachable"; reason: string };
 
@@ -115,7 +128,20 @@ export async function checkBrainModel(
     if (!response.ok) return { status: "unreachable", reason: `HTTP ${response.status}` };
     const body = (await response.json()) as { data?: Array<{ id?: unknown }> };
     const available = (body.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string");
-    return { status: available.includes(config.model) ? "ok" : "mismatch", available };
+    if (!available.includes(config.model)) return { status: "mismatch", available };
+    // llama-server reports the real file behind an --alias at <origin>/props; optional.
+    let modelPath: string | undefined;
+    try {
+      const props = await fetchImpl(`${config.baseUrl.replace(/\/v1$/, "")}/props`, {
+        headers: key ? { Authorization: `Bearer ${key}` } : {},
+        signal: controller.signal,
+      });
+      if (props.ok) {
+        const value = ((await props.json()) as { model_path?: unknown }).model_path;
+        if (typeof value === "string" && value) modelPath = value;
+      }
+    } catch { /* /props is optional */ }
+    return modelPath ? { status: "ok", available, modelPath } : { status: "ok", available };
   } catch (error) {
     return { status: "unreachable", reason: error instanceof Error ? error.message : String(error) };
   } finally {
