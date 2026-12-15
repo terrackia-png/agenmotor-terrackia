@@ -8,6 +8,7 @@ import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { TerryBridge } from "../orchestration/terry-bridge.js";
+import { contractView, getTaskContract, parseTaskContract } from "../orchestration/task-contract.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 import { insertWakeEvent } from "../state/database.js";
 import { getPauseState, setAutonomyPause, verifyAuditChain } from "../orchestration/autonomy-controls.js";
@@ -442,7 +443,11 @@ export class AssistantGateway {
     if (!task) throw new Error("TERRY_TASK_NOT_FOUND");
     const taskRecord = task as Record<string, unknown>;
     writeJson(response, 200, {
-      task: { ...taskRecord, result: parseStoredTaskResult(taskRecord.result) },
+      task: {
+        ...taskRecord,
+        result: parseStoredTaskResult(taskRecord.result),
+        contract: contractView(getTaskContract(this.db.raw, taskId)),
+      },
     });
   }
 
@@ -454,13 +459,21 @@ export class AssistantGateway {
     }
     const metadata = body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)
       ? body.metadata as Record<string, unknown> : undefined;
+    // E4.1: optional C1+ fields, validated by the shared contract schema (INVALID_TASK_CONTRACT -> 400).
+    const contract = parseTaskContract(body);
     const result = await this.requireTerryBridge().submitTask({
       token: getTerrySecureToken()!,
       goalId: body.goalId,
       title: body.title.trim(),
       agentRole: typeof body.agentRole === "string" ? body.agentRole.slice(0, 80) : undefined,
       metadata,
+      contract,
     });
+    if (result.duplicate) {
+      // Idempotent replay: the existing task is returned and nothing new was created or queued.
+      writeJson(response, 200, result);
+      return;
+    }
     if (result.status !== "awaiting_approval") {
       // Autonomous mode: internal task queued, no approval token exists.
       writeJson(response, 202, result);
