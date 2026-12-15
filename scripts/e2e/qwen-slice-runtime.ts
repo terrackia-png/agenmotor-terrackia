@@ -26,6 +26,7 @@ import { getAutonomyQuotas } from "../../src/orchestration/autonomy-controls.js"
 import { PolicyEngine } from "../../src/agent/policy-engine.js";
 import { createDefaultRules } from "../../src/agent/policy-rules/index.js";
 import { UnifiedInferenceClient } from "../../src/inference/inference-client.js";
+import { TaskEvaluator } from "../../src/orchestration/evaluation.js";
 
 const env = process.env;
 const emit = (tag: string, data: unknown) => console.log(`@@${tag} ${JSON.stringify(data)}`);
@@ -83,6 +84,23 @@ const pool = new LocalWorkerPool({
   ...(getAutonomyMode(env) === "autonomous" ? { policyEngine: new PolicyEngine(raw, createDefaultRules()) } : {}),
 });
 
+// E4.3: TERRY's evaluation step, wired as in src/agent/loop.ts: the same brain path (real model or the
+// driver's stub) judges returned contract tasks; rework follows the derived-task policy. Tasks without
+// a C1+ contract (every qwen-slice.mjs task) are never evaluated.
+const evaluator = new TaskEvaluator({
+  db: raw,
+  brain: {
+    async chat(params) {
+      const t = Date.now();
+      const r = await inference.chat(params);
+      emit("EVALUATION_CALL", { ms: Date.now() - t, outputTokens: r.usage?.outputTokens ?? null });
+      return r;
+    },
+  },
+  requireApprovalForDerivedTasks: derivedTasksRequireApproval(env),
+  onWake: () => emit("EVALUATED", { at: Date.now() }),
+});
+
 const identity = { name: "qwen-e2e-parent", address: "0xE2E0000000000000000000000000000000000002", account: {}, creatorAddress: "0x0000000000000000000000000000000000000000", sandboxId: "", apiKey: "", createdAt: new Date().toISOString() } as any;
 const transport = { deliver: async () => {}, getRecipients: () => [] };
 const orchestrator = new Orchestrator({
@@ -90,6 +108,7 @@ const orchestrator = new Orchestrator({
   // Same wiring as src/index.ts + src/agent/loop.ts: supervised => true (TERRACKIA_LOCAL_ONLY), autonomous => false.
   requireApprovalForDerivedTasks: derivedTasksRequireApproval(env),
   protectedActionRunner: () => runApprovedProtectedActions(raw, pool.deterministicExecutors(), { fence: leaseGuard }),
+  resultEvaluator: () => evaluator.kick(),
   ...(getAutonomyMode(env) === "autonomous" ? { scheduling: "multi" as const, hasWorkerCapacity: () => pool.hasCapacity(), autonomyControls: { quotas: getAutonomyQuotas(env) } } : {}),
   db: raw,
   agentTracker: new SimpleAgentTracker(db),
