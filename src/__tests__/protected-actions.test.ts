@@ -49,8 +49,14 @@ describe("decideToolAction (autonomous)", () => {
     expect(decideToolAction("write_file", "caution", auto)).toBe("guarded");
   });
   it("money, publication, system and unclassified tools still need approval", () => {
-    for (const name of ["transfer_credits", "x402_fetch", "publish_product", "git_push", "update_soul", "install_skill", "brand_new_tool", "pay_invoice"]) {
+    for (const name of ["topup_credits", "register_domain", "publish_product", "git_push", "update_soul", "install_skill", "brand_new_tool", "pay_invoice"]) {
       expect(decideToolAction(name, "caution", auto), name).toBe("approval");
+    }
+  });
+  it("local-only blocks the six Conway tools outright (E2.3); outside local-only they need approval", () => {
+    for (const name of ["transfer_credits", "fund_child", "spawn_child", "x402_fetch", "edit_own_file", "install_npm_package"]) {
+      expect(decideToolAction(name, "caution", auto), name).toBe("blocked_local_only");
+      expect(decideToolAction(name, "caution", { localOnly: false, mode: "autonomous" }), name).toBe("approval");
     }
   });
   it("local-only still hides internal network tools", () => {

@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { FunnelAnalyst } from "./funnel-analyst.js";
 import { ulid } from "ulid";
 import { getAutonomyMode, type AutonomyMode } from "../agent/action-policy.js";
+import { getTerrySecureToken } from "../runtime/legacy-names.js";
 
 export interface TerryBridgeConfig {
   db: Database;
@@ -107,7 +108,7 @@ export class TerryBridge {
 
   private validateToken(token: string): void {
     const expectedToken = process.env[this.secureTokenEnvVar]
-      || (this.secureTokenEnvVar === "TERRY_SECURE_TOKEN" ? process.env.JARVIS_SECURE_TOKEN : undefined);
+      || (this.secureTokenEnvVar === "TERRY_SECURE_TOKEN" ? getTerrySecureToken() : undefined);
     const provided = Buffer.from(token || "", "utf8");
     const expected = Buffer.from(expectedToken || "", "utf8");
     if (!expectedToken || provided.length !== expected.length || provided.length === 0 || !timingSafeEqual(provided, expected)) {

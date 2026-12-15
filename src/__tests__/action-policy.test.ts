@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBuiltinTools } from "../agent/tools.js";
 import {
   ACTION_POLICY,
+  LOCAL_ONLY_BLOCKED_TOOLS,
   classifyTool,
   decideToolAction,
   derivedTasksRequireApproval,
@@ -108,7 +109,9 @@ describe("supervised decisions are identical to the legacy logic", () => {
     const diffs = names
       .map(([name, risk]) => ({ name, risk, legacy: legacyDecision(name, risk, localOnly), now: decideToolAction(name, risk, { localOnly, mode: "supervised" }) }))
       .filter((d) => d.legacy !== d.now);
-    expect(diffs).toEqual([]);
+    // Only intended difference (E2.3): in local-only mode the six Conway tools are blocked outright.
+    const unexpected = diffs.filter((d) => !(localOnly && LOCAL_ONLY_BLOCKED_TOOLS.has(d.name) && d.now === "blocked_local_only"));
+    expect(unexpected).toEqual([]);
   });
 
   it("the compatibility exports still answer like before", () => {

@@ -41,6 +41,7 @@ import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
+import { getTerrySecureToken, warnDeprecatedName } from "./runtime/legacy-names.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "./terry/worker-connector.js";
 import { recoverOrphanedTasks } from "./orchestration/task-graph.js";
 import type { LeaseFence } from "./runtime/lease.js";
@@ -254,9 +255,12 @@ async function run(): Promise<void> {
     const secretPath = path.join(getAutomatonDir(), "terry-secure-token");
     const legacySecretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
     fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: 0o700 });
-    let secureToken = process.env.TERRY_SECURE_TOKEN || process.env.JARVIS_SECURE_TOKEN || "";
+    let secureToken = getTerrySecureToken() || "";
     if (!secureToken && fs.existsSync(secretPath)) secureToken = fs.readFileSync(secretPath, "utf8").trim();
-    if (!secureToken && fs.existsSync(legacySecretPath)) secureToken = fs.readFileSync(legacySecretPath, "utf8").trim();
+    if (!secureToken && fs.existsSync(legacySecretPath)) {
+      warnDeprecatedName("jarvis-secure-token", "terry-secure-token");
+      secureToken = fs.readFileSync(legacySecretPath, "utf8").trim();
+    }
     if (!secureToken) secureToken = randomBytes(32).toString("hex");
     if (!/^[a-f0-9]{64}$/i.test(secureToken)) {
       throw new Error("Invalid local Terry token. Check the current or legacy token file and restart.");

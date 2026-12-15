@@ -122,6 +122,38 @@ export const LOCAL_ONLY_ALLOWED_TOOLS: ReadonlySet<string> = new Set(
 );
 
 /**
+ * Conway tools that are never offered nor executed in TERRACKIA_LOCAL_ONLY mode, in either autonomy
+ * mode and not even with a human approval: they move money, create remote agents or modify the
+ * agent itself. Outside local-only mode they keep their normal (approval) classification.
+ */
+export const LOCAL_ONLY_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
+  "transfer_credits", "fund_child", "spawn_child", "x402_fetch", "edit_own_file", "install_npm_package",
+]);
+
+/**
+ * Tools TERRY (the main agent) does not receive: TERRY never writes files directly; it delegates
+ * every write to an Agenmotor worker through the task graph and evaluates the result.
+ * Workers keep their own confined write_file (src/orchestration/local-worker.ts).
+ */
+export const TERRY_DELEGATED_WRITE_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_own_file"]);
+
+/**
+ * Tools exposed to TERRY's own loop: no direct writes, and in local-only mode only what the central
+ * policy allows, guards or routes to approval.
+ */
+export function selectTerryTools<T extends { name: string; riskLevel?: string }>(
+  tools: readonly T[],
+  opts: { localOnly: boolean; mode: AutonomyMode },
+): T[] {
+  return tools.filter((tool) => {
+    if (TERRY_DELEGATED_WRITE_TOOLS.has(tool.name)) return false;
+    if (!opts.localOnly) return true;
+    const decision = decideToolAction(tool.name, tool.riskLevel, opts);
+    return decision === "allow" || decision === "approval" || decision === "guarded";
+  });
+}
+
+/**
  * Legacy "needs a one-use human approval" predicate (supervised): any classified non-internal tool,
  * any guarded tool, or any name matching the external-effect safety net.
  */
@@ -154,6 +186,7 @@ export function decideToolAction(
 ): ToolDecision {
   const c = classifyTool(toolName);
   if (c.actionClass === "prohibida") return "forbidden";
+  if (opts.localOnly && LOCAL_ONLY_BLOCKED_TOOLS.has(toolName)) return "blocked_local_only";
   if (opts.mode === "autonomous") {
     const protectedAction = isProtectedClass(c.actionClass) || riskLevel === "dangerous";
     const guarded = !protectedAction && Boolean(c.entry?.guard);

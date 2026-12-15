@@ -12,6 +12,7 @@ import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent
 import { insertWakeEvent } from "../state/database.js";
 import { getPauseState, setAutonomyPause, verifyAuditChain } from "../orchestration/autonomy-controls.js";
 import { queuePerception } from "./perception.js";
+import { getTerrySecureToken } from "../runtime/legacy-names.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -159,7 +160,7 @@ export class AssistantGateway {
     this.db = options.db;
     this.host = options.host || process.env.ASSISTANT_API_HOST || "127.0.0.1";
     this.port = options.port ?? Number(process.env.ASSISTANT_API_PORT || 8090);
-    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? process.env.TERRY_SECURE_TOKEN ?? process.env.JARVIS_SECURE_TOKEN;
+    this.token = options.token ?? process.env.ASSISTANT_API_TOKEN ?? getTerrySecureToken();
     this.approvalCredential = options.approvalToken ?? process.env.ASSISTANT_APPROVAL_TOKEN ?? undefined;
     if (this.approvalCredential && this.approvalCredential === this.token) {
       throw new Error("ASSISTANT_APPROVAL_TOKEN must differ from ASSISTANT_API_TOKEN.");
@@ -360,7 +361,7 @@ export class AssistantGateway {
   }
 
   private requireTerryBridge(): TerryBridge {
-    if (!this.terryBridge || !(process.env.TERRY_SECURE_TOKEN || process.env.JARVIS_SECURE_TOKEN)) {
+    if (!this.terryBridge || !getTerrySecureToken()) {
       throw new Error("TERRY_NOT_CONFIGURED");
     }
     return this.terryBridge;
@@ -454,7 +455,7 @@ export class AssistantGateway {
     const metadata = body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata)
       ? body.metadata as Record<string, unknown> : undefined;
     const result = await this.requireTerryBridge().submitTask({
-      token: (process.env.TERRY_SECURE_TOKEN ?? process.env.JARVIS_SECURE_TOKEN)!,
+      token: getTerrySecureToken()!,
       goalId: body.goalId,
       title: body.title.trim(),
       agentRole: typeof body.agentRole === "string" ? body.agentRole.slice(0, 80) : undefined,
