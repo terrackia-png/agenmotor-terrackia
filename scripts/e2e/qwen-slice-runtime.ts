@@ -35,7 +35,11 @@ if (env.TERRACKIA_LOCAL_ONLY !== "true") throw new Error("TERRACKIA_LOCAL_ONLY=t
 const db = createDatabase(env.E2E_DB!);
 const raw = db.raw;
 raw.exec(`CREATE TABLE IF NOT EXISTS wake_events (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT DEFAULT '{}', consumed_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));`);
-raw.prepare("INSERT OR IGNORE INTO goals (id, title, description, status, created_at) VALUES ('goal-qwen-e2e','Qwen E2E goal','real-model vertical slice','active',datetime('now'))").run();
+// E2E_SEED_GOAL_STATUS=completed (evaluation-slice.mjs): the goal is reopened by TerryBridge in the same
+// transaction that inserts the first task, so the orchestrator never sees an active goal with no tasks
+// (in autonomous mode it would plan one on its own and call the model).
+const seedStatus = env.E2E_SEED_GOAL_STATUS === "completed" ? "completed" : "active";
+raw.prepare("INSERT OR IGNORE INTO goals (id, title, description, status, created_at) VALUES ('goal-qwen-e2e','Qwen E2E goal','real-model vertical slice',?,datetime('now'))").run(seedStatus);
 
 const leaseGuard = startRuntimeLease(raw, {
   log: { error: (m) => emit("LEASE_ERROR", m) },

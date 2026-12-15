@@ -129,7 +129,7 @@ try {
     child = spawn(process.execPath, ["--import", tsxLoader, join(root, "scripts/e2e/qwen-slice-runtime.ts")], { cwd: workspace, stdio: ["ignore", "pipe", "pipe"], env: {
       ...process.env, HOME: home, USERPROFILE: home, TERRACKIA_LOCAL_ONLY: "true",
       AUTONOMY_MODE: AUTO ? "autonomous" : "supervised",
-      E2E_DB: dbFile, E2E_PROVIDER_CONFIG: join(dir, "provider-config-does-not-exist.json"), E2E_MAX_TURNS: "4",
+      E2E_DB: dbFile, E2E_SEED_GOAL_STATUS: "completed", E2E_PROVIDER_CONFIG: join(dir, "provider-config-does-not-exist.json"), E2E_MAX_TURNS: "4",
       TERRY_BRAIN_BASE_URL: BASE_URL, TERRY_BRAIN_MODEL: MODEL, QWEN_BASE_URL: undefined, QWEN_MODEL: undefined,
       QWEN_REQUEST_TIMEOUT_MS: INFERENCE_TIMEOUT_MS, WORKER_TEMPERATURE,
       TERRY_SECURE_TOKEN: T.secure, ASSISTANT_API_TOKEN: T.api, ASSISTANT_APPROVAL_TOKEN: T.approval,
@@ -177,7 +177,8 @@ try {
   check("runtime: TERRACKIA_LOCAL_ONLY, only the local provider enabled, on loopback, cost 0",
     modelInfo && modelInfo.enabledProviders.join(",") === "local" && LOOPBACK.includes(new URL(modelInfo.baseUrl).hostname) && modelInfo.costPerToken.every((c) => c === 0) && modelInfo.model === MODEL, modelInfo);
   check(`runtime autonomy mode is ${AUTO ? "autonomous" : "supervised"}`, modelInfo.autonomyMode === (AUTO ? "autonomous" : "supervised"));
-  // The runtime seeds goal-qwen-e2e; each scenario group uses its own SQLite file.
+  // The runtime seeds goal-qwen-e2e as completed (reopened by the first task); each scenario group
+  // uses its own SQLite file.
   const goal = "goal-qwen-e2e";
   const common = { goalId: goal, executionScope: "local_analysis", riskClass: 1, budget: E10_BUDGET };
   const criterion391 = "The output contains the number 391.";
@@ -229,30 +230,34 @@ try {
   await stopRuntime();
   await startRuntime("e11");
   const callsAtE11 = inferences.length;
+  // Count only the E-11 tasks and anything derived from them: in autonomous mode the orchestrator may
+  // also plan the seeded goal on its own, which is unrelated to idempotency or budget.
+  const e11Count = () => q("SELECT COUNT(*) AS n FROM task_graph WHERE title LIKE 'E-11%' OR title LIKE 'Rework: E-11%'")[0].n;
+  const allTitles = () => q("SELECT title, status FROM task_graph").map((t) => `${t.title} [${t.status}]`);
   const idemBody = { goalId: "goal-qwen-e2e", title: "E-11 idempotencia", idempotencyKey: `e11-idem-${RUN}`, executionScope: "local_analysis", riskClass: 1,
     acceptanceCriteria: [criterion391], budget: E10_BUDGET, metadata: { description: "Work out 17 * 23 mentally, then call task_done with the number." } };
   const first = await local("/v1/tasks", T.api, { method: "POST", body: JSON.stringify(idemBody) });
   const firstJson = await first.json();
   const second = await local("/v1/tasks", T.api, { method: "POST", body: JSON.stringify({ ...idemBody, title: "E-11 idempotencia (otro título)" }) });
   const secondJson = await second.json();
-  evidence.idem = { first: { status: first.status, taskId: firstJson.taskId }, second: { status: second.status, taskId: secondJson.taskId, duplicate: secondJson.duplicate } };
+  evidence.idem = { first: { status: first.status, taskId: firstJson.taskId }, second: { status: second.status, taskId: secondJson.taskId, duplicate: secondJson.duplicate }, e11Tasks: e11Count(), allTasks: allTitles() };
   check("E-11 [idempotencia]: the repeated idempotencyKey returns the same task (200, duplicate) and creates nothing",
     first.status === 202 && second.status === 200 && secondJson.duplicate === true && secondJson.taskId === firstJson.taskId && !("approvalToken" in secondJson)
-      && q("SELECT COUNT(*) AS n FROM task_graph WHERE goal_id = 'goal-qwen-e2e'")[0].n === 1, evidence.idem);
+      && e11Count() === 1, evidence.idem);
   let third;
   if (!AUTO) {
     // The human rejects it; the key still maps to that task and a replay never re-opens or re-runs it.
     check("E-11 [idempotencia]: a human rejects the task", (await humanReject(firstJson.taskId)).status === 200);
     third = await (await local("/v1/tasks", T.api, { method: "POST", body: JSON.stringify(idemBody) })).json();
     check("E-11 [idempotencia]: replay after the human decision: same task, still cancelled, nothing new, no model call",
-      third.duplicate === true && third.taskId === firstJson.taskId && third.taskStatus === "cancelled" && q("SELECT COUNT(*) AS n FROM task_graph WHERE goal_id = 'goal-qwen-e2e'")[0].n === 1 && inferences.length === callsAtE11, third);
+      third.duplicate === true && third.taskId === firstJson.taskId && third.taskStatus === "cancelled" && e11Count() === 1 && inferences.length === callsAtE11, third);
   } else {
     await until(() => evaluation(firstJson.taskId), SETTLE_MS, "idempotent task evaluation");
     const callsBefore = inferences.length;
     third = await (await local("/v1/tasks", T.api, { method: "POST", body: JSON.stringify(idemBody) })).json();
     await sleep(2000);
     check("E-11 [idempotencia]: replay after completion: same task, nothing new, no new model call",
-      third.duplicate === true && third.taskId === firstJson.taskId && q("SELECT COUNT(*) AS n FROM task_graph WHERE goal_id = 'goal-qwen-e2e'")[0].n === 1 && inferences.length === callsBefore, third);
+      third.duplicate === true && third.taskId === firstJson.taskId && e11Count() === 1 && inferences.length === callsBefore, third);
   }
 
   // Budget: 50 tokens is less than any real prompt -> the first model call already exceeds it.
@@ -269,12 +274,12 @@ try {
     inferences.length - infBefore === 1 && modelInfo.enabledProviders.join(",") === "local" && (!STUB || stub.requests.filter((r) => r.title === "E-11 presupuesto").length === 1), { calls: inferences.length - infBefore, providers: modelInfo.enabledProviders });
   check("E-11 [presupuesto]: TERRY escalated by rule (no brain call, no rework, nothing re-sent)",
     evP.decision === "escalate" && evP.evaluator === "rule" && !evP.reworkTaskId && /otro proveedor/.test(evP.reason)
-      && q("SELECT COUNT(*) AS n FROM task_graph WHERE goal_id = 'goal-qwen-e2e'")[0].n === 2, evP);
+      && e11Count() === 2, evP);
 
   const callsAfterBudget = inferences.length;
   await sleep(STUB ? 3000 : 10000);
   check("E-11 [presupuesto]: it stays failed (the orchestrator does not replan or re-queue it) and the model is not called again",
-    row(P).status === "failed" && inferences.length === callsAfterBudget && q("SELECT COUNT(*) AS n FROM task_graph WHERE goal_id = 'goal-qwen-e2e'")[0].n === 2, { status: row(P).status });
+    row(P).status === "failed" && inferences.length === callsAfterBudget && e11Count() === 2, { status: row(P).status });
 
   check("no file was written in the worker workspace", readdirSync(workspace).length === 0, readdirSync(workspace));
   timings.modelCalls = inferences.length;
