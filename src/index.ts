@@ -29,6 +29,7 @@ import { ProviderRegistry } from "./inference/provider-registry.js";
 import { brainFamilyWarning, brainProfileLabel, checkBrainModel, describeBrainEndpoint, isCoderModelId, resolveBrainConfig, type BrainConfig } from "./inference/brain-config.js";
 import { UnifiedInferenceClient } from "./inference/inference-client.js";
 import { checkLocalProviderHealth, parseLocalFallbacks, registerLocalFallbacks } from "./inference/local-fallback.js";
+import { assertNoPaidProvidersConfigured, assertZeroSpendRegistry, paidApiKeysInEnv } from "./inference/zero-spend.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
 import { createSocialClient } from "./social/client.js";
@@ -235,6 +236,20 @@ async function run(): Promise<void> {
 
   // Load config — local-only first run creates a local profile without Conway provisioning.
   let config = loadConfig();
+
+  // E3.5: zero spend. Refuse to start (before touching the database) when a paid provider is
+  // configured in inference-providers.json or a paid API key is stored in automaton.json.
+  const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
+  try {
+    assertNoPaidProvidersConfigured(ProviderRegistry.fromConfig(providerConfigPath).getProviders(), config);
+  } catch (error) {
+    logger.error(`Cannot start: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+  const paidEnvKeys = paidApiKeysInEnv();
+  if (paidEnvKeys.length > 0) {
+    logger.warn(`Paid API keys in the environment are ignored (zero spend; never read by the runtime): ${paidEnvKeys.join(", ")}.`);
+  }
   if (!config && localOnly) {
     const { account } = await getWallet();
     config = createConfig({
@@ -325,7 +340,6 @@ async function run(): Promise<void> {
 
   // One Qwen-only inference client is shared by the main agent, orchestrator,
   // local workers, and the conversational assistant API.
-  const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
   const providerRegistry = ProviderRegistry.fromConfig(providerConfigPath);
   // E3.4: brain-local (default) or brain-kaggle (tests only, single remote provider, no fallback).
   const brainProfile = providerRegistry.configureBrain();
@@ -342,6 +356,13 @@ async function run(): Promise<void> {
       .catch(() => { /* the probe never blocks the runtime */ });
     void probe();
     setInterval(probe, 60_000).unref();
+  }
+  // E3.5: after the profile, only TERRY's brain (cost 0) may remain enabled.
+  try {
+    assertZeroSpendRegistry(providerRegistry.getProviders());
+  } catch (error) {
+    logger.error(`Cannot start: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
   }
   const unifiedInference = new UnifiedInferenceClient(providerRegistry);
 
