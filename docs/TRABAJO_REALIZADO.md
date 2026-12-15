@@ -445,3 +445,19 @@ No se modificaron permisos, credenciales, secretos, wallets, límites de gasto n
 - [PR #16](https://github.com/terrackia-png/agenmotor-terrackia/pull/16) · [PR #17](https://github.com/terrackia-png/agenmotor-terrackia/pull/17)
 - [CI #16](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977) · [CI #17](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604)
 - Heads: [be3057e](https://github.com/terrackia-png/agenmotor-terrackia/commit/be3057ea5c3ea43c0f90e5189dcd3f181c99e406) · [b77e56f](https://github.com/terrackia-png/agenmotor-terrackia/commit/b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4)
+
+
+## 2026-12-15 — Evidencia GitHub verificada
+
+- [VERIFICADO] Consultados PR #16 y #17: ambos open, draft, merged=false, mergeable=true. #16: 16 commits/17 archivos; #17: 17 commits/10 archivos. Ramas y SHA coinciden con la cadena apilada solicitada.
+- [VERIFICADO] Comparaciones directas: #16 16 ahead/0 behind; #17 17 ahead/0 behind. La base de #16 es `feat/qwen-builder-runtime-boot-20261115`, nunca `main`.
+- [VERIFICADO] `scripts/start-terrackia.ps1` contiene las variables para activar Qwen Builder, fijar workspace e instrucción. Es evidencia estática únicamente.
+- [BLOQUEADO] Los runs 43686378977 y 43687670604 tienen cinco jobs cada uno, todos completed/failure; cada job devuelve `steps=null` y `logs_url=null`. La respuesta de run incluye una URL general de logs, pero no hay logs por job ni pasos que acrediten ejecución. CI no aprobada.
+- [NO PROBADO] No se ejecutaron localmente pruebas, compilación, Windows/SQLite, UI/bridge, E2E ni Kaggle.
+- [BLOQUEADO] La integración y prueba integral en PC siguen pendientes; permanecen las brechas de TERRY/escritura directa y rechazo temprano no canónico ya registradas.
+- [VERIFICADO] No se realizaron merges, despliegues ni cambios de producto, secretos, permisos o configuración administrativa. Zero-Spend y aprobaciones humanas preservados.
+
+### Evidencia
+- [PR #16](https://github.com/terrackia-png/agenmotor-terrackia/pull/16) · [PR #17](https://github.com/terrackia-png/agenmotor-terrackia/pull/17)
+- [CI #16](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43686378977) · [CI #17](https://github.com/terrackia-png/agenmotor-terrackia/actions/runs/43687670604)
+- Commits: [be3057e](https://github.com/terrackia-png/agenmotor-terrackia/commit/be3057ea5c3ea43c0f90e5189dcd3f181c99e406) · [b77e56f](https://github.com/terrackia-png/agenmotor-terrackia/commit/b77e56f21a7f7caf91fb17cac1e0de1fed75a8b4)
