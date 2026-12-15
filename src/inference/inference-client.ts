@@ -6,6 +6,7 @@ import {
   type ModelConfig,
   type ResolvedModel,
 } from "./provider-registry.js";
+import { splitThinking } from "./think.js";
 
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 503]);
 const RETRY_BACKOFF_MS = [1000, 2000, 4000] as const;
@@ -32,6 +33,8 @@ export interface UnifiedInferenceResult {
     latencyMs: number;
     retries: number;
     failedProviders: string[];
+    /** E3.2: characters of <think> reasoning removed from content (never the text). Absent when 0. */
+    thinkingChars?: number;
   };
 }
 
@@ -399,9 +402,12 @@ export class UnifiedInferenceClient {
     const inputCostCredits = (params.usage.inputTokens / 1000) * params.model.costPerInputToken;
     const outputCostCredits = (params.usage.outputTokens / 1000) * params.model.costPerOutputToken;
     const totalCostCredits = inputCostCredits + outputCostCredits;
+    // E3.2: the <think> block is removed here, the single exit for every provider response
+    // (streamed or not), so tool-call handling, planners, turn storage and logs never see it.
+    const { content, thinkingChars } = splitThinking(params.content);
 
     return {
-      content: params.content,
+      content,
       toolCalls: params.toolCalls,
       usage: params.usage,
       cost: {
@@ -416,6 +422,7 @@ export class UnifiedInferenceClient {
         latencyMs: params.latencyMs,
         retries: 0,
         failedProviders: [],
+        ...(thinkingChars > 0 ? { thinkingChars } : {}),
       },
     };
   }
