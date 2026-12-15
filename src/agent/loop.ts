@@ -226,6 +226,7 @@ export async function runAgentLoop(
         ...(getAutonomyMode() === "autonomous"
           ? { scheduling: "multi" as const, hasWorkerCapacity: () => activeWorkerPool.hasCapacity(), autonomyControls: { quotas: getAutonomyQuotas() } }
           : {}),
+        isBrainUnavailable: () => activeWorkerPool.isBrainCoolingDown(),
         db: db.raw,
         agentTracker,
         funding,

@@ -44,7 +44,7 @@ import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
 import { getTerrySecureToken, warnDeprecatedName } from "./runtime/legacy-names.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "./terry/worker-connector.js";
-import { recoverOrphanedTasks } from "./orchestration/task-graph.js";
+import { recoverOrphanedTasks, resumeTasksWaitingForBrain } from "./orchestration/task-graph.js";
 import type { LeaseFence } from "./runtime/lease.js";
 import { startRuntimeLease } from "./runtime/lease-bootstrap.js";
 import { derivedTasksRequireApproval, getAutonomyMode } from "./agent/action-policy.js";
@@ -283,6 +283,15 @@ async function run(): Promise<void> {
     }
   } catch (error) {
     logger.warn(`Orphaned-task recovery failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  // E3.3: the brain answered at startup, so tasks parked in 'waiting_brain' go back to the queue.
+  if (brainCheck.status === "ok") {
+    try {
+      const resumed = resumeTasksWaitingForBrain(db.raw);
+      if (resumed.length) logger.info(`TERRY brain is available: ${resumed.length} task(s) resumed from waiting_brain.`);
+    } catch (error) {
+      logger.warn(`Resuming waiting_brain tasks failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   // Preserve existing local secrets while migrating their canonical Terry name.

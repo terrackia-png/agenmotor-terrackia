@@ -133,6 +133,11 @@ export class Orchestrator {
     /** Worker capacity probe (multi scheduling): when false, ready tasks stay pending for a later tick. */
     hasWorkerCapacity?: () => boolean;
     /**
+     * E3.3: true while TERRY's brain was just found unavailable (connection refused, timeout,
+     * loading 503...). Ready tasks then stay pending: no assignment, no self-assignment fallback.
+     */
+    isBrainUnavailable?: () => boolean;
+    /**
      * Machine controls (wired in AUTONOMY_MODE=autonomous with multi scheduling): kill switch per goal
      * and global, goals/tasks per hour, delegation depth. Absent = no admission checks (legacy).
      */
@@ -669,6 +674,8 @@ export class Orchestrator {
       .filter((task) => task.goalId === goal.id);
 
     for (const task of ready) {
+      // E3.3: the brain is unavailable; tasks wait in 'pending' instead of being assigned and failed.
+      if (this.params.isBrainUnavailable?.()) break;
       // Multi-goal scheduling passes the pool's capacity: stop assigning instead of failing tasks.
       if (this.params.hasWorkerCapacity && !this.params.hasWorkerCapacity()) break;
       if (this.params.autonomyControls) {

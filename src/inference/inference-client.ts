@@ -110,6 +110,8 @@ export class UnifiedInferenceClient {
 
     const failedProviders: string[] = [];
     let totalRetries = 0;
+    // E3.3: the last provider error travels as `cause`, so callers can tell a loading 503 apart.
+    let lastError: unknown;
 
     for (const [index, resolved] of candidates.entries()) {
       if (this.isProviderCircuitOpen(resolved.provider.id)) {
@@ -135,6 +137,7 @@ export class UnifiedInferenceClient {
         }
 
         totalRetries += error.retries;
+        lastError = error.originalError;
         failedProviders.push(resolved.provider.id);
         this.markProviderFailure(resolved.provider.id);
 
@@ -153,6 +156,7 @@ export class UnifiedInferenceClient {
 
     throw new Error(
       `All providers failed for tier '${params.tier}'. Failed providers: ${failedProviders.join(", ")}`,
+      lastError === undefined ? undefined : { cause: lastError },
     );
   }
 

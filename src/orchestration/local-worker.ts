@@ -16,7 +16,8 @@ import { constants as fsConstants, promises as fs, realpathSync } from "node:fs"
 import path from "node:path";
 import { createLogger } from "../observability/logger.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
-import { completeTask, failTask } from "./task-graph.js";
+import { MAX_BRAIN_WAITS, completeTask, failTask, requeueForUnavailableBrain, resumeTasksWaitingForBrain } from "./task-graph.js";
+import { inferenceUnavailableReason } from "../inference/availability.js";
 import type { TaskNode, TaskResult } from "./task-graph.js";
 import type { Database } from "better-sqlite3";
 import type { ConwayClient } from "../types.js";
@@ -381,7 +382,14 @@ interface LocalWorkerConfig {
   spendTracker?: SpendTrackerInterface;
   /** autonomous only: machine quotas (defaults from AUTONOMY_MAX_* env). */
   autonomyQuotas?: AutonomyQuotas;
+  /** E3.3: after the brain is found unavailable, no new worker starts for this long (default 30 s). */
+  brainCooldownMs?: number;
+  /** E3.3: requeues for an unavailable brain before a task is parked in 'waiting_brain' (default 10). */
+  maxBrainWaits?: number;
 }
+
+/** E3.3: default pause before trying the brain again after it was found unavailable. */
+export const BRAIN_COOLDOWN_MS = 30_000;
 
 /** PolicyEngine descriptors for the worker tools (same category/risk as the main agent's tools). */
 const WORKER_TOOL_POLICY: Record<string, Pick<AutomatonTool, "category" | "riskLevel">> = {
@@ -451,6 +459,8 @@ export class LocalWorkerPool {
   private readonly autonomyMode: AutonomyMode;
   private readonly quotas: AutonomyQuotas;
   private spendTracker?: SpendTrackerInterface;
+  /** E3.3: epoch ms until which no worker is started because the brain was unavailable. */
+  private brainUnavailableUntil = 0;
 
   constructor(private readonly config: LocalWorkerConfig) {
     const configured = Number(config.maxConcurrentWorkers ?? process.env.AGENMOTOR_MAX_LOCAL_WORKERS ?? 3);
@@ -543,6 +553,9 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     if (this.activeWorkers.size >= this.maxConcurrentWorkers) {
       throw new Error(`Local worker capacity reached (${this.maxConcurrentWorkers}).`);
     }
+    if (this.isBrainCoolingDown()) {
+      throw new Error("TERRY brain unavailable: waiting before starting new workers.");
+    }
     const workerId = `local-worker-${ulid()}`;
     const workerName = `worker-${task.agentRole ?? "generalist"}-${workerId.slice(-6)}`;
     const address = `local://${workerId}`;
@@ -578,7 +591,12 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
 
   /** True while another worker can be spawned (used by multi-goal scheduling). */
   hasCapacity(): boolean {
-    return !this.shuttingDown && this.activeWorkers.size < this.maxConcurrentWorkers;
+    return !this.shuttingDown && this.activeWorkers.size < this.maxConcurrentWorkers && !this.isBrainCoolingDown();
+  }
+
+  /** E3.3: true while the pool waits after finding the brain unavailable (tasks stay in the queue). */
+  isBrainCoolingDown(): boolean {
+    return Date.now() < this.brainUnavailableUntil;
   }
 
   /**
@@ -685,6 +703,44 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     }
   }
 
+  /**
+   * E3.3: the brain is unavailable. The task goes back to the queue without consuming a retry and the
+   * pool pauses new workers for brainCooldownMs; after maxBrainWaits consecutive waits the task is
+   * parked in 'waiting_brain' (visible, not failed) with a note in the audit log.
+   */
+  private requeueUnavailableBrain(workerId: string, task: TaskNode, reason: string): void {
+    this.brainUnavailableUntil = Date.now() + (this.config.brainCooldownMs ?? BRAIN_COOLDOWN_MS);
+    const maxWaits = this.config.maxBrainWaits ?? MAX_BRAIN_WAITS;
+    const outcome = requeueForUnavailableBrain(this.config.db, task.id, reason, maxWaits);
+    if (!outcome) return;
+    const parked = outcome.status === "waiting_brain";
+    const note = parked
+      ? `inference_unavailable: ${reason}; esperando cerebro after ${outcome.waits} waits (max ${maxWaits})`
+      : `inference_unavailable: ${reason}; wait ${outcome.waits}/${maxWaits}, back to pending`;
+    logger.warn(`[WORKER ${workerId}] ${note} (task ${task.id})`);
+    if (typeof (this.config.db as any).prepare === "function") {
+      appendAudit(this.config.db, {
+        actor: workerId,
+        action: "inference",
+        decision: parked ? "waiting_brain" : "requeued",
+        taskId: task.id,
+        goalId: task.goalId,
+        tool: null,
+        argsHash: null,
+        outcome: note,
+      });
+    }
+    this.notifyTaskState(task.id, outcome.status, note);
+  }
+
+  /** E3.3: the brain answered; lift the pause and hand parked tasks back to the queue. */
+  private markBrainAvailable(): void {
+    this.brainUnavailableUntil = 0;
+    if (typeof (this.config.db as any).prepare !== "function") return;
+    const resumed = resumeTasksWaitingForBrain(this.config.db);
+    if (resumed.length > 0) logger.info(`TERRY brain is back: ${resumed.length} task(s) resumed from waiting_brain.`);
+  }
+
   private markTaskFailed(taskId: string, error: string, shouldRetry: boolean): void {
     failTask(this.config.db, taskId, error, shouldRetry);
     this.notifyTaskState(taskId, "failed", error);
@@ -776,10 +832,17 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
           this.markTaskFailed(task.id, "Worker aborted during inference", false);
           return;
         }
+        // E3.3: an unavailable brain is not a task failure: the task waits, no retry is consumed.
+        const unavailable = inferenceUnavailableReason(error);
+        if (unavailable) {
+          this.requeueUnavailableBrain(workerId, task, unavailable);
+          return;
+        }
         logger.error(`[WORKER ${workerId}] Inference failed on turn ${turn + 1}`, error instanceof Error ? error : new Error(msg));
         this.markTaskFailed(task.id, `Inference failed: ${msg}`, true);
         return;
       }
+      this.markBrainAvailable();
 
       if (signal.aborted) {
         this.markTaskFailed(task.id, "Worker aborted after inference", false);
