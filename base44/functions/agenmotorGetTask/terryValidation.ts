@@ -30,3 +30,38 @@ export function isAuthorizedOperator(user: { email?: string; role?: string } | n
   if (allow.length > 0) return typeof user.email === "string" && allow.includes(user.email.toLowerCase());
   return user.role === "admin";
 }
+
+/** Canonical task statuses for a create request that never produced a task in Agenmotor (E6.1). */
+export type PreTaskRejectionStatus = "blocked" | "cancelled";
+
+export interface PreTaskRejection {
+  error: string;
+  taskId: null;
+  status: PreTaskRejectionStatus;
+}
+
+// The request itself was refused: retrying it unchanged will not create the task.
+const CANCELLED_CODES = new Set(["UNAUTHENTICATED", "FORBIDDEN", "METHOD_NOT_ALLOWED", "ROUTE_NOT_ALLOWED",
+  "BROWSER_ORIGIN_NOT_ALLOWED", "JSON_REQUIRED", "REQUEST_TOO_LARGE"]);
+const CANCELLED_PREFIXES = ["INVALID_", "TERRY_GOAL_NOT_FOUND", "TERRY_DUPLICATE_TASK", "TERRACKIA_SEMANTIC_REJECT"];
+// Something outside the request is missing or down; the same request may succeed later.
+const BLOCKED_HTTP = new Set([401, 408, 425, 429]);
+
+/**
+ * E6.1: maps a failed task creation to a canonical task status. Never returns a local "rejected".
+ * "cancelled": refused because of the request or the operator (input, auth of the user, unknown
+ * goal, duplicate, semantic rule). "blocked": refused because the bridge, Worker, connector or
+ * runtime is not configured or not reachable. On a timeout (504) the task may have been created
+ * after all: the caller must check the task list before retrying.
+ */
+export function preTaskRejection(httpStatus: number, upstream: unknown): PreTaskRejection {
+  const body = upstream && typeof upstream === "object" && !Array.isArray(upstream) ? upstream as Record<string, unknown> : {};
+  const error = typeof body.error === "string" && body.error ? body.error.slice(0, 500) : `HTTP_${httpStatus}`;
+  const code = error.split(":")[0].trim();
+  let status: PreTaskRejectionStatus;
+  if (body.status === "blocked" || body.status === "cancelled") status = body.status;
+  else if (httpStatus < 500 && (CANCELLED_CODES.has(code) || CANCELLED_PREFIXES.some((prefix) => code.startsWith(prefix)))) status = "cancelled";
+  else if (BLOCKED_HTTP.has(httpStatus) || httpStatus >= 500) status = "blocked";
+  else status = "cancelled";
+  return { error, taskId: null, status };
+}

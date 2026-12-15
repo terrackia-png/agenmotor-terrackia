@@ -7,7 +7,7 @@ import { MemoryIngestionPipeline } from "../memory/ingestion.js";
 import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
-import { TerryBridge } from "../orchestration/terry-bridge.js";
+import { TerryBridge, classifyPreTaskRejection } from "../orchestration/terry-bridge.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 import { insertWakeEvent } from "../state/database.js";
 import { getPauseState, setAutonomyPause, verifyAuditChain } from "../orchestration/autonomy-controls.js";
@@ -356,6 +356,11 @@ export class AssistantGateway {
         : message.startsWith("TOOL_APPROVALS_NOT_CONFIGURED") ? 503
         : message.startsWith("TOOL_APPROVAL_") || message.startsWith("TERRY_") || message.startsWith("TERRACKIA_") ? 400
         : 502;
+      if (method === "POST" && pathname === "/v1/tasks") {
+        // E6.1: the task does not exist in Agenmotor; report a canonical status, not a local "rejected".
+        writeJson(response, status, { error: message, taskId: null, status: classifyPreTaskRejection(message) });
+        return;
+      }
       writeJson(response, status, { error: message });
     }
   }
