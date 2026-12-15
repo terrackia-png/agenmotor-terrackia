@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { preTaskRejection, validateTaskId, validateWorkerUrl } from "../../base44/shared/terryValidation.js";
+import { isAuthorizedOperator, preTaskRejection, validateTaskId, validateWorkerUrl } from "../../base44/shared/terryValidation.js";
 
 describe("Base44 TERRY adapter input validation", () => {
   it("accepts an HTTPS Cloudflare Worker hostname with account subdomain", () => {
@@ -74,3 +74,11 @@ describe("E6.1: a create request that never produced a task gets a canonical sta
   });
 });
 
+describe("E6.2: Base44 operator must be admin AND on the allowlist when one is set", () => {
+  it("does not let the allowlist replace the admin role", () => {
+    expect(isAuthorizedOperator({ email: "ops@x.com", role: "user" }, "ops@x.com")).toBe(false);
+    expect(isAuthorizedOperator({ email: "ops@x.com", role: "admin" }, "ops@x.com")).toBe(true);
+    expect(isAuthorizedOperator({ email: "other@x.com", role: "admin" }, "ops@x.com")).toBe(false);
+    expect(isAuthorizedOperator({ role: "admin" }, "ops@x.com")).toBe(false);
+  });
+});

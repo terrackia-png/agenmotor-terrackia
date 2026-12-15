@@ -8,6 +8,7 @@ import { formatMemoryBlock } from "../agent/context.js";
 import { ulid } from "ulid";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { TerryBridge, classifyPreTaskRejection } from "../orchestration/terry-bridge.js";
+import { humanIdentityVerifierFromEnv, type HumanIdentity, type HumanIdentityVerifier } from "../orchestration/approval-identity.js";
 import { approveToolAction, listToolApprovals, rejectToolAction } from "../agent/tool-authorization.js";
 import { insertWakeEvent } from "../state/database.js";
 import { getPauseState, setAutonomyPause, verifyAuditChain } from "../orchestration/autonomy-controls.js";
@@ -46,6 +47,8 @@ export interface AssistantGatewayOptions {
   fetcher?: typeof fetch;
   terryBridge?: TerryBridge;
   onWake?: () => void;
+  /** Human identity required on every approval route (E6.2). Defaults to TERRY_APPROVAL_IDENTITY. */
+  identityVerifier?: HumanIdentityVerifier;
 }
 
 interface JsonBody {
@@ -131,6 +134,10 @@ async function readJson(request: IncomingMessage, limit = JSON_BODY_LIMIT): Prom
   return parsed as JsonBody;
 }
 
+function identitySummary(identity: HumanIdentity): { method: string; subject: string; email?: string } {
+  return { method: identity.method, subject: identity.subject, ...(identity.email ? { email: identity.email } : {}) };
+}
+
 function safeEqual(left: string, right: string): boolean {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
@@ -152,6 +159,7 @@ export class AssistantGateway {
   private readonly fetcher: typeof fetch;
   private readonly terryBridge?: TerryBridge;
   private readonly onWake?: () => void;
+  private readonly identityVerifier: HumanIdentityVerifier;
   private server?: Server;
   private boundPort?: number;
 
@@ -168,6 +176,7 @@ export class AssistantGateway {
     this.fetcher = options.fetcher || fetch;
     this.terryBridge = options.terryBridge;
     this.onWake = options.onWake;
+    this.identityVerifier = options.identityVerifier ?? humanIdentityVerifierFromEnv(process.env);
 
     // Port 0 asks the operating system for an ephemeral port; useful for safe tests.
     if (!Number.isInteger(this.port) || this.port < 0 || this.port > 65535) {
@@ -299,6 +308,16 @@ export class AssistantGateway {
     }
 
     try {
+      // R11: the approval scope proves possession of a credential, not a person. Without a
+      // verified human identity no approval route runs (fails closed).
+      let approver: HumanIdentity | undefined;
+      if (isApprovalRoute(method, pathname)) {
+        approver = await this.identityVerifier.verify({
+          headers: request.headers,
+          remoteAddress: request.socket.remoteAddress,
+          gatewayLoopback: isLoopbackHost(this.host),
+        });
+      }
       if (method === "GET" && pathname === "/v1/goals") {
         this.listGoals(response);
       } else if (method === "GET" && pathname === "/v1/tasks") {
@@ -306,14 +325,14 @@ export class AssistantGateway {
       } else if (method === "GET" && pathname === "/v1/tool-approvals") {
         this.listToolApprovals(response);
       } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\/approve$/i.test(pathname)) {
-        await this.approveToolAction(request, response, pathname.split("/")[3]);
+        await this.approveToolAction(request, response, pathname.split("/")[3], approver!);
       } else if (method === "POST" && /^\/v1\/tool-approvals\/[a-f0-9-]+\/reject$/i.test(pathname)) {
-        await this.rejectToolAction(request, response, pathname.split("/")[3]);
+        await this.rejectToolAction(request, response, pathname.split("/")[3], approver!);
       } else if (method === "GET" && pathname === "/v1/autonomy/status") {
         this.requireToolApprovalChannel();
         writeJson(response, 200, { pause: getPauseState(this.db.raw), audit: verifyAuditChain(this.db.raw) });
       } else if (method === "POST" && (pathname === "/v1/autonomy/pause" || pathname === "/v1/autonomy/resume")) {
-        await this.setAutonomyPause(request, response, pathname.endsWith("/pause"));
+        await this.setAutonomyPause(request, response, pathname.endsWith("/pause"), approver!);
       } else if (method === "GET" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+$/.test(pathname)) {
         this.getTask(response, pathname.split("/").pop()!);
       } else if (method === "POST" && pathname === "/v1/tasks") {
@@ -322,9 +341,9 @@ export class AssistantGateway {
         const reissued = this.requireTerryBridge().reissueApprovalToken(pathname.split("/")[3]);
         writeJson(response, 200, reissued);
       } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/approve$/.test(pathname)) {
-        await this.approveTask(request, response, pathname.split("/")[3]);
+        await this.approveTask(request, response, pathname.split("/")[3], approver!);
       } else if (method === "POST" && /^\/v1\/tasks\/[a-zA-Z0-9_-]+\/reject$/.test(pathname)) {
-        await this.rejectTask(request, response, pathname.split("/")[3]);
+        await this.rejectTask(request, response, pathname.split("/")[3], approver!);
       } else if (method !== "POST") {
         writeJson(response, 405, { error: "METHOD_NOT_ALLOWED" });
       } else if (pathname === "/v1/chat") {
@@ -347,6 +366,8 @@ export class AssistantGateway {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const status = message === "REQUEST_TOO_LARGE" ? 413
+        : message.startsWith("HUMAN_IDENTITY_VERIFIER_UNAVAILABLE") ? 503
+        : message.startsWith("HUMAN_IDENTITY_") ? 403
         : message.startsWith("CAPABILITY_NOT_CONFIGURED") || message === "TERRY_NOT_CONFIGURED" ? 503
         : message.startsWith("INVALID_") ? 400
         : message.startsWith("TERRY_UNAUTHORIZED") ? 401
@@ -381,7 +402,7 @@ export class AssistantGateway {
     writeJson(response, 200, { approvals: listToolApprovals(this.db.raw) });
   }
 
-  private async approveToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string): Promise<void> {
+  private async approveToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string, approver: HumanIdentity): Promise<void> {
     this.requireToolApprovalChannel();
     const body = await readJson(request);
     if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
@@ -389,29 +410,30 @@ export class AssistantGateway {
     insertWakeEvent(this.db.raw, "tool_approval", `Human approved ${approval.toolName}`, {
       approvalId,
       taskId: approval.taskId,
+      approver: identitySummary(approver),
     });
     this.onWake?.();
     writeJson(response, 200, { approval, message: "One-use approval granted for the exact recorded action; waiting agents have been signalled." });
   }
 
-  private async rejectToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string): Promise<void> {
+  private async rejectToolAction(request: IncomingMessage, response: ServerResponse, approvalId: string, approver: HumanIdentity): Promise<void> {
     this.requireToolApprovalChannel();
     const body = await readJson(request);
     if (body.confirm !== true) throw new Error("TOOL_APPROVAL_CONFIRMATION_REQUIRED");
     rejectToolAction(this.db.raw, approvalId);
-    insertWakeEvent(this.db.raw, "tool_approval", "Human rejected a pending tool action", { approvalId });
+    insertWakeEvent(this.db.raw, "tool_approval", "Human rejected a pending tool action", { approvalId, approver: identitySummary(approver) });
     this.onWake?.();
     writeJson(response, 200, { approvalId, status: "rejected" });
   }
 
   /** Kill switch (approval scope only): pause/resume autonomy globally or for one goal. Audited. */
-  private async setAutonomyPause(request: IncomingMessage, response: ServerResponse, paused: boolean): Promise<void> {
+  private async setAutonomyPause(request: IncomingMessage, response: ServerResponse, paused: boolean, approver: HumanIdentity): Promise<void> {
     this.requireToolApprovalChannel();
     const body = await readJson(request);
     if (body.confirm !== true) throw new Error("INVALID_CONFIRMATION: confirm=true required");
     const goalId = body.goalId === undefined ? undefined : String(body.goalId);
     if (goalId !== undefined && !/^[a-zA-Z0-9_-]{1,128}$/.test(goalId)) throw new Error("INVALID_GOAL_ID");
-    const state = setAutonomyPause(this.db.raw, paused, { goalId, actor: "human:approval-scope" });
+    const state = setAutonomyPause(this.db.raw, paused, { goalId, actor: `human:${approver.method}:${approver.email ?? approver.subject}` });
     insertWakeEvent(this.db.raw, "autonomy", paused ? "Autonomy paused by a human" : "Autonomy resumed by a human", { goalId: goalId ?? null });
     this.onWake?.();
     writeJson(response, 200, { paused, goalId: goalId ?? null, pause: state });
@@ -488,18 +510,18 @@ export class AssistantGateway {
     return body.approvalToken;
   }
 
-  private async approveTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
+  private async approveTask(request: IncomingMessage, response: ServerResponse, taskId: string, approver: HumanIdentity): Promise<void> {
     const token = await this.readApprovalToken(request);
     const result = this.requireTerryBridge().approveTask(taskId, token);
-    insertWakeEvent(this.db.raw, "terry_task", "Human-approved task queued for Agenmotor", { taskId });
+    insertWakeEvent(this.db.raw, "terry_task", "Human-approved task queued for Agenmotor", { taskId, approver: identitySummary(approver) });
     this.onWake?.();
     writeJson(response, 200, result);
   }
 
-  private async rejectTask(request: IncomingMessage, response: ServerResponse, taskId: string): Promise<void> {
+  private async rejectTask(request: IncomingMessage, response: ServerResponse, taskId: string, approver: HumanIdentity): Promise<void> {
     const token = await this.readApprovalToken(request);
     const result = this.requireTerryBridge().rejectTask(taskId, token);
-    insertWakeEvent(this.db.raw, "terry_task", "Human rejected task", { taskId });
+    insertWakeEvent(this.db.raw, "terry_task", "Human rejected task", { taskId, approver: identitySummary(approver) });
     this.onWake?.();
     writeJson(response, 200, result);
   }

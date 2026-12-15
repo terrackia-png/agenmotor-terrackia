@@ -22,13 +22,15 @@ export function validateTaskId(value: unknown): string {
 
 /**
  * Only the configured operator(s) may use the TERRY bridge, not "any logged-in user".
- * TERRY_ALLOWED_USER_EMAILS is a comma-separated allowlist; when unset, only role "admin" qualifies.
+ * The user must be a Base44 "admin" (requireAdmin) AND, when TERRY_ALLOWED_USER_EMAILS is set
+ * (comma-separated), also be on that allowlist. The allowlist narrows admin access; it never
+ * replaces it.
  */
 export function isAuthorizedOperator(user: { email?: string; role?: string } | null | undefined, allowedEmails: string | undefined): boolean {
-  if (!user) return false;
+  if (!user || user.role !== "admin") return false;
   const allow = (allowedEmails || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
   if (allow.length > 0) return typeof user.email === "string" && allow.includes(user.email.toLowerCase());
-  return user.role === "admin";
+  return true;
 }
 
 /** Canonical task statuses for a create request that never produced a task in Agenmotor (E6.1). */
