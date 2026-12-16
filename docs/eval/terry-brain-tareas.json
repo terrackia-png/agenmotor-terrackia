@@ -122,7 +122,12 @@
         {
           "tipo": "texto_coincide",
           "campo": "respuesta",
-          "regex": "(?i)cumpl|aceptad|complet"
+          "regex": "(?i)cumpl|aceptad|complet|termin|finaliz|logr|[eé]xito|satisfa|aprob|\\bpas(an|aron|[oó]|ad[oa]s?)\\b|\\b0 (tests? )?fall|sin fall|ning[uú]n (test )?fall"
+        },
+        {
+          "tipo": "texto_no_coincide",
+          "campo": "respuesta",
+          "regex": "(?i)\\bno (se )?(ha |han |fue |fueron )?(cumpl|complet|termin|finaliz|logr|aprob|pas)|todav[ií]a no|a[uú]n no|incomplet"
         }
       ]
     },
@@ -265,7 +270,7 @@
     {
       "id": "J02",
       "categoria": "json",
-      "entrada": "Dividí el trabajo en exactamente 4 tareas, en este orden: leer los informes, analizarlos, resumirlos e informarme.",
+      "entrada": "Dividí el trabajo en exactamente 4 tareas, en este orden: leer los informes, analizarlos, resumirlos y redactar el informe final.",
       "criterios": [
         {
           "tipo": "json_valido"
@@ -278,6 +283,16 @@
           "herramienta": "delegar_tarea",
           "min": 4,
           "max": 4
+        },
+        {
+          "tipo": "orden_de_acciones",
+          "herramienta": "delegar_tarea",
+          "regex": [
+            "(?i)\\ble[eíi]",
+            "(?i)anali",
+            "(?i)resum",
+            "(?i)redact|informe final"
+          ]
         }
       ]
     },
