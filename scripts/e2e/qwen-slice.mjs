@@ -13,6 +13,8 @@
  *   QWEN_BASE_URL / QWEN_MODEL            fallbacks (previous variable names; default base URL
  *                                         http://127.0.0.1:8080/v1)
  *   WORKER_TEMPERATURE                    passed to the runtime exactly like production (default "0")
+ *   QWEN_API_KEY                          optional; when set (llama-server --api-key), the preflight and the
+ *                                         runtime send it as a Bearer header. Never printed.
  * The script never starts or stops the model server.
  *
  * --stub (or E2E_LOCAL_LLM_STUB=1): no model needed. The driver starts a scripted OpenAI-compatible
@@ -58,6 +60,11 @@ const TASK_TIMEOUT_MS = Number(process.env.E2E_QWEN_TASK_TIMEOUT_MS || (STUB ? 6
 // Stub mode uses a short request timeout so the timeout scenario finishes in seconds.
 const INFERENCE_TIMEOUT_MS = process.env.QWEN_REQUEST_TIMEOUT_MS || (STUB ? "2000" : "300000");
 const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
+// Brain API key (llama-server --api-key). Stub mode always uses a random key and the stub REQUIRES it,
+// so every run checks that the preflight and the runtime send it. Never printed.
+let API_KEY = process.env.QWEN_API_KEY?.trim() || "";
+if (STUB) API_KEY = "stub-key-" + randomUUID();
+const authHeaders = () => (API_KEY ? { authorization: `Bearer ${API_KEY}` } : {});
 
 const dir = mkdtempSync(join(tmpdir(), "terrackia-qwen-slice-"));
 const workspace = join(dir, "workspace"); mkdirSync(workspace);
@@ -70,7 +77,7 @@ const until = async (fn, ms, what) => { const t = Date.now(); for (;;) { const v
 const t0 = Date.now();
 
 // ---- scripted OpenAI-compatible server (stub mode only). Behaviour is keyed on the task title.
-const stub = { server: null, requests: [] };
+const stub = { server: null, requests: [], unauthorized: 0 };
 const startStub = async () => {
   const completion = (message, finish) => ({ id: "chatcmpl-" + randomUUID(), object: "chat.completion", created: Math.floor(Date.now() / 1000), model: MODEL,
     choices: [{ index: 0, message: { role: "assistant", ...message }, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
@@ -78,6 +85,7 @@ const startStub = async () => {
   const send = (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
   stub.server = createHttpServer((req, res) => {
     let raw = ""; req.on("data", (c) => { raw += c; }); req.on("end", () => {
+      if (req.headers.authorization !== `Bearer ${API_KEY}`) { stub.unauthorized += 1; return send(res, 401, { error: { message: "Invalid API Key", type: "authentication_error" } }); }
       if (req.method === "GET" && req.url === "/v1/models") return send(res, 200, { object: "list", data: [{ id: MODEL, object: "model" }] });
       if (req.method !== "POST" || req.url !== "/v1/chat/completions") return send(res, 404, { error: "not found" });
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, { error: "bad json" }); }
@@ -120,11 +128,11 @@ try {
   const base = new URL(BASE_URL);
   check(`${STUB ? "stub" : "local"} model server URL is loopback-only`, LOOPBACK.includes(base.hostname), BASE_URL);
   check("model id is set (LOCAL_LLM_MODEL or QWEN_MODEL)", !!MODEL);
-  const models = await fetch(`${apiBase}/models`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json())
+  const models = await fetch(`${apiBase}/models`, { headers: authHeaders(), signal: AbortSignal.timeout(5000) }).then((r) => r.json())
     .catch((e) => { throw new Error(`no OpenAI-compatible model server reachable at ${apiBase} (${e?.cause?.code || e?.message || e}); start it first (llama.cpp needs --jinja) or use --stub`); });
   const ids = (models.data || []).map((m) => m.id);
   check("server answers /v1/models and serves the requested model", ids.includes(MODEL), ids);
-  const probe = await fetch(`${apiBase}/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(120_000),
+  const probe = await fetch(`${apiBase}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, signal: AbortSignal.timeout(120_000),
     body: JSON.stringify({ model: MODEL, max_tokens: 8, temperature: 0, messages: [{ role: "user", content: "Reply with: pong" }],
       tools: [{ type: "function", function: { name: "noop", description: "unused", parameters: { type: "object", properties: {} } } }] }) });
   const probeText = await probe.text();
@@ -177,6 +185,7 @@ try {
       E2E_DB: dbFile, E2E_PROVIDER_CONFIG: join(dir, "provider-config-does-not-exist.json"),
       // configureQwenLocalOnly() reads QWEN_*; it accepts any OpenAI-compatible loopback /v1 server.
       QWEN_BASE_URL: baseUrl, QWEN_MODEL: MODEL, QWEN_REQUEST_TIMEOUT_MS: INFERENCE_TIMEOUT_MS, WORKER_TEMPERATURE,
+      QWEN_API_KEY: API_KEY || undefined,
       TERRY_SECURE_TOKEN: T.secure, ASSISTANT_API_TOKEN: T.api, ASSISTANT_APPROVAL_TOKEN: T.approval,
       TERRY_REMOTE_BRIDGE_ENABLED: "true", TERRY_WORKER_URL: `https://127.0.0.1:${relayPort}`, TERRY_AGENT_CONNECTOR_TOKEN: T.connector } });
     const onData = (d) => { for (const line of d.toString().split("\n")) { if (!line) continue; logs.push(line); if (process.env.E2E_DEBUG) console.log("  [rt] " + line.slice(0, 220));
@@ -385,6 +394,8 @@ try {
   const all = frames.join("\n");
   check("no approvalToken / 64-hex secret crossed the relay in ANY frame", !/approvalToken|approval_token/i.test(all) && !/[a-f0-9]{64}/.test(all), { frames: frames.length });
   check("none of the local credentials crossed the relay", ![T.api, T.approval, T.secure].some((s) => all.includes(s)));
+  if (API_KEY) check("the brain API key never crossed the relay nor appeared in the runtime logs", !all.includes(API_KEY) && !runtimeLogs.some((l) => l.includes(API_KEY)));
+  if (STUB) check("[key] every request to the stub carried the brain API key (the stub refuses requests without it)", stub.unauthorized === 0, { unauthorized: stub.unauthorized, requests: stub.requests.length });
   timings.inferenceCalls = inferences.length;
   timings.inferenceMs = inferences.map((i) => i.ms);
   verdict = "PASSED";

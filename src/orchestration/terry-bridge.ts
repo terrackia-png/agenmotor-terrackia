@@ -4,6 +4,12 @@ import { FunnelAnalyst } from "./funnel-analyst.js";
 import { ulid } from "ulid";
 import { getAutonomyMode, type AutonomyMode } from "../agent/action-policy.js";
 import { getTerrySecureToken } from "../runtime/legacy-names.js";
+import {
+  ensureTaskContractTables,
+  findTaskByIdempotencyKey,
+  insertTaskContract,
+  type TaskContract,
+} from "./task-contract.js";
 
 export interface TerryBridgeConfig {
   db: Database;
@@ -24,6 +30,8 @@ export interface TerryTaskRequest {
     description?: string;
     [key: string]: unknown;
   };
+  /** E4.1: C1+ contract (parseTaskContract). null/undefined = legacy task, behaviour unchanged. */
+  contract?: TaskContract | null;
 }
 
 /**
@@ -62,6 +70,10 @@ export interface TerryTaskResponse {
   message: string;
   /** Returned once by submitTask. Store securely; it expires and can approve only this task once. */
   approvalToken?: string;
+  /** E4.1: true when an idempotencyKey was already used; nothing new was created. */
+  duplicate?: boolean;
+  /** E4.1: current status of the existing task on an idempotent replay. */
+  taskStatus?: string;
 }
 
 interface ApprovalTokenRow {
@@ -132,6 +144,7 @@ export class TerryBridge {
     }
 
     migrateApprovalTokenTable(this.db);
+    ensureTaskContractTables(this.db);
   }
 
   private validateToken(token: string): void {
@@ -163,6 +176,24 @@ export class TerryBridge {
   public async submitTask(request: TerryTaskRequest): Promise<TerryTaskResponse> {
     this.validateToken(request.token);
     this.checkGoalExists(request.goalId);
+    const contract = request.contract ?? null;
+    // E4.1: a repeated idempotencyKey returns the task already registered and creates nothing.
+    if (contract?.idempotencyKey) {
+      const existing = findTaskByIdempotencyKey(this.db, contract.idempotencyKey);
+      if (existing) {
+        return {
+          taskId: existing.taskId,
+          status: "validated",
+          duplicate: true,
+          taskStatus: existing.status,
+          message: "Ya existe una tarea con esa idempotencyKey; no se creó otra.",
+        };
+      }
+    }
+    // DECISIONES 8: no external-network work until the external-sources policy is approved.
+    if (contract?.executionScope === "external") {
+      throw new Error("TERRACKIA_SCOPE_NOT_ALLOWED: executionScope 'external' requiere la política de fuentes externas aprobada.");
+    }
     this.checkDuplicate(request.goalId, request.title);
 
     const stage = request.metadata?.stage || "";
@@ -186,6 +217,7 @@ export class TerryBridge {
             INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at)
             VALUES (?, ?, ?, ?, 'pending', ?, datetime('now'))
           `).run(taskId, request.goalId, request.title, request.metadata?.description || request.title, request.agentRole || "generalist");
+          if (contract) insertTaskContract(this.db, taskId, contract);
           this.db.prepare("UPDATE goals SET status = 'active' WHERE id = ? AND status = 'completed'").run(request.goalId);
         })();
       } catch (sqliteError) {
@@ -214,6 +246,7 @@ export class TerryBridge {
         request.metadata?.description || request.title,
         request.agentRole || "generalist",
       );
+      if (contract) insertTaskContract(this.db, taskId, contract);
 
       this.db.prepare(`
         INSERT INTO terry_approval_tokens (task_id, token_hash, expires_at, consumed_at)
