@@ -12,7 +12,7 @@ This is the single source of instructions for any agent (human-driven or automat
 | **Person (human)** | The creator or an authorized human. | Approves protected actions only: payments, transfers, spending, publication, sales, product release and other sensitive external actions. | — |
 | **Base44** | User interface only. | Shows state and collects input. | Holds the source of truth or runs business logic. |
 | **GitHub** | Source of truth. | Stores code, docs and history. | — |
-| **Claude Code** | The project builder, run by the creator on their PC. | Writes, tests and maintains the code through stage branches, draft PRs and human approval. | Takes part in the production circuit, merges or pushes to `main`. |
+| **Claude Code** | The project builder, run by the creator on their PC. | Writes, tests and maintains the code through stage branches, draft PRs and human approval. | Takes part in the production circuit. Merges or pushes to `main`, except under the creator's delegation in rule 2. |
 | **AutoML** | A prediction model (LightGBM, per the `automl_predict` tool description; the service implementation is not documented in the repo). | Returns predictions only. TERRY requests a prediction as a task through Agenmotor; a worker calls the AutoML client; the result returns through Agenmotor to TERRY. | Decides or executes actions, or is called directly by TERRY. Only the client exists (`src/integrations/automl-client.ts`); the service has not been located and the circuit has not been tested. |
 
 ## Target circuit
@@ -49,7 +49,16 @@ Rules for the profiles:
 ## Mandatory rules
 
 1. **Zero spend:** do not use or configure paid providers, new services or credits.
-2. **Branches:** work only on the stage branch, created from `main`. Do not push to `main`, merge, close or rebase existing PRs, or delete branches.
+2. **Branches:** work only on the stage branch, created from `main`. Do not push to `main`, merge, close or rebase existing PRs, or delete branches. **Only exception, the creator's delegation of 15/12/2026:** Claude Code may merge a PR to `main` only when all of these hold:
+   - the creator named that PR, in writing, as authorized to merge (a PR nobody named is never merged, even if it is green);
+   - its base is `main` and the branch contains the latest `main`;
+   - all CI checks are green (at most one rerun, recorded in the coordination hub beforehand; a second failure blocks the PR);
+   - the diff contains only files of that stage;
+   - local typecheck, test suite, build and E2Es pass;
+   - a backup tag of `main` (`respaldo/main-pre-pr<n>-<date>`) is pushed before the merge;
+   - after the merge, `main` is at the expected merge commit and its CI is green; if anything breaks, stop and report.
+
+   Stage E7 always requires the creator's explicit order, with or without this delegation. Pushing directly to `main`, force pushes and rewriting history stay forbidden.
 3. **No deploys, no secrets:** do not deploy anything (Cloudflare, Base44, Kaggle) or touch secrets or credentials. If a step needs it, stop and ask for approval.
 4. **Human approval:** money, publication, sales and risky actions always require human approval.
 5. **Before starting:** run `git fetch`, confirm `main` and the branches you use are as expected, and report anything that changed.
@@ -57,9 +66,9 @@ Rules for the profiles:
 7. **Finish with a draft PR to `main`** and a report: what changed, commands run with their output, what is pending, and whether the gate passed.
 8. **Contradictions:** if anything contradicts these rules or this file, stop and ask the human.
 
-## Validation while CI is failing
+## Validation and CI
 
-GitHub Actions runs, but it currently fails for two reasons inherited from `main`: 12 "Unterminated string literal" errors in `src/conway/inference.ts`, and `pnpm audit --audit-level=high` finding vulnerabilities. Until CI passes, validate locally (`pnpm typecheck`, `pnpm test`, builds) and report the result as `probado`, never as a CI pass.
+GitHub Actions runs six checks on every pull request (`build-and-test` on Node 22 and 24, `runner-smoke`, `security-audit`, `terry-bridge-security`, `terry-worker-runtime-integration`), and they pass on `main`. Report a component as `probado` only with real command output: local validation (`pnpm typecheck`, `pnpm test`, builds, E2Es) plus the CI result of the PR. A CI pass alone does not make anything `operativo` (rule 6).
 
 ## Key files
 
