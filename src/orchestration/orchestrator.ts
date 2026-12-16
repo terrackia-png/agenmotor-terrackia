@@ -125,6 +125,11 @@ export class Orchestrator {
      */
     protectedActionRunner?: () => Promise<unknown>;
     /**
+     * E4.3: called once per tick, after the lease fence. Must not block (TaskEvaluator.kick starts a
+     * background pass): TERRY evaluates returned contract tasks against their acceptance criteria.
+     */
+    resultEvaluator?: () => void;
+    /**
      * single (default): legacy one-goal-at-a-time state machine.
      * multi (wired in AUTONOMY_MODE=autonomous): one state per active goal, persisted under the
      * fenced kv key orchestrator.goals; every tick advances each goal in round-robin order, skips
@@ -165,6 +170,14 @@ export class Orchestrator {
       } catch (error) {
         if (isLeaseLostError(error)) throw error;
         logger.error("Protected action runner failed", error instanceof Error ? error : undefined);
+      }
+    }
+
+    if (this.params.resultEvaluator) {
+      try {
+        this.params.resultEvaluator();
+      } catch (error) {
+        logger.error("Result evaluator failed", error instanceof Error ? error : undefined);
       }
     }
 
@@ -757,8 +770,12 @@ export class Orchestrator {
     }
 
     const progress = getGoalProgress(this.params.db, goal.id);
+    // E4.3: a failed task with a C1+ contract is settled by TERRY's evaluation (escalated to the
+    // creator); it never sends the goal to replanning, which would re-queue it (and so retry a task
+    // that exceeded its budget).
+    const contractFailures = this.countContractFailures(goal.id);
 
-    if (progress.total > 0 && progress.completed === progress.total) {
+    if (progress.total > 0 && progress.completed + contractFailures === progress.total) {
       updateGoalStatus(this.params.db, goal.id, "completed");
       return {
         ...state,
@@ -766,7 +783,7 @@ export class Orchestrator {
       };
     }
 
-    if (progress.failed > 0) {
+    if (progress.failed - contractFailures > 0) {
       const maxReplans = this.getMaxReplans();
       return {
         ...state,
@@ -864,7 +881,7 @@ export class Orchestrator {
            completed_at = NULL,
            result = NULL
        WHERE goal_id = ?
-         AND status IN ('failed', 'blocked')`,
+         AND status IN ('failed', 'blocked')${this.hasContractTable() ? " AND id NOT IN (SELECT task_id FROM task_contracts)" : ""}`,
     ).run(goal.id);
 
     updateGoalStatus(this.params.db, goal.id, "active");
@@ -1198,10 +1215,28 @@ export class Orchestrator {
 
   private findFirstFailedTaskId(goalId: string): string | null {
     const row = this.params.db.prepare(
-      `SELECT id FROM task_graph WHERE goal_id = ? AND status = 'failed' ORDER BY created_at ASC LIMIT 1`,
+      `SELECT id FROM task_graph WHERE goal_id = ? AND status = 'failed'${this.hasContractTable() ? " AND id NOT IN (SELECT task_id FROM task_contracts)" : ""} ORDER BY created_at ASC LIMIT 1`,
     ).get(goalId) as { id: string } | undefined;
 
     return row?.id ?? null;
+  }
+
+  /** E4.1: true once the C1+ contract table exists (created by TerryBridge / TaskEvaluator). */
+  private hasContractTable(): boolean {
+    try {
+      return Boolean(this.params.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_contracts'").get());
+    } catch {
+      return false;
+    }
+  }
+
+  /** E4.3: failed tasks of the goal that carry a C1+ contract (their outcome belongs to the evaluation step). */
+  private countContractFailures(goalId: string): number {
+    if (!this.hasContractTable()) return 0;
+    const row = this.params.db.prepare(
+      "SELECT COUNT(*) AS n FROM task_graph WHERE goal_id = ? AND status = 'failed' AND id IN (SELECT task_id FROM task_contracts)",
+    ).get(goalId) as { n: number } | undefined;
+    return row?.n ?? 0;
   }
 
   private getActiveAgentCount(): number {

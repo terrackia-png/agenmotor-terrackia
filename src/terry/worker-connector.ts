@@ -145,7 +145,8 @@ export function startTerryWorkerConnector(
       try { message = JSON.parse(String(event.data)); } catch { return; }
       if (message.type !== "request" || !message.id || !safePath(message.method, message.path)) return;
       try {
-        const headers = new Headers({ authorization: `Bearer ${gatewayToken}`, accept: "application/json" });
+        // x-terry-relay marks relayed traffic: it can never count as the local approval console (E6.2).
+        const headers = new Headers({ authorization: `Bearer ${gatewayToken}`, accept: "application/json", "x-terry-relay": "1" });
         let body: Uint8Array | undefined;
         if (message.method === "POST") {
           body = decodeBase64(message.body || "");
