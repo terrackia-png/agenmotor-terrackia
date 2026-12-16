@@ -83,6 +83,10 @@ is created by this source branch.
 | `TERRY_REMOTE_BRIDGE_ENABLED` | Not used | Boolean opt-in; keep `false` or unset until the controlled test | Never |
 | `TERRY_WORKER_URL` | Not used | HTTPS origin ending in `.workers.dev`; not a secret | Backend configuration; not browser input |
 
+Unified rule (E6.1): Base44 keeps exactly `TERRY_WORKER_URL` and the secret
+`TERRY_BRIDGE_TOKEN`. The legacy `AGENMOTOR_BASE_URL` is retired (Base44 only
+talks to the Worker), and `ASSISTANT_API_TOKEN` never goes into Base44.
+
 Do not put secret values in `wrangler.toml`, source files, frontend variables,
 query strings, logs, or committed `.env` files. Configure Worker credentials
 with Wrangler's secret store only after an approved deployment. Configure the

@@ -46,12 +46,83 @@ Request:
 - The task is persisted in `awaiting_approval`; it is not runnable yet.
 - Success: HTTP `202`, with `taskId`, `status`, `message`, and a
   one-time `approvalToken`.
+- Failure: the task was not created. The body is
+  `{"error": "<code>", "taskId": null, "status": "blocked" | "cancelled"}`
+  (E6.1). `cancelled`: the request was refused (invalid input, unknown goal,
+  duplicate, semantic rule). `blocked`: something outside the request is
+  missing (`TERRY_NOT_CONFIGURED`, credential, storage error). A local
+  `rejected` status does not exist.
 
 The approval token is a 32-byte random bearer capability, returned only at
 creation, stored as a SHA-256 hash, expires after 15 minutes by default, and
 can be consumed once for that task. Treat it as a secret. The API currently
 relies on the trusted caller/UI to ensure a person actually reviews and
 initiates approval; the token itself does not prove a separate human identity.
+That is why every approval route also requires a verified human identity
+(see "Human identity on approval routes").
+
+#### Contract C1+ (E4.1, optional fields)
+
+The same request accepts these optional top-level fields. They are validated by one shared schema
+(`src/orchestration/task-contract.ts`) used by the gateway and `TerryBridge`.
+
+```json
+{
+  "goalId": "existing-goal-id",
+  "title": "Task title",
+  "executionScope": "local_analysis",
+  "riskClass": 2,
+  "acceptanceCriteria": ["The output contains the number 391."],
+  "budget": { "maxTokens": 20000, "maxMinutes": 10 },
+  "idempotencyKey": "terry:2026-12-15:report-1"
+}
+```
+
+- A request with none of these fields is a legacy task: nothing changes for it (no contract, every
+  worker tool, previous timeout and retries, no evaluation).
+- With at least one field, the missing ones take conservative defaults: `executionScope`
+  `local_analysis`, `riskClass` 3, `acceptanceCriteria` `[]`, `budget` `{maxTokens: 50000, maxMinutes: 5}`,
+  `idempotencyKey` `null`.
+- `executionScope`: `local_analysis` (no file or shell tools), `local_read` (`read_file`),
+  `local_write` (`exec`, `write_file`, `read_file` with the usual guards), `external` (refused with
+  HTTP 400 `TERRACKIA_SCOPE_NOT_ALLOWED` until the external-sources policy is approved).
+- `riskClass` 1-3. Class 3 never gets an automatic rework (see C4).
+- `acceptanceCriteria`: up to 10 strings of at most 500 characters. The worker sees them.
+- `budget.maxTokens` (1-1,000,000) counts prompt + completion tokens over every model call of the
+  task; `budget.maxMinutes` (> 0, at most 120) replaces the legacy worker timeout. Exceeding either
+  fails the task with `failureReason: "budget_exceeded"`: no retry, no other provider or model, and
+  the goal is not replanned around it.
+- `idempotencyKey` (1-128 of `A-Z a-z 0-9 . _ : -`): if a task already has that key, the response is
+  HTTP `200` with `{taskId, duplicate: true, taskStatus}` for the existing task; nothing is created,
+  queued or re-opened, whatever that task's status is.
+- An invalid field answers HTTP `400` `INVALID_TASK_CONTRACT: <field> ...`.
+
+### Result evidence (C3, E4.2)
+
+`result` may carry two optional fields:
+
+- `evidence`: `{checks: [{tool, target, ok, detail?}], files: [{path, sha256, bytes}], tokens: {input, output, total}, turns, toolCalls}`
+  recorded by Agenmotor while the worker runs (commands with their exit code, reads, sha256 of
+  the exact bytes of each file written).
+- `failureReason` (failed attempts): `budget_exceeded`, `timeout`, `max_turns`, `inference_error`,
+  `aborted`, `loop_detected`, `worker_crash` or `error`.
+
+### Evaluation (C4, E4.3)
+
+When a task with a contract comes back (completed, or failed with no retry left), TERRY evaluates it
+(`src/orchestration/evaluation.ts`). TERRY's brain judges each acceptance criterion as yes / no /
+unknown; fixed rules derive the decision:
+
+| Decision | When | Effect |
+|---|---|---|
+| `accepted` | every criterion is met | none |
+| `rework` | at least one criterion is not met | a new task for the same goal, same contract, `parentId` = original; created `awaiting_approval` or `pending` following `requireApprovalForDerivedTasks` (unchanged). At most 1 rework per chain; `riskClass` 3 escalates instead |
+| `escalate` | ambiguous verdict, no criteria, unreadable answer, failed task (including `budget_exceeded`) | left to the creator; nothing is created or retried |
+
+The decision, its reason and the per-criterion verdicts are stored in `task_evaluations` (one row per
+task) and a `terry_evaluation` wake event is written. If the brain is unavailable nothing is decided
+and the task is evaluated later. `GET /v1/tasks/:id` returns `contract` and `evaluation`;
+`GET /v1/tasks` returns `evaluation` as `{decision, reason, reworkTaskId}`.
 
 ### `POST /v1/tasks/:id/approve`
 
@@ -69,7 +140,29 @@ Request: `{"approvalToken":"<64 hex characters>"}`
 
 - Requires a task in `awaiting_approval`.
 - Consumes the matching one-time token and changes the task to `cancelled`.
-- Success: HTTP `200`, response status `rejected`.
+- Success: HTTP `200`, response status `cancelled` (the same canonical status
+  stored in SQLite; before E6.1 it said `rejected`).
+
+### Human identity on approval routes (E6.2, risk R11)
+
+Approve, reject, approval-token reissue, tool approvals and autonomy
+pause/resume need the approval scope **and** a verified human identity.
+Without a valid identity nothing is approved: the request fails and the task
+stays in `awaiting_approval`. The approver is recorded in the wake event
+(`approver`) and in the pause audit trail.
+
+`TERRY_APPROVAL_IDENTITY` selects the verifier:
+
+| Mode | Identity accepted | Status |
+|---|---|---|
+| `local-console` (default) | Gateway bound to loopback, TCP peer on loopback, and no `Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP` or `X-Terry-Relay` header. The person is at the creator's PC. | implementado |
+| `cloudflare-access` | `Cf-Access-Jwt-Assertion` with a valid signature, `iss` = `TERRY_ACCESS_TEAM_DOMAIN`, `aud` containing `TERRY_ACCESS_AUD`, valid `exp`/`nbf`, `type` = `app`, and `email` in `TERRY_APPROVER_EMAILS`. | Design and claim checks implemented; the signature verifier (planned: `jose`) is not installed, so this mode refuses every approval today. |
+| anything else | nobody | fails closed |
+
+Errors: `403 HUMAN_IDENTITY_REQUIRED`, `403 HUMAN_IDENTITY_INVALID`,
+`403 HUMAN_IDENTITY_NOT_AUTHORIZED`, `503 HUMAN_IDENTITY_VERIFIER_UNAVAILABLE`.
+The relay connector marks every forwarded request with `X-Terry-Relay: 1`, so a
+relayed request can never count as the local console.
 
 ### `GET /v1/tasks` and `GET /v1/tasks/:id`
 
@@ -95,7 +188,7 @@ headline states:
 
 Retries may move a task from `running` back to `pending` or `blocked`.
 The worker stores a structured result:
-`{success, output, artifacts, costCents, duration}`.
+`{success, output, artifacts, costCents, duration, evidence?, failureReason?}`.
 A failed attempt can also persist a failure result while the task is retried.
 
 ## Execution and safety boundary

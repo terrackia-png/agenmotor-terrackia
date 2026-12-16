@@ -4,6 +4,12 @@ import { FunnelAnalyst } from "./funnel-analyst.js";
 import { ulid } from "ulid";
 import { getAutonomyMode, type AutonomyMode } from "../agent/action-policy.js";
 import { getTerrySecureToken } from "../runtime/legacy-names.js";
+import {
+  ensureTaskContractTables,
+  findTaskByIdempotencyKey,
+  insertTaskContract,
+  type TaskContract,
+} from "./task-contract.js";
 
 export interface TerryBridgeConfig {
   db: Database;
@@ -24,9 +30,39 @@ export interface TerryTaskRequest {
     description?: string;
     [key: string]: unknown;
   };
+  /** E4.1: C1+ contract (parseTaskContract). null/undefined = legacy task, behaviour unchanged. */
+  contract?: TaskContract | null;
 }
 
-export type TerryTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval" | "rejected";
+/**
+ * Statuses returned by the bridge. "cancelled" and "blocked" are canonical task_graph statuses;
+ * there is no local "rejected" task status (E6.1).
+ */
+export type TerryTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval" | "cancelled" | "blocked";
+
+/** Canonical outcome of a request that was refused before the task existed in Agenmotor. */
+export type PreTaskRejectionStatus = "blocked" | "cancelled";
+
+/**
+ * E6.1: a refusal that happens before the task exists is reported with a canonical status,
+ * never as a local "rejected". "blocked": nothing was created because something outside the
+ * request is missing (runtime not configured, credentials, connector offline, storage error);
+ * the same request may succeed later. "cancelled": the request itself was refused (invalid input,
+ * unknown goal, duplicate, semantic rule); retrying it unchanged will not create the task.
+ */
+export function classifyPreTaskRejection(errorCode: string): PreTaskRejectionStatus {
+  const code = String(errorCode || "");
+  if (code === "TERRY_NOT_CONFIGURED" || code.startsWith("TERRY_UNAUTHORIZED")
+    || code.startsWith("TERRY_SQLITE_ERROR") || code.startsWith("CAPABILITY_NOT_CONFIGURED")) {
+    return "blocked";
+  }
+  if (code.startsWith("INVALID_") || code === "REQUEST_TOO_LARGE" || code.startsWith("TERRY_GOAL_NOT_FOUND")
+    || code.startsWith("TERRY_DUPLICATE_TASK") || code.startsWith("TERRACKIA_SEMANTIC_REJECT")) {
+    return "cancelled";
+  }
+  // Unknown failure: nothing is known to be wrong with the request, so do not call it cancelled.
+  return "blocked";
+}
 
 export interface TerryTaskResponse {
   taskId: string;
@@ -34,6 +70,10 @@ export interface TerryTaskResponse {
   message: string;
   /** Returned once by submitTask. Store securely; it expires and can approve only this task once. */
   approvalToken?: string;
+  /** E4.1: true when an idempotencyKey was already used; nothing new was created. */
+  duplicate?: boolean;
+  /** E4.1: current status of the existing task on an idempotent replay. */
+  taskStatus?: string;
 }
 
 interface ApprovalTokenRow {
@@ -104,6 +144,7 @@ export class TerryBridge {
     }
 
     migrateApprovalTokenTable(this.db);
+    ensureTaskContractTables(this.db);
   }
 
   private validateToken(token: string): void {
@@ -135,6 +176,24 @@ export class TerryBridge {
   public async submitTask(request: TerryTaskRequest): Promise<TerryTaskResponse> {
     this.validateToken(request.token);
     this.checkGoalExists(request.goalId);
+    const contract = request.contract ?? null;
+    // E4.1: a repeated idempotencyKey returns the task already registered and creates nothing.
+    if (contract?.idempotencyKey) {
+      const existing = findTaskByIdempotencyKey(this.db, contract.idempotencyKey);
+      if (existing) {
+        return {
+          taskId: existing.taskId,
+          status: "validated",
+          duplicate: true,
+          taskStatus: existing.status,
+          message: "Ya existe una tarea con esa idempotencyKey; no se creó otra.",
+        };
+      }
+    }
+    // DECISIONES 8: no external-network work until the external-sources policy is approved.
+    if (contract?.executionScope === "external") {
+      throw new Error("TERRACKIA_SCOPE_NOT_ALLOWED: executionScope 'external' requiere la política de fuentes externas aprobada.");
+    }
     this.checkDuplicate(request.goalId, request.title);
 
     const stage = request.metadata?.stage || "";
@@ -158,6 +217,7 @@ export class TerryBridge {
             INSERT INTO task_graph (id, goal_id, title, description, status, agent_role, created_at)
             VALUES (?, ?, ?, ?, 'pending', ?, datetime('now'))
           `).run(taskId, request.goalId, request.title, request.metadata?.description || request.title, request.agentRole || "generalist");
+          if (contract) insertTaskContract(this.db, taskId, contract);
           this.db.prepare("UPDATE goals SET status = 'active' WHERE id = ? AND status = 'completed'").run(request.goalId);
         })();
       } catch (sqliteError) {
@@ -186,6 +246,7 @@ export class TerryBridge {
         request.metadata?.description || request.title,
         request.agentRole || "generalist",
       );
+      if (contract) insertTaskContract(this.db, taskId, contract);
 
       this.db.prepare(`
         INSERT INTO terry_approval_tokens (task_id, token_hash, expires_at, consumed_at)
@@ -316,6 +377,6 @@ export class TerryBridge {
       if (updated.changes !== 1) throw new Error("TERRY_TASK_NOT_AWAITING_APPROVAL");
     });
     transaction();
-    return { taskId, status: "rejected", message: "Solicitud rechazada. La tarea no será ejecutada." };
+    return { taskId, status: "cancelled", message: "Solicitud rechazada: la tarea quedó cancelled y no será ejecutada." };
   }
 }

@@ -155,11 +155,12 @@ describe("resilience: crash recovery of orphaned tasks", () => {
 });
 
 describe("Base44 operator authorization", () => {
-  it("allowlist wins; otherwise admin only; anonymous never", () => {
+  it("admin is always required; the allowlist only narrows it (AND); anonymous never", () => {
     expect(isAuthorizedOperator(null, "")).toBe(false);
     expect(isAuthorizedOperator({ email: "a@x.com", role: "user" }, "")).toBe(false);
     expect(isAuthorizedOperator({ email: "a@x.com", role: "admin" }, "")).toBe(true);
-    expect(isAuthorizedOperator({ email: "A@x.com", role: "user" }, "a@x.com, b@x.com")).toBe(true);
+    expect(isAuthorizedOperator({ email: "A@x.com", role: "user" }, "a@x.com, b@x.com")).toBe(false);
+    expect(isAuthorizedOperator({ email: "A@x.com", role: "admin" }, "a@x.com, b@x.com")).toBe(true);
     expect(isAuthorizedOperator({ email: "c@x.com", role: "admin" }, "a@x.com")).toBe(false);
   });
 });

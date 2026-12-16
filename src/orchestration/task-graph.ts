@@ -26,12 +26,55 @@ export type TaskStatus =
 
 export type GoalStatus = "active" | "completed" | "failed" | "paused";
 
+/** E4.2: one verification the worker ran (a command, a file read...). */
+export interface EvidenceCheck {
+  tool: string;
+  target: string;
+  ok: boolean;
+  detail?: string;
+}
+
+/** E4.2: hash of a file the worker wrote (sha256 of the exact bytes written). */
+export interface EvidenceFile {
+  path: string;
+  sha256: string;
+  bytes: number;
+}
+
+/** E4.2: what the worker did, so TERRY can evaluate the result against its criteria. */
+export interface TaskEvidence {
+  checks: EvidenceCheck[];
+  files: EvidenceFile[];
+  tokens: { input: number; output: number; total: number };
+  turns: number;
+  toolCalls: number;
+}
+
+/** E4.2: machine-readable reason a task attempt failed. */
+export type TaskFailureReason =
+  | "budget_exceeded"
+  | "timeout"
+  | "max_turns"
+  | "inference_error"
+  | "aborted"
+  | "loop_detected"
+  | "worker_crash"
+  | "error";
+
+export const TASK_FAILURE_REASONS: readonly TaskFailureReason[] = [
+  "budget_exceeded", "timeout", "max_turns", "inference_error", "aborted", "loop_detected", "worker_crash", "error",
+];
+
 export interface TaskResult {
   success: boolean;
   output: string;
   artifacts: string[];
   costCents: number;
   duration: number;
+  /** E4.2 (optional): checks run, hashes of files written, tokens used. */
+  evidence?: TaskEvidence;
+  /** E4.2 (optional, failures only): why the attempt failed. */
+  failureReason?: TaskFailureReason;
 }
 
 export interface TaskNode {
@@ -281,7 +324,13 @@ export function completeTask(db: Database, taskId: string, result: TaskResult): 
   });
 }
 
-export function failTask(db: Database, taskId: string, error: string, shouldRetry: boolean): void {
+export function failTask(
+  db: Database,
+  taskId: string,
+  error: string,
+  shouldRetry: boolean,
+  details: { failureReason?: TaskFailureReason; evidence?: TaskEvidence } = {},
+): void {
   withTransaction(db, () => {
     const task = getTaskById(db, taskId);
     if (!task) {
@@ -298,6 +347,8 @@ export function failTask(db: Database, taskId: string, error: string, shouldRetr
       artifacts: [],
       costCents: task.actualCostCents,
       duration: 0,
+      failureReason: details.failureReason ?? "error",
+      ...(details.evidence ? { evidence: details.evidence } : {}),
     };
 
     const canRetry = shouldRetry && task.retryCount < task.maxRetries;
@@ -575,6 +626,26 @@ export function normalizeTaskResult(value: unknown): TaskResult | null {
       : [],
     costCents: typeof candidate.costCents === "number" ? candidate.costCents : 0,
     duration: typeof candidate.duration === "number" ? candidate.duration : 0,
+    ...(normalizeEvidence(candidate.evidence) ? { evidence: normalizeEvidence(candidate.evidence)! } : {}),
+    ...(typeof candidate.failureReason === "string" && (TASK_FAILURE_REASONS as readonly string[]).includes(candidate.failureReason)
+      ? { failureReason: candidate.failureReason } : {}),
+  };
+}
+
+function normalizeEvidence(value: unknown): TaskEvidence | null {
+  if (!value || typeof value !== "object") return null;
+  const e = value as Partial<TaskEvidence>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return {
+    checks: Array.isArray(e.checks)
+      ? e.checks.filter((c): c is EvidenceCheck => !!c && typeof c.tool === "string" && typeof c.target === "string" && typeof c.ok === "boolean")
+      : [],
+    files: Array.isArray(e.files)
+      ? e.files.filter((f): f is EvidenceFile => !!f && typeof f.path === "string" && typeof f.sha256 === "string" && typeof f.bytes === "number")
+      : [],
+    tokens: { input: num(e.tokens?.input), output: num(e.tokens?.output), total: num(e.tokens?.total) },
+    turns: num(e.turns),
+    toolCalls: num(e.toolCalls),
   };
 }
 
