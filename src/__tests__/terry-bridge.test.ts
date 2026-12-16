@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import Database from "better-sqlite3";
-import { TerryBridge } from "../orchestration/terry-bridge.ts";
+import { TerryBridge, classifyPreTaskRejection } from "../orchestration/terry-bridge.ts";
 import { MIGRATION_V9 } from "../state/schema.ts";
 
 describe("TerryBridge - Suite de Pruebas Unitarias e Integración", () => {
@@ -216,4 +216,24 @@ describe("TerryBridge - Suite de Pruebas Unitarias e Integración", () => {
     expect(db.prepare("SELECT status FROM goals WHERE id = 'goal_001'").get().status).toBe(goalStatus);
   });
 
+  it("E6.1: rechazar una tarea devuelve el estado canónico cancelled, igual que en SQLite", async () => {
+    const result = await bridge.submitTask({ token: MOCK_TOKEN, goalId: "goal_001", title: "Tarea a rechazar" });
+    const rejected = bridge.rejectTask(result.taskId, result.approvalToken!);
+    expect(rejected.status).toBe("cancelled");
+    expect(db.prepare("SELECT status FROM task_graph WHERE id = ?").get(result.taskId).status).toBe("cancelled");
+  });
+
+  it.each([
+    ["TERRY_NOT_CONFIGURED", "blocked"],
+    ["TERRY_UNAUTHORIZED: Token de seguridad inválido", "blocked"],
+    ["TERRY_SQLITE_ERROR: Fallo al guardar", "blocked"],
+    ["algo inesperado", "blocked"],
+    ["INVALID_TASK_REQUEST", "cancelled"],
+    ["REQUEST_TOO_LARGE", "cancelled"],
+    ["TERRY_GOAL_NOT_FOUND: El objetivo 'x' no existe", "cancelled"],
+    ["TERRY_DUPLICATE_TASK: Ya existe", "cancelled"],
+    ["TERRACKIA_SEMANTIC_REJECT: evidencia", "cancelled"],
+  ])("E6.1: un rechazo previo a la tarea (%s) es %s, nunca rejected", (code, expected) => {
+    expect(classifyPreTaskRejection(code)).toBe(expected);
+  });
 });

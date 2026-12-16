@@ -46,12 +46,20 @@ Request:
 - The task is persisted in `awaiting_approval`; it is not runnable yet.
 - Success: HTTP `202`, with `taskId`, `status`, `message`, and a
   one-time `approvalToken`.
+- Failure: the task was not created. The body is
+  `{"error": "<code>", "taskId": null, "status": "blocked" | "cancelled"}`
+  (E6.1). `cancelled`: the request was refused (invalid input, unknown goal,
+  duplicate, semantic rule). `blocked`: something outside the request is
+  missing (`TERRY_NOT_CONFIGURED`, credential, storage error). A local
+  `rejected` status does not exist.
 
 The approval token is a 32-byte random bearer capability, returned only at
 creation, stored as a SHA-256 hash, expires after 15 minutes by default, and
 can be consumed once for that task. Treat it as a secret. The API currently
 relies on the trusted caller/UI to ensure a person actually reviews and
 initiates approval; the token itself does not prove a separate human identity.
+That is why every approval route also requires a verified human identity
+(see "Human identity on approval routes").
 
 #### Contract C1+ (E4.1, optional fields)
 
@@ -132,7 +140,29 @@ Request: `{"approvalToken":"<64 hex characters>"}`
 
 - Requires a task in `awaiting_approval`.
 - Consumes the matching one-time token and changes the task to `cancelled`.
-- Success: HTTP `200`, response status `rejected`.
+- Success: HTTP `200`, response status `cancelled` (the same canonical status
+  stored in SQLite; before E6.1 it said `rejected`).
+
+### Human identity on approval routes (E6.2, risk R11)
+
+Approve, reject, approval-token reissue, tool approvals and autonomy
+pause/resume need the approval scope **and** a verified human identity.
+Without a valid identity nothing is approved: the request fails and the task
+stays in `awaiting_approval`. The approver is recorded in the wake event
+(`approver`) and in the pause audit trail.
+
+`TERRY_APPROVAL_IDENTITY` selects the verifier:
+
+| Mode | Identity accepted | Status |
+|---|---|---|
+| `local-console` (default) | Gateway bound to loopback, TCP peer on loopback, and no `Forwarded`, `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP` or `X-Terry-Relay` header. The person is at the creator's PC. | implementado |
+| `cloudflare-access` | `Cf-Access-Jwt-Assertion` with a valid signature, `iss` = `TERRY_ACCESS_TEAM_DOMAIN`, `aud` containing `TERRY_ACCESS_AUD`, valid `exp`/`nbf`, `type` = `app`, and `email` in `TERRY_APPROVER_EMAILS`. | Design and claim checks implemented; the signature verifier (planned: `jose`) is not installed, so this mode refuses every approval today. |
+| anything else | nobody | fails closed |
+
+Errors: `403 HUMAN_IDENTITY_REQUIRED`, `403 HUMAN_IDENTITY_INVALID`,
+`403 HUMAN_IDENTITY_NOT_AUTHORIZED`, `503 HUMAN_IDENTITY_VERIFIER_UNAVAILABLE`.
+The relay connector marks every forwarded request with `X-Terry-Relay: 1`, so a
+relayed request can never count as the local console.
 
 ### `GET /v1/tasks` and `GET /v1/tasks/:id`
 
