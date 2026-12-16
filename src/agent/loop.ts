@@ -49,10 +49,11 @@ import { DEFAULT_MEMORY_BUDGET } from "../types.js";
 import { formatMemoryBlock } from "./context.js";
 import { createLogger } from "../observability/logger.js";
 import { isLocalOnlyMode, isWorkerExecutionEnabled } from "../runtime/local-mode.js";
-import { getAutonomyMode, selectTerryTools } from "./action-policy.js";
+import { derivedTasksRequireApproval, getAutonomyMode, selectTerryTools } from "./action-policy.js";
 import { runApprovedProtectedActions } from "../orchestration/protected-actions.js";
 import { getAutonomyQuotas } from "../orchestration/autonomy-controls.js";
 import { Orchestrator } from "../orchestration/orchestrator.js";
+import { TaskEvaluator } from "../orchestration/evaluation.js";
 import { PlanModeController } from "../orchestration/plan-mode.js";
 import { generateTodoMd, injectTodoContext } from "../orchestration/attention.js";
 import { ColonyMessaging, LocalDBTransport } from "../orchestration/messaging.js";
@@ -193,6 +194,8 @@ export async function runAgentLoop(
           return {
             content: response.content ?? "",
             toolCalls: response.toolCalls,
+            // E4.1: token usage feeds the task budget (budget.maxTokens).
+            usage: response.usage,
           };
         },
       };
@@ -219,9 +222,18 @@ export async function runAgentLoop(
       workerPool = activeWorkerPool;
       options.onWorkerPoolReady?.(activeWorkerPool);
 
+      // E4.3: TERRY's brain evaluates returned contract tasks; rework follows the derived-task policy.
+      const taskEvaluator = new TaskEvaluator({
+        db: db.raw,
+        brain: unifiedInference,
+        requireApprovalForDerivedTasks: options.requireApprovalForDerivedTasks ?? derivedTasksRequireApproval(),
+        onWake: options.onWake,
+      });
+
       orchestrator = new Orchestrator({
         leaseFence: options.leaseFence,
         requireApprovalForDerivedTasks: options.requireApprovalForDerivedTasks,
+        resultEvaluator: () => taskEvaluator.kick(),
         protectedActionRunner: () => runApprovedProtectedActions(db.raw, activeWorkerPool.deterministicExecutors(), { fence: options.leaseFence }),
         // supervised keeps the legacy one-goal-at-a-time scheduler; autonomous schedules every active goal.
         ...(getAutonomyMode() === "autonomous"
