@@ -13,10 +13,18 @@ async function db() {
 }
 
 describe("runtime lease (protects active jobs from boot recovery)", () => {
-  it("is acquired when free, and re-acquired by the same pid", async () => {
+  // Deterministic: never ask the real OS whether pid 100 exists (it may on a CI runner). The lease
+  // identifies a runtime by its owner; a call without owner gets a fresh random one (another runtime).
+  it("is acquired when free, and re-acquired by the same runtime (same owner) even while its pid is alive", async () => {
     const raw = await db();
-    expect(acquireRuntimeLease(raw, { pid: 100, now: 1000 }).acquired).toBe(true);
-    expect(acquireRuntimeLease(raw, { pid: 100, now: 2000 }).acquired).toBe(true);
+    expect(acquireRuntimeLease(raw, { pid: 100, owner: "A", now: 1000, isPidAlive: () => true }).acquired).toBe(true);
+    expect(acquireRuntimeLease(raw, { pid: 100, owner: "A", now: 2000, isPidAlive: () => true }).acquired).toBe(true);
+  });
+  it("same pid but another owner (another runtime instance): refused while that pid is alive, taken over when dead", async () => {
+    const raw = await db();
+    acquireRuntimeLease(raw, { pid: 100, owner: "A", now: 1000, isPidAlive: () => true });
+    expect(acquireRuntimeLease(raw, { pid: 100, owner: "B", now: 2000, isPidAlive: () => true })).toMatchObject({ acquired: false, holderPid: 100 });
+    expect(acquireRuntimeLease(raw, { pid: 100, owner: "B", now: 2000, isPidAlive: () => false }).acquired).toBe(true);
   });
   it("is refused while another LIVE pid has a fresh heartbeat", async () => {
     const raw = await db();
