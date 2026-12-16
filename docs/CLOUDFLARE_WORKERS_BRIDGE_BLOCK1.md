@@ -101,6 +101,18 @@ Agenmotor makes the outbound connection, so no public PC port or
   implements the required single-connector WebSocket path; reconsider it only
   if a later block needs durable jobs, sessions, or MCP orchestration.
 
+## Test deployment guide (E6.3)
+
+Exact steps to deploy the test Worker, connect Agenmotor, apply the Base44
+changes by hand and run E-13/E-14 are in
+[BASE44_RELAY_TEST_DEPLOY.md](BASE44_RELAY_TEST_DEPLOY.md). Every deployment
+step there needs the creator's approval; none was executed.
+
+Since E6.1/E6.2: Base44 stores only `TERRY_WORKER_URL` and the secret
+`TERRY_BRIDGE_TOKEN`; a failed creation returns a canonical `blocked` or
+`cancelled` status with `taskId: null`; and every approval route on the local
+gateway requires a verified human identity (`TERRY_APPROVAL_IDENTITY`).
+
 ## Explicitly not done
 
 No deployment, activation, real request, Base44 app import or deployment,

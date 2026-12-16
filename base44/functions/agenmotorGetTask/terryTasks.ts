@@ -1,6 +1,6 @@
 import { createClientFromRequest } from "npm:@base44/sdk@0.8.20";
 import { configuredTerrySecrets, sanitizeForBrowser } from "./browser-sanitize.ts";
-import { isAuthorizedOperator, validateTaskId, validateWorkerUrl } from "./terryValidation.ts";
+import { isAuthorizedOperator, preTaskRejection, validateTaskId, validateWorkerUrl } from "./terryValidation.ts";
 
 const SAFE_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 
@@ -63,7 +63,19 @@ async function prepare(request: Request): Promise<Response | null> {
   return null;
 }
 
+/**
+ * E6.1: when the task was not created, the browser gets a canonical task status
+ * ("blocked" or "cancelled") with taskId null, never a local "rejected".
+ */
 export async function agenmotorCreateTask(request: Request): Promise<Response> {
+  const response = await createTask(request);
+  if (response.status >= 200 && response.status < 300) return response;
+  let parsed: unknown = {};
+  try { parsed = await response.json(); } catch { /* fixed codes only */ }
+  return json(response.status, sanitizeForBrowser(preTaskRejection(response.status, parsed), configuredSecrets()));
+}
+
+async function createTask(request: Request): Promise<Response> {
   const denied = await prepare(request); if (denied) return denied;
   let input: any;
   try { input = await request.json(); } catch { return json(400, { error: "INVALID_JSON" }); }

@@ -34,7 +34,35 @@ export interface TerryTaskRequest {
   contract?: TaskContract | null;
 }
 
-export type TerryTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval" | "rejected";
+/**
+ * Statuses returned by the bridge. "cancelled" and "blocked" are canonical task_graph statuses;
+ * there is no local "rejected" task status (E6.1).
+ */
+export type TerryTaskStatus = "validated" | "queued" | "accepted" | "executed" | "awaiting_approval" | "cancelled" | "blocked";
+
+/** Canonical outcome of a request that was refused before the task existed in Agenmotor. */
+export type PreTaskRejectionStatus = "blocked" | "cancelled";
+
+/**
+ * E6.1: a refusal that happens before the task exists is reported with a canonical status,
+ * never as a local "rejected". "blocked": nothing was created because something outside the
+ * request is missing (runtime not configured, credentials, connector offline, storage error);
+ * the same request may succeed later. "cancelled": the request itself was refused (invalid input,
+ * unknown goal, duplicate, semantic rule); retrying it unchanged will not create the task.
+ */
+export function classifyPreTaskRejection(errorCode: string): PreTaskRejectionStatus {
+  const code = String(errorCode || "");
+  if (code === "TERRY_NOT_CONFIGURED" || code.startsWith("TERRY_UNAUTHORIZED")
+    || code.startsWith("TERRY_SQLITE_ERROR") || code.startsWith("CAPABILITY_NOT_CONFIGURED")) {
+    return "blocked";
+  }
+  if (code.startsWith("INVALID_") || code === "REQUEST_TOO_LARGE" || code.startsWith("TERRY_GOAL_NOT_FOUND")
+    || code.startsWith("TERRY_DUPLICATE_TASK") || code.startsWith("TERRACKIA_SEMANTIC_REJECT")) {
+    return "cancelled";
+  }
+  // Unknown failure: nothing is known to be wrong with the request, so do not call it cancelled.
+  return "blocked";
+}
 
 export interface TerryTaskResponse {
   taskId: string;
@@ -349,6 +377,6 @@ export class TerryBridge {
       if (updated.changes !== 1) throw new Error("TERRY_TASK_NOT_AWAITING_APPROVAL");
     });
     transaction();
-    return { taskId, status: "rejected", message: "Solicitud rechazada. La tarea no será ejecutada." };
+    return { taskId, status: "cancelled", message: "Solicitud rechazada: la tarea quedó cancelled y no será ejecutada." };
   }
 }

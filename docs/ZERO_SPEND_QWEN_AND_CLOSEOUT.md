@@ -50,7 +50,7 @@ No fusionar #27 entero: choca en ~23 archivos con el stack (gateway, bridge, loo
 ### Base44: adaptación mínima sin despliegue
 - No sobrescribir las funciones de la app: su estructura de helpers difiere. Escribir archivos de funciones **despliega** en Base44, así que los cambios los aplica una persona.
 - `requireAdmin()` se mantiene; la allowlist `TERRY_ALLOWED_USER_EMAILS` debe ser una condición **adicional** (AND), nunca una alternativa más débil.
-- La app hoy espera `AGENMOTOR_BASE_URL` y `ASSISTANT_API_TOKEN`; el repo usa `TERRY_WORKER_URL` y `TERRY_BRIDGE_TOKEN`. Decidir un solo camino. Con el relay, Base44 solo debe tener el token del Worker (`TERRY_BRIDGE_TOKEN`). **No colocar `ASSISTANT_API_TOKEN` (credencial del gateway local) en Base44.**
+- Resuelto en E6.1: la app esperaba `AGENMOTOR_BASE_URL` y `ASSISTANT_API_TOKEN`; el camino único es `TERRY_WORKER_URL` y `TERRY_BRIDGE_TOKEN`. Base44 solo guarda el token del Worker (`TERRY_BRIDGE_TOKEN`). **`ASSISTANT_API_TOKEN` (credencial del gateway local) nunca va en Base44.** Ver `docs/BASE44_RELAY_TEST_DEPLOY.md`.
 - Aplicar primero en una rama de Base44 si existe (hoy solo `main`), o hacerlo manualmente con la app en modo de revisión.
 
 ## 5. Checklist de cierre con comandos reales

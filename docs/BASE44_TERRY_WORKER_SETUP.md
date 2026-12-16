@@ -22,10 +22,17 @@ The app already contains the TERRY/Agenmotor integration; do not create a duplic
 
 The UI already calls those backend functions. No frontend redesign or builder-AI turn is needed.
 
-The current helper reads `AGENMOTOR_BASE_URL` and `ASSISTANT_API_TOKEN`.
-The current secret-name inventory contains neither. It also contains no
-`TERRY_BRIDGE_TOKEN` or `TERRY_WORKER_URL`. Secret values were not read.
-Existing unrelated secrets were not modified.
+At inspection time (2026-11) the app's own helper still read the legacy
+names `AGENMOTOR_BASE_URL` and `ASSISTANT_API_TOKEN`; its secret-name
+inventory contained neither, nor `TERRY_BRIDGE_TOKEN` or `TERRY_WORKER_URL`.
+Secret values were not read. Existing unrelated secrets were not modified.
+
+**Unified variable rule (E6.1):** Base44 stores exactly two values for TERRY:
+`TERRY_WORKER_URL` (configuration, not a secret) and `TERRY_BRIDGE_TOKEN`
+(the only TERRY secret in Base44). `AGENMOTOR_BASE_URL` is retired: Base44
+never addresses Agenmotor directly, only the Worker. `ASSISTANT_API_TOKEN`
+never goes into Base44: it is the local gateway credential and lives only in
+the Agenmotor runtime.
 
 ## Exact minimal Base44 adjustment
 
@@ -33,8 +40,10 @@ Reuse the existing functions and change only the shared helper
 `base44/shared/terryTasks.ts` after the Worker architecture and secrets are
 ready:
 
-- Replace secret lookup `AGENMOTOR_BASE_URL` with `TERRY_WORKER_URL`.
-- Replace secret lookup `ASSISTANT_API_TOKEN` with `TERRY_BRIDGE_TOKEN`.
+- Replace the legacy lookup `AGENMOTOR_BASE_URL` with `TERRY_WORKER_URL`.
+- Replace the legacy lookup `ASSISTANT_API_TOKEN` with `TERRY_BRIDGE_TOKEN`,
+  then delete any `AGENMOTOR_BASE_URL` or `ASSISTANT_API_TOKEN` secret from
+  Base44 if one was ever created.
 - Update the user-facing missing-config/auth messages to name the Worker and
   `TERRY_BRIDGE_TOKEN`.
 - Keep the fixed paths used by existing callers:
@@ -81,6 +90,11 @@ does not expose `approvalToken`. It explicitly reports
 only objective is to verify creation and leave the task in
 `awaiting_approval`. The token expires after the configured TTL and is not
 available for later approval.
+
+When creation fails, the task never existed in Agenmotor. The repository
+helper returns `{ error, taskId: null, status }` with a canonical task status
+(`blocked` or `cancelled`), never a local `rejected` (E6.1). See
+[BASE44_TERRY_ADAPTER.md](BASE44_TERRY_ADAPTER.md).
 
 Before a future human-approval UI is implemented, add a server-only approval
 token vault and a separate authenticated human action. Do not log the token
