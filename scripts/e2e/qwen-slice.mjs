@@ -384,10 +384,16 @@ try {
     await sleep(3000);
     const rowE = dbRow(E);
     const outE = JSON.parse(rowE.result).output;
-    check("[refused] connection refused: task back to pending as inference_unavailable, no retry consumed, no tool ran; main DB results intact",
-      rowE.status === "pending" && rowE.retryCount === 0 && inferenceErrors.length - errsBeforeE === 1 && /^inference_unavailable: connection refused/.test(outE) && workspaceUntouched()
+    // Count only task E's attempts: in autonomous mode the orchestrator may also plan the (empty) test goal
+    // and start its own task in the same window; that task must wait too, but it is not task E.
+    const attemptsE = logs.filter((l) => l.includes("inference_unavailable: connection refused") && l.includes(E)).length;
+    const failedTasks = (() => { const d = new Database(dbFile, { readonly: true }); try { return d.prepare("SELECT COUNT(*) AS n FROM task_graph WHERE status = 'failed'").get().n; } finally { d.close(); } })();
+    check("[refused] connection refused: task back to pending as inference_unavailable, no retry consumed, one attempt, no tool ran, no task failed; main DB results intact",
+      rowE.status === "pending" && rowE.retryCount === 0 && attemptsE === 1 && failedTasks === 0
+        && inferenceErrors.slice(errsBeforeE).every((e) => e.error === "Connection error.")
+        && /^inference_unavailable: connection refused/.test(outE) && workspaceUntouched()
         && (AUTO || mainIntact()),
-      { status: rowE.status, retryCount: rowE.retryCount, errors: inferenceErrors.slice(errsBeforeE).map((e) => e.error), output: outE.slice(0, 120) });
+      { status: rowE.status, retryCount: rowE.retryCount, attemptsE, failedTasks, errors: inferenceErrors.slice(errsBeforeE).map((e) => e.error), output: outE.slice(0, 120) });
   }
 
   // ---- Global invariants over every frame that crossed the relay
