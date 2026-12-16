@@ -11,6 +11,28 @@ export interface AutoMLHealth {
   model_loaded: boolean;
 }
 
+/** Largo máximo del cuerpo de error que se copia en el mensaje. */
+const MAX_ERROR_BODY = 500;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertSchema(value: unknown): asserts value is AutoMLSchema {
+  if (
+    !isPlainObject(value) ||
+    !Array.isArray(value.required_features) ||
+    !value.required_features.every((name) => typeof name === "string") ||
+    (value.feature_count !== undefined &&
+      value.feature_count !== value.required_features.length)
+  ) {
+    throw new Error(
+      "AutoML esquema mal formado: /schema debe devolver required_features " +
+        "(lista de nombres) y un feature_count que coincida con esa lista."
+    );
+  }
+}
+
 export class AutoMLClient {
   private readonly baseUrl: string;
 
@@ -25,18 +47,39 @@ export class AutoMLClient {
     path: string,
     init: RequestInit = {}
   ): Promise<T> {
-    const response = await fetch(this.baseUrl + path, {
-      ...init,
-      signal: AbortSignal.timeout(this.timeoutMs)
-    });
-
-    const body = await response.text();
-
-    if (!response.ok) {
-      throw new Error(`AutoML HTTP ${response.status}: ${body}`);
+    let response: Response;
+    let body: string;
+    try {
+      response = await fetch(this.baseUrl + path, {
+        ...init,
+        signal: AbortSignal.timeout(this.timeoutMs)
+      });
+      body = await response.text();
+    } catch (err) {
+      const name = (err as { name?: string } | null)?.name;
+      if (name === "TimeoutError" || name === "AbortError") {
+        throw new Error(
+          `AutoML timeout: ${path} sin respuesta en ${this.timeoutMs} ms`
+        );
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(`AutoML no disponible en ${path}: ${message}`);
     }
 
-    return JSON.parse(body) as T;
+    if (!response.ok) {
+      const shown = body.length > MAX_ERROR_BODY
+        ? `${body.slice(0, MAX_ERROR_BODY)}... (recortado)`
+        : body;
+      throw new Error(`AutoML HTTP ${response.status}: ${shown}`);
+    }
+
+    try {
+      return JSON.parse(body) as T;
+    } catch {
+      throw new Error(
+        `AutoML respuesta mal formada en ${path}: no es JSON válido`
+      );
+    }
   }
 
   health(): Promise<AutoMLHealth> {
@@ -48,10 +91,15 @@ export class AutoMLClient {
   }
 
   async predict(data: AutoMLFeatures): Promise<unknown> {
-    const schema = await this.schema();
+    if (!isPlainObject(data)) {
+      throw new Error("AutoML requiere un objeto data válido.");
+    }
+
+    const schema: unknown = await this.schema();
+    assertSchema(schema);
     const required = schema.required_features;
 
-    const missing = required.filter(key => !(key in data));
+    const missing = required.filter(key => !Object.hasOwn(data, key));
     const extra = Object.keys(data).filter(key => !required.includes(key));
 
     if (missing.length || extra.length) {

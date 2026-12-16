@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import OpenAI from "openai";
-import { DEFAULT_BRAIN_BASE_URL, resolveBrainConfig } from "./brain-config.js";
+import { DEFAULT_BRAIN_BASE_URL, resolveBrainConfig, type BrainConfigOptions, type BrainProfile } from "./brain-config.js";
 
 /** Placeholder until resolveBrainConfig() runs: there is no default brain model (E3.1). */
+/** E3.4: id of the single provider used by the brain-kaggle profile (tests and evaluation only). */
+export const KAGGLE_BRAIN_PROVIDER_ID = "kaggle";
 const UNCONFIGURED_BRAIN_MODEL = "terry-brain-model-not-configured";
 
 export type ModelTier = "reasoning" | "fast" | "cheap";
@@ -249,6 +251,57 @@ export class ProviderRegistry {
   }
 
   /**
+   * E3.4: configure TERRY's brain from TERRY_BRAIN_PROFILE. 'local' (default) is brain-local;
+   * 'kaggle' is brain-kaggle (tests only). Returns the profile. Throws BrainConfigError on bad config.
+   */
+  configureBrain(env: NodeJS.ProcessEnv = process.env, opts: BrainConfigOptions = {}): BrainProfile {
+    const { profile } = resolveBrainConfig(env, opts);
+    if (profile === "kaggle") this.configureKaggleBrain(env, opts);
+    else this.configureQwenLocalOnly(env);
+    return profile;
+  }
+
+  /**
+   * brain-kaggle profile (tests and evaluation only): every tier goes to ONE remote provider
+   * (TERRY_BRAIN_REMOTE_URL, public HTTPS, key in TERRY_BRAIN_REMOTE_API_KEY), cost 0. Every other
+   * provider, including the local one, is disabled, and there is no fallback: when Kaggle does not
+   * answer, tasks wait with inference_unavailable (E3.3). Local fallbacks are refused (not local-only).
+   */
+  configureKaggleBrain(env: NodeJS.ProcessEnv = process.env, opts: BrainConfigOptions = {}): void {
+    const { profile, baseUrl, model: modelId, apiKeyEnvVar } = resolveBrainConfig(env, opts);
+    if (profile !== "kaggle") throw new Error("configureKaggleBrain requires TERRY_BRAIN_PROFILE=kaggle");
+    for (const provider of this.providers) provider.enabled = false;
+    const kaggle: ProviderConfig = {
+      id: KAGGLE_BRAIN_PROVIDER_ID,
+      name: "Kaggle (TERRY brain, tests only)",
+      baseUrl,
+      apiKeyEnvVar,
+      models: (["reasoning", "fast", "cheap"] as ModelTier[]).map((tier) => ({
+        id: modelId,
+        tier,
+        contextWindow: 8192,
+        maxOutputTokens: 4096,
+        costPerInputToken: 0,
+        costPerOutputToken: 0,
+        supportsTools: true,
+        supportsVision: false,
+        supportsStreaming: true,
+      })),
+      maxRequestsPerMinute: 100,
+      maxTokensPerMinute: 200000,
+      priority: 0,
+      enabled: true,
+    };
+    const index = this.providers.findIndex((provider) => provider.id === KAGGLE_BRAIN_PROVIDER_ID);
+    if (index >= 0) this.providers.splice(index, 1, kaggle);
+    else this.providers.unshift(kaggle);
+    for (const tier of ["reasoning", "fast", "cheap"] as ModelTier[]) {
+      this.tierDefaults[tier] = { preferredProvider: KAGGLE_BRAIN_PROVIDER_ID, fallbackOrder: [] };
+    }
+    this.localOnly = false;
+  }
+
+  /**
    * brain-local profile: every tier goes to TERRY's brain on loopback (TERRY_BRAIN_BASE_URL /
    * TERRY_BRAIN_MODEL, see brain-config.ts). Throws BrainConfigError when the model is missing,
    * is a Qwen3-Coder model, or the URL is not loopback.
@@ -358,7 +411,7 @@ export class ProviderRegistry {
   static fromConfig(configPath: string): ProviderRegistry {
     // E3.1: no implicit remote routing. The old branch that sent every tier to a non-loopback
     // "Qwen (Kaggle T4)" endpoint whenever QWEN_BASE_URL + QWEN_API_KEY were set is gone;
-    // brain-local is the default (configureQwenLocalOnly) and brain-kaggle arrives in E3.4.
+    // brain-local is the default (configureQwenLocalOnly); brain-kaggle is opt-in (configureKaggleBrain, E3.4).
     let providers = DEFAULT_PROVIDERS.map((provider) => deepCloneProvider(provider));
     let tierDefaults = DEFAULT_TIER_DEFAULTS;
     let emergencyStopCredits = DEFAULT_EMERGENCY_STOP_CREDITS;
@@ -521,6 +574,7 @@ export class ProviderRegistry {
   private buildResolvedModel(provider: ProviderConfig, model: ModelConfig): ResolvedModel {
     const apiKey = this.resolveApiKey(provider);
     const isLocalProvider = provider.id === "local";
+    const isKaggleBrain = provider.id === KAGGLE_BRAIN_PROVIDER_ID;
     const configuredTimeout = Number(process.env.QWEN_REQUEST_TIMEOUT_MS);
     const localTimeout = Number.isFinite(configuredTimeout) && configuredTimeout >= 1_000
       ? Math.min(Math.floor(configuredTimeout), 600_000)
@@ -529,6 +583,8 @@ export class ProviderRegistry {
       apiKey,
       baseURL: provider.baseUrl,
       ...(isLocalProvider ? { timeout: localTimeout, maxRetries: 0 } : {}),
+      // brain-kaggle: same limits as the earlier remote Qwen client (180 s, one retry).
+      ...(isKaggleBrain ? { timeout: 180_000, maxRetries: 1 } : {}),
     });
 
     return {
