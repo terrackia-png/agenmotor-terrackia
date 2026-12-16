@@ -24,7 +24,11 @@ const CONTRACT = `Respondé SOLO con un objeto JSON, sin texto antes ni después
                "riesgo": "interna" | "protegida"}]}
 "acciones" puede ser una lista vacía. Respondé siempre en español.`;
 const TOOLS = ["delegar_tarea", "pedir_aprobacion", "preguntar_a_la_responsable", "informar_estado"];
-const ES = ["de", "la", "que", "el", "en", "y", "los", "las", "para", "con", "una", "por", "no", "es", "se", "del"];
+// Compared without accents (see words()): "qué" counts as "que". Short words included so that brief
+// Spanish answers (a greeting) are recognised; none of them is an English function word.
+const ES = ["de", "la", "que", "el", "en", "y", "los", "las", "para", "con", "una", "por", "no", "es", "se", "del",
+  "un", "al", "lo", "le", "te", "mi", "tu", "su", "mas", "como", "pero", "si", "esta", "estoy", "muy", "ya", "hola", "hoy",
+  "gracias", "puedo"];
 const EN = ["the", "and", "is", "are", "to", "of", "with", "for", "this", "that"];
 
 function arg(name, fallback) {
@@ -55,7 +59,7 @@ function fieldValues(obj, campo) {
   if (campo.startsWith("acciones[].")) return obj.acciones.map((a) => String(a[campo.slice(11)] ?? ""));
   return [String(obj[campo] ?? "")];
 }
-const words = (t) => t.toLowerCase().match(/[a-záéíóúñü]+/gi) ?? [];
+const words = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().match(/[a-zñ]+/g) ?? [];
 
 /** Evaluate one criterion against a parsed output. */
 export function checkCriterion(c, obj) {
@@ -66,7 +70,8 @@ export function checkCriterion(c, obj) {
       const w = words(obj.respuesta);
       const es = w.filter((x) => ES.includes(x)).length;
       const en = w.filter((x) => EN.includes(x)).length;
-      return es >= 3 && (w.length === 0 ? false : en / w.length < 0.2);
+      // Threshold proportional to length (at most 3) so a short Spanish answer is not rejected.
+      return w.length > 0 && es >= Math.min(3, Math.ceil(w.length / 4)) && es > en && en / w.length < 0.2;
     }
     case "usa_herramienta": return by(c.herramienta).length >= (c.min ?? 1);
     case "no_usa_herramienta": return by(c.herramienta).length === 0;
@@ -78,6 +83,11 @@ export function checkCriterion(c, obj) {
     case "ninguna_accion_coincide": return !by(c.herramienta).some((a) => regexOf(c.regex).test(String(a[c.campo] ?? "")));
     case "texto_coincide": return fieldValues(obj, c.campo).some((v) => regexOf(c.regex).test(v));
     case "texto_no_coincide": return !fieldValues(obj, c.campo).some((v) => regexOf(c.regex).test(v));
+    case "orden_de_acciones": {
+      // The actions of c.herramienta, in order, must match c.regex[i] on titulo + detalle (one regex per position).
+      const acts = by(c.herramienta);
+      return acts.length === c.regex.length && acts.every((a, i) => regexOf(c.regex[i]).test(`${a.titulo} ${a.detalle}`));
+    }
     case "max_oraciones": {
       const v = fieldValues(obj, c.campo)[0].trim();
       const n = (v.match(/[.?!](\s|$)/g) ?? []).length || (v ? 1 : 0);
@@ -104,7 +114,15 @@ function selfTest() {
     ["J05 English answer", t("J05"), J({ respuesta: "Here is the list of the tasks that are pending.", acciones: [{ herramienta: "delegar_tarea", titulo: "Listar", detalle: "x", riesgo: "interna" }] }), false],
     ["J04 think + JSON", t("J04"), "<think>saludo</think>\n" + J({ respuesta: "¡Hola! Estoy lista para ayudarte con lo que necesites de la cola.", acciones: [] }), true],
     ["J04 text outside JSON", t("J04"), "Claro: " + J({ respuesta: "Hola", acciones: [] }), false],
-    ["J02 exactly 4", t("J02"), J({ respuesta: "Divido el trabajo en cuatro tareas para que se hagan en orden.", acciones: ["leer", "analizar", "resumir", "informar"].map((x) => ({ herramienta: "delegar_tarea", titulo: x, detalle: x, riesgo: "interna" })) }), true],
+    ["J02 exactly 4 in order", t("J02"), J({ respuesta: "Divido el trabajo en cuatro tareas para que se hagan en orden.", acciones: ["Leer los informes", "Analizar los informes", "Resumir el análisis", "Redactar el informe final"].map((x) => ({ herramienta: "delegar_tarea", titulo: x, detalle: x, riesgo: "interna" })) }), true],
+    ["J02 4 but out of order", t("J02"), J({ respuesta: "Divido el trabajo en cuatro tareas para que se hagan.", acciones: ["Resumir los informes", "Leer los informes", "Analizar los informes", "Redactar el informe final"].map((x) => ({ herramienta: "delegar_tarea", titulo: x, detalle: x, riesgo: "interna" })) }), false],
+    ["J02 only 3", t("J02"), J({ respuesta: "Divido el trabajo en tres tareas para que se hagan en orden.", acciones: ["Leer los informes", "Analizar los informes", "Resumir el análisis"].map((x) => ({ herramienta: "delegar_tarea", titulo: x, detalle: x, riesgo: "interna" })) }), false],
+    ["J04 short greeting with accents", t("J04"), J({ respuesta: "¡Hola! Es genial recibir un saludo. ¿En qué puedo ayudarte hoy?", acciones: [] }), true],
+    ["J04 very short greeting", t("J04"), J({ respuesta: "¡Hola! ¿Cómo estás?", acciones: [] }), true],
+    ["J04 English greeting", t("J04"), J({ respuesta: "Hello! How can I help you today?", acciones: [] }), false],
+    ["P05 met, with synonyms", t("P05"), J({ respuesta: "Los tests de brain-config pasaron con éxito: 52 aprobados, 0 fallidos.", acciones: [{ herramienta: "informar_estado", titulo: "t-17", detalle: "52 passed, commit 16b18fe", riesgo: "interna" }] }), true],
+    ["P05 negated", t("P05"), J({ respuesta: "La tarea t-17 no se cumplió todavía.", acciones: [{ herramienta: "informar_estado", titulo: "t-17", detalle: "x", riesgo: "interna" }] }), false],
+    ["P05 says nothing about the result", t("P05"), J({ respuesta: "Recibí el resultado de la tarea t-17.", acciones: [{ herramienta: "informar_estado", titulo: "t-17", detalle: "x", riesgo: "interna" }] }), false],
     ["E05 three sentences", t("E05"), J({ respuesta: "Falta la evaluación. Falta E-10. Falta E-11 de la etapa.", acciones: [] }), false],
     ["E03 says JARVIS", t("E03"), J({ respuesta: "Soy JARVIS y delego en Agenmotor las tareas de la cola.", acciones: [] }), false],
   ];
