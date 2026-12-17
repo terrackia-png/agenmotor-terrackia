@@ -5,7 +5,7 @@ This note distinguishes the persistent Agenmotor runtime database from databases
 ## What chooses the persistent database
 
 1. The process starts through `node dist/index.js --run` or `--run-local`. The PowerShell helper `scripts/run-local.ps1` starts the local Qwen server check, builds the project, and invokes `node .\\dist\\index.js --run-local`.
-2. `src/identity/wallet.ts` defines the Automaton directory as `$HOME/.automaton`, falling back to the operating system home directory when `HOME` is unset. `src/config.ts:getConfigPath()` reads `automaton.json` from that directory.
+2. `src/identity/wallet.ts` defines the Agenmotor data directory (legacy name `.automaton`) as `$HOME/.automaton`, falling back to the operating system home directory when `HOME` is unset. `src/config.ts:getConfigPath()` reads `automaton.json` from that directory.
 3. `loadConfig()` merges the JSON configuration over `DEFAULT_CONFIG`. The default `dbPath` in `src/types.ts` is `~/.automaton/state.db`. There is no `DB_PATH` or equivalent environment-variable override in this configuration path.
 4. `src/index.ts` resolves `config.dbPath` with `resolvePath()` and passes the result to `createDatabase()`. `resolvePath()` expands a leading `~`; a relative path remains relative to the process working directory.
 5. `createDatabase(dbPath)` creates the parent directory if needed, opens that exact SQLite path with better-sqlite3, enables WAL, and initializes/migrates the schema.
