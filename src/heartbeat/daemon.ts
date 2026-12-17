@@ -3,7 +3,7 @@
  *
  * Runs periodic tasks on cron schedules inside the same Node.js process.
  * The heartbeat runs even when the agent is sleeping.
- * It IS the automaton's pulse. When it stops, the automaton is dead.
+ * It IS Agenmotor's pulse. When it stops, the agent is dead.
  *
  * Phase 1.1: Replaced fragile setInterval with DurableScheduler.
  * - No setInterval remains; uses recursive setTimeout for overlap protection

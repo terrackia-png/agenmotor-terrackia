@@ -4,7 +4,7 @@
  * Install skills from remote sources:
  * - Git repos: git clone <url> ~/.automaton/skills/<name>
  * - URLs: fetch a SKILL.md from any URL
- * - Self-created: the automaton writes its own SKILL.md files
+ * - Self-created: Agenmotor writes its own SKILL.md files
  *
  * All shell commands use execFileSync with argument arrays to prevent injection.
  * Directory operations use fs.* to avoid shell interpolation entirely.
@@ -139,7 +139,7 @@ export async function installSkillFromUrl(
 }
 
 /**
- * Create a new skill authored by the automaton itself.
+ * Create a new skill authored by Agenmotor itself.
  * Uses fs.* for directory creation and file writing (no shell needed).
  */
 export async function createSkill(
