@@ -1,6 +1,6 @@
 # Política de fuentes externas de Terrackia
 
-**Estado: PROPUESTA v3 (16/12/2026). No está aprobada.** Hasta que la responsable la apruebe por escrito (sección 11), no se escribe ni se ejecuta código de navegación o lectura web (DECISIONES 8). Esta política no cambia ningún código.
+**Estado: PROPUESTA v4 (16/12/2026). No está aprobada.** Hasta que la responsable la apruebe por escrito (sección 11), no se escribe ni se ejecuta código de navegación o lectura web (DECISIONES 8). Esta política no cambia ningún código.
 
 ## 1. Propósito y alcance
 Permitir que TERRY, mediante Agenmotor y sus workers, investigue oportunidades y mercados **de cualquier país** para encontrar productos digitales rentables y alcanzables para la responsable, sin gastar dinero, respetando las reglas de terceros y sin que ningún contenido externo pueda dar órdenes al sistema.
@@ -34,7 +34,7 @@ Si una plataforma no admite participantes de Argentina, se descarta **esa vía c
 - Los workers de lectura no necesitan ni reciben datos personales, documentos, credenciales ni archivos privados.
 - Las consultas y los pedidos a sitios externos no incluyen datos personales de la responsable.
 - Ningún worker divulga información de la responsable ni la envía a terceros.
-- La identificación ante sitios usa un **contacto del proyecto** (no personal) que la responsable defina.
+- La identificación ante sitios usa un **contacto del proyecto** (nunca personal): una dirección de correo del propio proyecto que la responsable defina antes de la primera lectura. Mientras no esté definido, no se lee nada.
 - No se recolectan datos personales de terceros (Ley 25.326 de Protección de los Datos Personales; conviene confirmarlo con un profesional si cambia el uso).
 - Los registros no guardan secretos.
 
@@ -44,15 +44,19 @@ Si una plataforma no admite participantes de Argentina, se descarta **esa vía c
 
 ## 7. Fuentes y reglas de lectura
 - Respetar `robots.txt` y su `Crawl-delay`; si prohíbe la ruta, no se lee.
-- Límites de frecuencia aplicados en la herramienta (valores propuestos: 1 pedido cada 10 s por dominio, 60 por hora, 1 MB por página, tiempo máximo por pedido).
+- Límites de frecuencia aplicados en la herramienta (valores propuestos: 1 pedido cada 10 s por dominio, 60 por hora, 1 MB por página, 30 s por pedido y 5 min por tarea de lectura).
 - Identificación honesta con un User-Agent propio que nombra a Terrackia y da el contacto del proyecto. Nunca se hace pasar por un navegador ni por una persona.
 - Prohibido evadir bloqueos técnicos: captchas, muros de pago, inicios de sesión, limitaciones de acceso.
 - Cada pedido se registra (dominio, ruta, fecha, resultado), sin secretos.
+- **Solo lectura:** únicamente pedidos GET y HEAD. Está prohibido enviar formularios, hacer POST o cualquier pedido que cambie algo en el sitio. Un pedido de lectura a un dominio habilitado no cuenta como "contacto con terceros" y no necesita aprobación por pedido; sí la necesita cualquier mensaje, registro o publicación.
+
+### Relación con el modo solo local (`TERRACKIA_LOCAL_ONLY=true`)
+El modo solo local significa: sin inferencia remota, sin puentes remotos y sin proveedores pagos. La herramienta de lectura de esta política es la **única salida HTTP permitida**, solo hacia dominios habilitados. Esto debe quedar definido en el código antes de activar la lectura (E3, tarea 6) y no cambia la regla de que el cerebro corre en la PC de la responsable.
 
 ### Dominios habilitados (control administrable por la responsable)
-- La herramienta solo lee dominios habilitados. **Solo la responsable habilita o deshabilita**, con un cambio revisado (PR) o un archivo de configuración que ella edite; ni TERRY ni un worker pueden hacerlo, porque sería un camino para la inyección.
-- La lista no es un impedimento permanente: TERRY y los workers pueden **proponer** dominios con motivo, resultado de `robots.txt` y para qué servirían. Los pedidos a dominios no habilitados no fallan en silencio: quedan como propuestas pendientes.
-- La responsable puede aprobar por lote y puede habilitar un dominio completo, o reglas por categoría, si lo prefiere.
+- La herramienta solo lee dominios habilitados. **Solo la responsable habilita o deshabilita**, y lo hace con un cambio revisado en GitHub (PR) sobre un archivo versionado de la lista. Ni TERRY ni un worker pueden modificarlo: ese archivo queda **fuera del espacio de trabajo de los workers y es de solo lectura para ellos**, porque sería un camino para la inyección.
+- La lista no es un impedimento permanente: TERRY y los workers pueden **proponer** dominios con motivo, resultado de `robots.txt` y para qué servirían. Las propuestas se guardan como datos aparte de la lista (nunca dentro de ella). Los pedidos a dominios no habilitados no fallan en silencio: quedan como propuestas pendientes.
+- La responsable puede aprobar por lote y puede habilitar un dominio completo, o reglas por categoría, si lo prefiere; siempre con un PR.
 - Lista inicial: vacía.
 
 ## 8. Evaluación de oportunidades
@@ -64,5 +68,7 @@ Se guarda lo necesario: URL, fecha, extracto breve y resumen. Retención propues
 ## 10. Cambios y revisión
 Cualquier cambio a esta política va por PR y necesita la aprobación escrita de la responsable. Se revisa antes de ampliar el uso de la web y cuando cambien las reglas de una fuente.
 
-## 11. Aprobación
+## 11. Aprobación y alcance
+Aprobar esta política **no habilita código por sí sola**. La implementación de la herramienta de lectura necesita además una orden escrita de la responsable con su alcance. La primera implementación se limita a una herramienta de lectura, un worker de lectura y una lista de dominios vacía.
+
 Aprobada por: ______________________ (responsable)  Fecha: ____/____/________
