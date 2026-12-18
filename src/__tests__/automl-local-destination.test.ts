@@ -226,6 +226,16 @@ describe("cliente: transporte endurecido", () => {
   });
 });
 
+/** Herramientas de Conway retiradas en E7 (D3 y D4): ya no existen, así que nada puede ejecutarlas. */
+const E7_RETIRED_TOOLS = [
+  // grupo 3: hijos y replicación
+  "spawn_child", "start_child", "fund_child", "list_children", "check_child_status", "message_child",
+  "prune_dead_children", "verify_child_constitution",
+  // grupo 4: pagos, créditos, x402, dominios y automodificación
+  "check_credits", "check_usdc_balance", "topup_credits", "transfer_credits", "x402_fetch",
+  "search_domains", "register_domain", "manage_dns", "edit_own_file", "install_npm_package",
+];
+
 describe("herramienta automl_predict con TERRACKIA_LOCAL_ONLY=true", () => {
   let tools: AutomatonTool[];
   let ctx: ToolContext;
@@ -276,10 +286,29 @@ describe("herramienta automl_predict con TERRACKIA_LOCAL_ONLY=true", () => {
 
     it(`(${mode}) LOCAL_ONLY sigue bloqueando otras herramientas`, async () => {
       vi.stubEnv("AUTONOMY_MODE", mode);
-      for (const name of ["read_file", "git_status", "check_credits", "discover_agents"]) {
+      // Herramientas que siguen existiendo después de E7 y que LOCAL_ONLY bloquea en los dos modos.
+      // git_commit escribe en el repo y modify_heartbeat cambia la configuración del agente.
+      for (const name of ["read_file", "git_status", "git_commit", "modify_heartbeat"]) {
+        expect(tools.some((t) => t.name === name), `${name} tiene que existir`).toBe(true);
         const result = await executeTool(name, {}, tools, ctx);
         expect(result.error, name).toMatch(/LOCAL_ONLY_TOOL_NOT_ALLOWLISTED/);
+        expect(result.result, name).toBe("");
       }
+    });
+
+    it(`(${mode}) las herramientas retiradas en E7 dan "Unknown tool" y no ejecutan nada`, async () => {
+      vi.stubEnv("AUTONOMY_MODE", mode);
+      for (const name of E7_RETIRED_TOOLS) {
+        expect(tools.some((t) => t.name === name), `${name} no tiene que existir`).toBe(false);
+        const result = await executeTool(name, {}, tools, ctx);
+        expect(result.error, name).toBe(`Unknown tool: ${name}`);
+        expect(result.result, name).toBe("");
+        expect(result.durationMs, name).toBe(0);
+      }
+      const rows = ctx.db.raw
+        .prepare(`SELECT COUNT(*) AS n FROM policy_decisions WHERE tool_name IN (${E7_RETIRED_TOOLS.map(() => "?").join(",")})`)
+        .get(...E7_RETIRED_TOOLS) as { n: number };
+      expect(rows.n).toBe(0);
     });
   }
 });

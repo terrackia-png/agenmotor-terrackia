@@ -73,11 +73,10 @@ describe("TERRY's own tool list", () => {
       for (const name of TERRY_DELEGATED_WRITE_TOOLS) expect(names).not.toContain(name);
     });
 
-    it(`not local-only (${mode}): TERRY still never receives write_file or edit_own_file`, () => {
+    it(`not local-only (${mode}): TERRY never receives write_file, and no retired tool exists to offer`, () => {
       const names = selectTerryTools(all, { localOnly: false, mode }).map((t) => t.name);
       expect(names).not.toContain("write_file");
-      expect(names).not.toContain("edit_own_file");
-      expect(names).toContain("transfer_credits");
+      for (const name of BLOCKED) expect(names).not.toContain(name);
     });
   }
 });

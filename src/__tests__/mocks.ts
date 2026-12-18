@@ -364,4 +364,7 @@ export const E7_RETIRED_TOOLS: readonly string[] = [
   // grupo 3: replication
   "spawn_child", "list_children", "fund_child", "check_child_status", "start_child",
   "message_child", "verify_child_constitution", "prune_dead_children",
+  // grupo 4: pagos, créditos, x402, dominios, automodificación
+  "transfer_credits", "x402_fetch", "topup_credits", "check_credits", "check_usdc_balance",
+  "register_domain", "search_domains", "manage_dns", "edit_own_file", "install_npm_package",
 ];

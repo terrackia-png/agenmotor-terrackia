@@ -608,7 +608,7 @@ describe("Tool call IDs", () => {
       inference,
     };
 
-    const result = await executeTool("check_credits", {}, tools, context);
+    const result = await executeTool("list_skills", {}, tools, context);
 
     // ULID is 26 chars, base32 encoded
     expect(result.id).toHaveLength(26);
@@ -670,7 +670,7 @@ describe("executeTool with PolicyEngine", () => {
     };
 
     const result = await executeTool(
-      "check_credits",
+      "list_skills",
       {},
       tools,
       context,
@@ -699,10 +699,10 @@ describe("executeTool with PolicyEngine", () => {
     };
 
     // No policyEngine or turnContext - backward compatible
-    const result = await executeTool("check_credits", {}, tools, context);
+    const result = await executeTool("list_skills", {}, tools, context);
 
     expect(result.error).toBeUndefined();
-    expect(result.result).toContain("Credit balance");
+    expect(result.result).toContain("No skills installed.");
   });
 
   it("allows tool execution when policy allows", async () => {
@@ -729,7 +729,7 @@ describe("executeTool with PolicyEngine", () => {
     };
 
     const result = await executeTool(
-      "check_credits",
+      "list_skills",
       {},
       tools,
       context,
@@ -738,6 +738,6 @@ describe("executeTool with PolicyEngine", () => {
     );
 
     expect(result.error).toBeUndefined();
-    expect(result.result).toContain("Credit balance");
+    expect(result.result).toContain("No skills installed.");
   });
 });

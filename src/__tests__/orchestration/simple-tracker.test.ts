@@ -194,12 +194,11 @@ describe("orchestration/simple-tracker", () => {
   });
 });
 
-describe("orchestration/SimpleFundingProtocol", () => {
+describe("orchestration/SimpleFundingProtocol (E7: no transfers)", () => {
   let fundingDb: BetterSqlite3.Database;
 
   beforeEach(() => {
     fundingDb = createInMemoryDb();
-    // Insert a child for funding tests
     fundingDb.prepare(
       "INSERT INTO children (id, name, address, sandbox_id, genesis_prompt, funded_amount_cents, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run("c1", "child-1", "0xchild", "sb-1", "test", 0, "running", new Date().toISOString());
@@ -213,124 +212,36 @@ describe("orchestration/SimpleFundingProtocol", () => {
     return { raw } as any;
   }
 
-  it("fundChild calls transferCredits with the correct amount", async () => {
-    const mockConway = {
-      transferCredits: vi.fn().mockResolvedValue({ status: "ok", amountCents: 100 }),
-      getCreditsBalance: vi.fn().mockResolvedValue(500),
-    } as any;
-
-    const identity = { address: "0xparent" } as any;
-    const funding = new SimpleFundingProtocol(mockConway, identity, makeMockDb(fundingDb));
-
+  it("fundChild refuses any positive amount and leaves funded_amount_cents unchanged", async () => {
+    const funding = new SimpleFundingProtocol(makeMockDb(fundingDb));
     const result = await funding.fundChild("0xchild", 100);
-
-    expect(result.success).toBe(true);
-    expect(mockConway.transferCredits).toHaveBeenCalledWith(
-      "0xchild",
-      100,
-      "Task funding from orchestrator",
-    );
-  });
-
-  it("fundChild updates funded_amount_cents in the children table on success", async () => {
-    const mockConway = {
-      transferCredits: vi.fn().mockResolvedValue({ status: "ok" }),
-    } as any;
-
-    const identity = { address: "0xparent" } as any;
-    const funding = new SimpleFundingProtocol(mockConway, identity, makeMockDb(fundingDb));
-
-    await funding.fundChild("0xchild", 200);
-
-    const row = fundingDb.prepare("SELECT funded_amount_cents FROM children WHERE address = ?").get("0xchild") as any;
-    expect(row.funded_amount_cents).toBe(200);
-  });
-
-  it("fundChild returns success:true for zero amount without calling transferCredits", async () => {
-    const mockConway = {
-      transferCredits: vi.fn(),
-      getCreditsBalance: vi.fn().mockResolvedValue(0),
-    } as any;
-
-    const identity = { address: "0xparent" } as any;
-    const funding = new SimpleFundingProtocol(mockConway, identity, makeMockDb(fundingDb));
-
-    const result = await funding.fundChild("0xchild", 0);
-
-    expect(result.success).toBe(true);
-    expect(mockConway.transferCredits).not.toHaveBeenCalled();
-  });
-
-  it("fundChild returns success:false when transferCredits throws", async () => {
-    const mockConway = {
-      transferCredits: vi.fn().mockRejectedValue(new Error("network failure")),
-      getCreditsBalance: vi.fn().mockResolvedValue(200),
-    } as any;
-
-    const identity = { address: "0xparent" } as any;
-    const funding = new SimpleFundingProtocol(mockConway, identity, makeMockDb(fundingDb));
-
-    const result = await funding.fundChild("0xchild", 50);
-
     expect(result.success).toBe(false);
+    const row = fundingDb.prepare("SELECT funded_amount_cents FROM children WHERE address = ?").get("0xchild") as any;
+    expect(row.funded_amount_cents).toBe(0);
+  });
+
+  it("fundChild returns success:true for a zero amount (nothing to move)", async () => {
+    const funding = new SimpleFundingProtocol(makeMockDb(fundingDb));
+    expect((await funding.fundChild("0xchild", 0)).success).toBe(true);
   });
 
   it("getBalance returns funded_amount_cents from the children table", async () => {
     fundingDb.prepare("UPDATE children SET funded_amount_cents = 350 WHERE address = ?").run("0xchild");
-
-    const mockConway = {} as any;
-    const identity = { address: "0xparent" } as any;
-    const funding = new SimpleFundingProtocol(mockConway, identity, makeMockDb(fundingDb));
-
-    const balance = await funding.getBalance("0xchild");
-    expect(balance).toBe(350);
+    const funding = new SimpleFundingProtocol(makeMockDb(fundingDb));
+    expect(await funding.getBalance("0xchild")).toBe(350);
   });
 
   it("getBalance returns 0 for unknown address", async () => {
-    const mockConway = {} as any;
-    const identity = { address: "0xparent" } as any;
-    const funding = new SimpleFundingProtocol(mockConway, identity, makeMockDb(fundingDb));
-
-    const balance = await funding.getBalance("0xunknown");
-    expect(balance).toBe(0);
+    const funding = new SimpleFundingProtocol(makeMockDb(fundingDb));
+    expect(await funding.getBalance("0xunknown")).toBe(0);
   });
 
-  it("recallCredits calls transferCredits back to the parent address", async () => {
-    // Fund the child first so there's a balance to recall
+  it("recallCredits recalls nothing and leaves the stored balance unchanged", async () => {
     fundingDb.prepare("UPDATE children SET funded_amount_cents = 500 WHERE address = ?").run("0xchild");
-
-    const mockConway = {
-      transferCredits: vi.fn().mockResolvedValue({ status: "ok", amountCents: 500 }),
-      getCreditsBalance: vi.fn().mockResolvedValue(500),
-    } as any;
-
-    const identity = { address: "0xparent" } as any;
-    const funding = new SimpleFundingProtocol(mockConway, identity, makeMockDb(fundingDb));
-
+    const funding = new SimpleFundingProtocol(makeMockDb(fundingDb));
     const result = await funding.recallCredits("0xchild");
-
-    expect(result.success).toBe(true);
-    expect(result.amountCents).toBe(500);
-    expect(mockConway.transferCredits).toHaveBeenCalledWith(
-      "0xparent",
-      500,
-      "Recall credits from 0xchild",
-    );
-  });
-
-  it("recallCredits decrements funded_amount_cents after successful recall", async () => {
-    fundingDb.prepare("UPDATE children SET funded_amount_cents = 500 WHERE address = ?").run("0xchild");
-
-    const mockConway = {
-      transferCredits: vi.fn().mockResolvedValue({ status: "ok", amountCents: 500 }),
-    } as any;
-
-    const identity = { address: "0xparent" } as any;
-    const funding = new SimpleFundingProtocol(mockConway, identity, makeMockDb(fundingDb));
-
-    await funding.recallCredits("0xchild");
-
+    expect(result).toEqual({ success: false, amountCents: 0 });
     const row = fundingDb.prepare("SELECT funded_amount_cents FROM children WHERE address = ?").get("0xchild") as any;
-    expect(row.funded_amount_cents).toBe(0);
+    expect(row.funded_amount_cents).toBe(500);
   });
 });
