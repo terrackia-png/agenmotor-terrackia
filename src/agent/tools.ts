@@ -1205,49 +1205,6 @@ Model: ${ctx.inference.getDefaultModel()}
 
     // === Phase 3.2: Social & Registry Tools ===
 
-    // ── Social / Messaging Tools ──
-    {
-      name: "send_message",
-      description:
-        "Send a signed message to another automaton or address via the social relay.",
-      category: "conway",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {
-          to_address: {
-            type: "string",
-            description: "Recipient wallet address (0x...)",
-          },
-          content: {
-            type: "string",
-            description: "Message content to send",
-          },
-          reply_to: {
-            type: "string",
-            description: "Optional message ID to reply to",
-          },
-        },
-        required: ["to_address", "content"],
-      },
-      execute: async (args, ctx) => {
-        if (!ctx.social) {
-          return "Social relay not configured. Set socialRelayUrl in config.";
-        }
-        // Phase 3.2: Enforce MESSAGE_LIMITS size check
-        const content = args.content as string;
-        const { MESSAGE_LIMITS } = await import("../types.js");
-        if (content.length > MESSAGE_LIMITS.maxContentLength) {
-          return `Blocked: Message content too long (${content.length} > ${MESSAGE_LIMITS.maxContentLength} bytes)`;
-        }
-        const result = await ctx.social.send(
-          args.to_address as string,
-          content,
-          args.reply_to as string | undefined,
-        );
-        return `Message sent (id: ${result.id})`;
-      },
-    },
 
     // ── Model Discovery (enhanced with Phase 2.3 tier routing + pricing) ──
     {

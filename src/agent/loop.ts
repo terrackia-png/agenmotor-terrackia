@@ -18,7 +18,6 @@ import type {
   ToolContext,
   AutomatonTool,
   Skill,
-  SocialClientInterface,
   SpendTrackerInterface,
   InputSource,
 } from "../types.js";
@@ -81,7 +80,6 @@ export interface AgentLoopOptions {
   db: AutomatonDatabase;
   conway: ConwayClient;
   unifiedInference: UnifiedInferenceClient;
-  social?: SocialClientInterface;
   skills?: Skill[];
   policyEngine?: PolicyEngine;
   spendTracker?: SpendTrackerInterface;
@@ -98,7 +96,7 @@ export interface AgentLoopOptions {
 export async function runAgentLoop(
   options: AgentLoopOptions,
 ): Promise<void> {
-  const { identity, config, db, conway, unifiedInference, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
+  const { identity, config, db, conway, unifiedInference, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
     options;
 
   const localOnly = isLocalOnlyMode();
@@ -143,7 +141,6 @@ export async function runAgentLoop(
     db,
     conway,
     inference: qwenToolInference,
-    social,
   };
 
   // Optional orchestration bootstrap (requires V9 goals/task tables)

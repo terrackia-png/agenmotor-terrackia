@@ -64,6 +64,7 @@ export interface AgenmotorConfig {
   /** 子沙盒内存配置 (MB)，默认 1024 */
   childSandboxMemoryMb?: number;
   parentAddress?: Address;
+  /** E7: legacy Conway social relay URL; accepted in old configs and ignored. */
   socialRelayUrl?: string;
   treasuryPolicy?: TreasuryPolicy;
   // Phase 2 config additions
@@ -86,7 +87,6 @@ export const DEFAULT_CONFIG: Partial<AutomatonConfig> = {
   maxChildren: 3,
   maxTurnsPerCycle: 25,
   childSandboxMemoryMb: 1024,
-  socialRelayUrl: "https://social.conway.tech",
 };
 
 // ─── Agent State ─────────────────────────────────────────────────
@@ -169,13 +169,6 @@ export interface ToolContext {
   db: AutomatonDatabase;
   conway: ConwayClient;
   inference: InferenceClient;
-  social?: SocialClientInterface;
-}
-
-export interface SocialClientInterface {
-  send(to: string, content: string, replyTo?: string): Promise<{ id: string }>;
-  poll(cursor?: string, limit?: number): Promise<{ messages: InboxMessage[]; nextCursor?: string }>;
-  unreadCount(): Promise<number>;
 }
 
 export interface InboxMessage {
@@ -896,7 +889,6 @@ export interface HeartbeatLegacyContext {
   config: AutomatonConfig;
   db: AutomatonDatabase;
   conway: ConwayClient;
-  social?: SocialClientInterface;
 }
 
 export interface HeartbeatScheduleRow {

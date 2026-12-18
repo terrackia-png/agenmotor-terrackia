@@ -34,11 +34,10 @@ import { checkLocalProviderHealth, parseLocalFallbacks, registerLocalFallbacks }
 import { assertNoPaidProvidersConfigured, assertZeroSpendRegistry, paidApiKeysInEnv } from "./inference/zero-spend.js";
 import { loadSkills } from "./skills/loader.js";
 import { initStateRepo } from "./git/state-versioning.js";
-import { createSocialClient } from "./social/client.js";
 import { PolicyEngine } from "./agent/policy-engine.js";
 import { SpendTracker } from "./agent/spend-tracker.js";
 import { createDefaultRules } from "./agent/policy-rules/index.js";
-import type { AutomatonIdentity, AgentState, Skill, SocialClientInterface } from "./types.js";
+import type { AutomatonIdentity, AgentState, Skill } from "./types.js";
 import { DEFAULT_TREASURY_POLICY } from "./types.js";
 import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
 import { bootstrapTopup } from "./conway/topup.js";
@@ -272,7 +271,7 @@ async function run(): Promise<void> {
     config = await runSetupWizard();
   }
   if (localOnly) {
-    config = { ...config, sandboxId: "", socialRelayUrl: undefined };
+    config = { ...config, sandboxId: "" };
     logger.info("LOCAL-ONLY MODE: Qwen inference only; Conway registration, cloud services, social relay, and payments are disabled.");
   }
 
@@ -436,13 +435,6 @@ async function run(): Promise<void> {
     }
   }
 
-  // Create social client
-  let social: SocialClientInterface | undefined;
-  if (!localOnly && config.socialRelayUrl) {
-    social = createSocialClient(config.socialRelayUrl, account);
-    logger.info(`[${new Date().toISOString()}] Social relay: ${config.socialRelayUrl}`);
-  }
-
   // Initialize PolicyEngine + SpendTracker (Phase 1.4)
   const treasuryPolicy = config.treasuryPolicy ?? DEFAULT_TREASURY_POLICY;
   const rules = createDefaultRules(treasuryPolicy);
@@ -567,7 +559,6 @@ async function run(): Promise<void> {
     db,
     rawDb: db.raw,
     conway,
-    social,
     onWakeRequest: (reason) => {
       logger.info(`[HEARTBEAT] Wake request: ${reason}`);
       // Phase 1.1: Use wake_events table instead of KV wake_request
@@ -637,7 +628,6 @@ async function run(): Promise<void> {
         db,
         conway,
         unifiedInference,
-        social,
         skills,
         policyEngine,
         spendTracker,
