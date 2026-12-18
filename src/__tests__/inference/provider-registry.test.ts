@@ -76,7 +76,7 @@ function createRegistryFromDefaults(): ProviderRegistry {
 }
 
 function providerIdsForTier(registry: ProviderRegistry, tier: ModelTier, survivalMode = false): string[] {
-  return registry.resolveCandidates(tier, survivalMode).map((entry) => entry.provider.id);
+  return registry.resolveCandidates(tier).map((entry) => entry.provider.id);
 }
 
 
@@ -198,7 +198,7 @@ describe("ProviderRegistry", () => {
     expect(registry.getProviders().length).toBe(4);
   });
 
-  it("fromConfig uses emergencyStopCredits from config", () => {
+  it("E7: fromConfig ignores a legacy globalRateLimits.emergencyStopCredits", () => {
     const filePath = makeTempConfigFile({
       providers: [{
         id: "openai",
@@ -222,13 +222,13 @@ describe("ProviderRegistry", () => {
       globalRateLimits: {
         emergencyStopCredits: 9999,
       },
-    });;
+    });
 
     process.env.AUTOMATON_CREDITS_BALANCE = "500";
     process.env.AUTOMATON_INFERENCE_TASK_TYPE = "agent_turn";
 
     const registry = ProviderRegistry.fromConfig(filePath);
-    expect(() => registry.resolveModel("reasoning")).toThrow(/Emergency stop active/);
+    expect(registry.resolveModel("reasoning").model.id).toBe("gpt-4.1");
   });
 
   it("resolveModel returns reasoning model from default tier", () => {
@@ -268,60 +268,11 @@ describe("ProviderRegistry", () => {
     expect(fastCandidates).not.toContain("local");
   });
 
-  it("resolveModel in survival mode downgrades reasoning to fast", () => {
+  it("E7: resolveModel keeps the requested tier (no survival downgrade)", () => {
     const registry = createRegistryFromDefaults();
-    const resolved = registry.resolveModel("reasoning", true);
-
-    expect(resolved.model.tier).toBe("fast");
-    expect(resolved.provider.id).toBe("groq");
-  });
-
-  it("resolveModel in survival mode downgrades fast to cheap", () => {
-    const registry = createRegistryFromDefaults();
-    const resolved = registry.resolveModel("fast", true);
-
-    expect(resolved.model.tier).toBe("cheap");
-    expect(resolved.model.id).toBe("llama-3.1-8b-instant");
-  });
-
-  it("resolveModel in survival mode keeps cheap as cheap", () => {
-    const registry = createRegistryFromDefaults();
-    const resolved = registry.resolveModel("cheap", true);
-
-    expect(resolved.model.tier).toBe("cheap");
-  });
-
-  it("survival mode falls back to original tier when downgraded tier has no model", () => {
-    const filePath = makeTempConfigFile({
-      providers: [
-        {
-          id: "openai",
-          baseUrl: "https://api.openai.com/v1",
-          apiKeyEnvVar: "OPENAI_API_KEY",
-          priority: 1,
-          enabled: true,
-          models: [
-            {
-              id: "reason-only",
-              tier: "reasoning",
-              contextWindow: 128000,
-              maxOutputTokens: 8192,
-              costPerInputToken: 1,
-              costPerOutputToken: 1,
-              supportsTools: true,
-              supportsVision: false,
-              supportsStreaming: true,
-            },
-          ],
-        },
-      ],
-    });
-
-    const registry = ProviderRegistry.fromConfig(filePath);
-    const resolved = registry.resolveModel("reasoning", true);
-
-    expect(resolved.model.id).toBe("reason-only");
-    expect(resolved.model.tier).toBe("reasoning");
+    expect(registry.resolveModel("reasoning").model.tier).toBe("reasoning");
+    expect(registry.resolveModel("fast").model.tier).toBe("fast");
+    expect(registry.resolveModel("cheap").model.tier).toBe("cheap");
   });
 
   it("disableProvider and enableProvider toggle provider availability", () => {
@@ -412,25 +363,10 @@ describe("ProviderRegistry", () => {
     expect(() => registry.getModel("openai", "gpt-4.1")).toThrow(/disabled/);
   });
 
-  it("emergency policy blocks non-planner calls below threshold", () => {
+  it("E7: no emergency stop by credits (legacy variables are ignored)", () => {
     const registry = createEnabledRemoteRegistry();
     process.env.AUTOMATON_CREDITS_BALANCE = "50";
     process.env.AUTOMATON_INFERENCE_TASK_TYPE = "agent_turn";
-
-    expect(() => registry.resolveModel("reasoning")).toThrow(/Emergency stop active/);
-  });
-
-  it("emergency policy allows planner calls below threshold", () => {
-    const registry = createEnabledRemoteRegistry();
-    process.env.AUTOMATON_CREDITS_BALANCE = "50";
-    process.env.AUTOMATON_INFERENCE_TASK_TYPE = "planner_step";
-
-    expect(() => registry.resolveModel("reasoning")).not.toThrow();
-  });
-
-  it("emergency policy does nothing when credits env var is missing", () => {
-    const registry = createRegistryFromDefaults();
-    delete process.env.AUTOMATON_CREDITS_BALANCE;
 
     expect(() => registry.resolveModel("reasoning")).not.toThrow();
   });

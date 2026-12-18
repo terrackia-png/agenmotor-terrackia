@@ -52,12 +52,8 @@ interface ProviderDisablement {
 interface ProviderConfigFile {
   providers?: unknown;
   tierDefaults?: Partial<Record<ModelTier, Partial<TierDefault>>>;
-  globalRateLimits?: {
-    emergencyStopCredits?: number;
-  };
+  // E7: globalRateLimits.emergencyStopCredits (Conway credits) is ignored if present.
 }
-
-const DEFAULT_EMERGENCY_STOP_CREDITS = 100;
 
 const DEFAULT_TIER_DEFAULTS: Record<ModelTier, TierDefault> = {
   reasoning: {
@@ -232,12 +228,10 @@ export class ProviderRegistry {
   private readonly tierDefaults: Record<ModelTier, TierDefault>;
   private readonly disablements = new Map<string, ProviderDisablement>();
   private localOnly = false;
-  private readonly emergencyStopCredits: number;
 
   constructor(
     providers: ProviderConfig[],
     tierDefaults: Record<ModelTier, TierDefault> = DEFAULT_TIER_DEFAULTS,
-    emergencyStopCredits = DEFAULT_EMERGENCY_STOP_CREDITS,
   ) {
     this.providers = providers
       .map((provider) => deepCloneProvider(provider))
@@ -247,7 +241,6 @@ export class ProviderRegistry {
       fast: normalizeTierDefault(tierDefaults.fast, DEFAULT_TIER_DEFAULTS.fast),
       cheap: normalizeTierDefault(tierDefaults.cheap, DEFAULT_TIER_DEFAULTS.cheap),
     };
-    this.emergencyStopCredits = emergencyStopCredits;
   }
 
   /**
@@ -414,10 +407,9 @@ export class ProviderRegistry {
     // brain-local is the default (configureQwenLocalOnly); brain-kaggle is opt-in (configureKaggleBrain, E3.4).
     let providers = DEFAULT_PROVIDERS.map((provider) => deepCloneProvider(provider));
     let tierDefaults = DEFAULT_TIER_DEFAULTS;
-    let emergencyStopCredits = DEFAULT_EMERGENCY_STOP_CREDITS;
 
     if (!fs.existsSync(configPath)) {
-      return new ProviderRegistry(providers, tierDefaults, emergencyStopCredits);
+      return new ProviderRegistry(providers, tierDefaults);
     }
 
     try {
@@ -434,30 +426,24 @@ export class ProviderRegistry {
           cheap: normalizeTierDefault(raw.tierDefaults.cheap, DEFAULT_TIER_DEFAULTS.cheap),
         };
       }
-
-      const configuredEmergencyStop = raw.globalRateLimits?.emergencyStopCredits;
-      if (typeof configuredEmergencyStop === "number" && configuredEmergencyStop > 0) {
-        emergencyStopCredits = configuredEmergencyStop;
-      }
     } catch {
       // Keep defaults if config is invalid.
     }
 
-    return new ProviderRegistry(providers, tierDefaults, emergencyStopCredits);
+    return new ProviderRegistry(providers, tierDefaults);
   }
 
-  resolveModel(tier: ModelTier, survivalMode = false): ResolvedModel {
-    const candidates = this.resolveCandidates(tier, survivalMode);
+  resolveModel(tier: ModelTier): ResolvedModel {
+    const candidates = this.resolveCandidates(tier);
     if (candidates.length === 0) {
       throw new Error(`No provider/model available for tier '${tier}'`);
     }
     return candidates[0];
   }
 
-  resolveCandidates(tier: ModelTier, survivalMode = false): ResolvedModel[] {
-    this.assertEmergencyPolicy();
-
-    const effectiveTier = this.applySurvivalTier(tier, survivalMode);
+  /** E7: the tier is the caller's role; it never depends on a credits balance. */
+  resolveCandidates(tier: ModelTier): ResolvedModel[] {
+    const effectiveTier = tier;
     const orderedProviders = this.getProviderOrderForTier(effectiveTier);
     const results: ResolvedModel[] = [];
 
@@ -623,50 +609,6 @@ export class ProviderRegistry {
     }
 
     return false;
-  }
-
-  private applySurvivalTier(tier: ModelTier, survivalMode: boolean): ModelTier {
-    if (!survivalMode) {
-      return tier;
-    }
-
-    if (tier === "reasoning") {
-      return "fast";
-    }
-
-    if (tier === "fast") {
-      return "cheap";
-    }
-
-    return tier;
-  }
-
-  private assertEmergencyPolicy(): void {
-    // Local-only inference has no external compute spend and must remain
-    // available even when Conway credits are low or exhausted.
-    const enabledProviders = this.providers.filter((provider) => provider.enabled);
-    if (enabledProviders.length > 0 && enabledProviders.every((provider) => provider.id === "local")) {
-      return;
-    }
-
-    const rawCredits = process.env.AUTOMATON_CREDITS_BALANCE;
-    if (!rawCredits) {
-      return;
-    }
-
-    const credits = Number(rawCredits);
-    if (!Number.isFinite(credits) || credits >= this.emergencyStopCredits) {
-      return;
-    }
-
-    const taskType = (process.env.AUTOMATON_INFERENCE_TASK_TYPE || "").toLowerCase();
-    const plannerCall = taskType.includes("planner") || taskType.includes("planning");
-
-    if (!plannerCall) {
-      throw new Error(
-        `Emergency stop active (${credits} credits < ${this.emergencyStopCredits}); only planner calls are allowed`,
-      );
-    }
   }
 }
 
