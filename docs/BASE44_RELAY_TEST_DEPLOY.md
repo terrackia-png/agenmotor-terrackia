@@ -8,17 +8,19 @@
 
 Todo lo marcado **[APROBACIÓN]** está BLOQUEADO hasta que la responsable lo apruebe por escrito. Cada paso tiene su verificación y su vuelta atrás.
 
+**Pasos y secciones:** la tabla usa letras (A a I) y el cuerpo de la guía usa secciones numeradas (0 a 7). `scripts/relay-deploy-dryrun.mjs` habla de "pasos 0 a 7": son las **secciones**. Equivalencias: A = 0.1, B = 1, C y D = 2, E = 3, F = 4, G = 5, H = 6, I = 7.
+
 | # | Paso | Verificación | Vuelta atrás |
 |---|---|---|---|
 | A | Comprobación local: `node scripts/relay-deploy-dryrun.mjs` (sección 0.1). No usa red. | Última línea `RELAY_DRYRUN_PASSED`, código 0 | Nada que deshacer |
 | B | Generar los tres secretos en `C:\terrackia\secrets\relay-prueba\` (sección 1) | `(Get-ChildItem $dir).Name` lista 3 nombres; nada nuevo en `git status` | Borrar la carpeta |
-| C | **[APROBACIÓN]** `npx wrangler@4 login`, `whoami`, `deploy --dry-run` (sección 2) | `whoami` muestra la cuenta del plan gratuito; el `--dry-run` termina sin errores | `npx wrangler@4 logout` |
-| D | **[APROBACIÓN]** `npx wrangler@4 deploy` + dos `secret put` (sección 2) | `secret list` muestra solo `TERRY_BRIDGE_TOKEN` y `TERRY_AGENT_CONNECTOR_TOKEN`; `GET /v1/tasks` sin token da 401 y `POST .../approve` da 404 | `npx wrangler@4 delete` en `cloudflare/terry-bridge` |
-| E | Runtime con el conector, perfil temporal (sección 3) | Línea `TERRY outbound Worker connector started (explicit opt-in enabled).` | Ctrl+C y borrar `$env:TEMP\terrackia-e13` |
-| F | **[APROBACIÓN]** E-13 real (sección 4) | Los 5 criterios de la sección 4 | Ctrl+C; el Worker queda en 503 |
-| G | **[APROBACIÓN]** Secretos y funciones en Base44 (sección 5) | `sync-base44-shared.mjs --check` dice `in sync` antes de copiar | Restaurar los secretos anteriores en Base44 |
+| C | **[APROBACIÓN]** `npx $WR login`, `whoami`, `deploy --dry-run` (sección 2) | `whoami` muestra la cuenta del plan gratuito; el `--dry-run` termina sin errores | `npx $WR logout` |
+| D | **[APROBACIÓN]** `npx $WR deploy` + dos `secret put` (sección 2) | `secret list` muestra solo `TERRY_BRIDGE_TOKEN` y `TERRY_AGENT_CONNECTOR_TOKEN` (es la única prueba de que los secretos se cargaron); `GET /v1/tasks` sin token da 401 y `POST .../approve` da 404 | `npx $WR delete` en `cloudflare/terry-bridge` |
+| E | `pnpm build` y runtime con el conector, perfil temporal (sección 3) | Línea `TERRY outbound Worker connector started (explicit opt-in enabled).` | Ctrl+C y borrar `$env:TEMP\terrackia-e13` |
+| F | **[APROBACIÓN]** E-13 real (sección 4) | Los 5 criterios de la sección 4 | Ctrl+C; el Worker queda en 503. La tarea de prueba se limpia en la sección 7 |
+| G | **[APROBACIÓN]** Respaldo de Base44, después secretos y funciones (sección 5) | Respaldo guardado en `C:\terrackia\secrets\relay-prueba\base44-respaldo\`; `sync-base44-shared.mjs --check` dice `in sync` antes de copiar | Restaurar desde ese respaldo los secretos y las funciones anteriores |
 | H | **[APROBACIÓN]** E-14 real (sección 6) | La tabla de la sección 6; nunca `rejected` | Igual que F |
-| I | Cierre (sección 7) | Logs `E-13-*.log` y `E-14-*.log` sin tokens | — |
+| I | Cierre (sección 7): limpiar las tareas de prueba | Logs `E-13-*.log` y `E-14-*.log` sin tokens; ninguna tarea de prueba en `awaiting_approval` ni en `pending` | — |
 
 ## Qué ya se probó sin desplegar (versión simulada)
 
@@ -34,7 +36,14 @@ Todo lo marcado **[APROBACIÓN]** está BLOQUEADO hasta que la responsable lo ap
 
 - Una cuenta de Cloudflare en el plan gratuito (Workers Free). No hace falta tarjeta para lo que sigue. Si en algún paso Cloudflare pide un método de pago o un plan pago, **pará**: queda fuera de gasto cero.
 - Node 22 o más nuevo y el repo en la rama que se va a probar, con `pnpm install --frozen-lockfile` hecho.
-- `wrangler` **no** está en las dependencias del repo. Usarlo con `npx wrangler@4` es una descarga nueva: **[APROBACIÓN]**.
+- `wrangler` **no** está en las dependencias del repo. Usarlo con `npx` es una descarga nueva: **[APROBACIÓN]**. La aprobación tiene que nombrar una **versión exacta** (por ejemplo `wrangler@4.<menor>.<parche>`), que soporte el `compatibility_date` de `cloudflare/terry-bridge/wrangler.toml`. No uses `wrangler@4` a secas: descarga la última 4.x del día y cada paso podría correr una versión distinta. En la ventana de los pasos C, D e I fijala una vez y usá siempre la variable:
+
+  ```powershell
+  $WR = "wrangler@<versión exacta aprobada>"
+  npx $WR --version                          # tiene que mostrar esa versión
+  ```
+
+  `scripts/relay-deploy-dryrun.mjs` imprime los comandos con `wrangler@4` solo como referencia; al ejecutarlos, usá `$WR`.
 - Una carpeta para claves **fuera del repo**, por ejemplo `C:\terrackia\secrets\relay-prueba\`. Ningún token va en el repo, en `wrangler.toml`, en la consola ni en capturas.
 
 ### Plan gratuito: qué está verificado y con qué fuente
@@ -104,18 +113,18 @@ Desde el repo (`cloudflare/terry-bridge/` ya tiene `wrangler.toml` con el Durabl
 
 ```powershell
 cd <repo>\cloudflare\terry-bridge
-npx wrangler@4 login                       # abre el navegador; elegí la cuenta del plan gratuito
-npx wrangler@4 whoami                      # confirmá la cuenta
-npx wrangler@4 deploy --dry-run            # no publica: solo compila y valida la configuración
+npx $WR login                       # abre el navegador; elegí la cuenta del plan gratuito
+npx $WR whoami                      # confirmá la cuenta
+npx $WR deploy --dry-run            # no publica: solo compila y valida la configuración
 ```
 
 Si el `--dry-run` pasa:
 
 ```powershell
-npx wrangler@4 deploy                      # publica terry-agenmotor-bridge.<subdominio>.workers.dev
-Get-Content -Raw C:\terrackia\secrets\relay-prueba\TERRY_BRIDGE_TOKEN | npx wrangler@4 secret put TERRY_BRIDGE_TOKEN
-Get-Content -Raw C:\terrackia\secrets\relay-prueba\TERRY_AGENT_CONNECTOR_TOKEN | npx wrangler@4 secret put TERRY_AGENT_CONNECTOR_TOKEN
-npx wrangler@4 secret list                 # solo nombres
+npx $WR deploy                      # publica terry-agenmotor-bridge.<subdominio>.workers.dev
+Get-Content -Raw C:\terrackia\secrets\relay-prueba\TERRY_BRIDGE_TOKEN | npx $WR secret put TERRY_BRIDGE_TOKEN
+Get-Content -Raw C:\terrackia\secrets\relay-prueba\TERRY_AGENT_CONNECTOR_TOKEN | npx $WR secret put TERRY_AGENT_CONNECTOR_TOKEN
+npx $WR secret list                 # solo nombres
 ```
 
 Anotá la URL que imprime `deploy` (`https://terry-agenmotor-bridge.<subdominio>.workers.dev`). Es `TERRY_WORKER_URL`; no es secreta.
@@ -130,12 +139,19 @@ $W = "https://terry-agenmotor-bridge.<subdominio>.workers.dev"
 
 (`-SkipHttpErrorCheck` es de PowerShell 7. En Windows PowerShell 5.1 usá `try { ... } catch { $_.Exception.Response.StatusCode.value__ }`.)
 
+**Ojo: el 401 no prueba que los secretos se cargaron.** El Worker responde 401 sin token también cuando falta `TERRY_BRIDGE_TOKEN` (por ejemplo, si un `secret put` falló). En este paso, lo único que confirma la carga es `secret list` con los dos nombres. La prueba completa llega en la sección 4: con el token correcto, `GET /v1/goals` da 200.
+
+**Cabecera `Origin`:** el Worker responde 403 `BROWSER_ORIGIN_NOT_ALLOWED` a toda solicitud que traiga `Origin`, antes de mirar la ruta o el token. Por eso estas comprobaciones y las de la sección 4 se hacen desde PowerShell, no desde un navegador ni desde la consola de desarrollador de una página. Si ves 403 con ese código, el problema es la cabecera, no el token.
+
 ## 3. Conectar Agenmotor al Worker (ventana nueva, perfil temporal)
 
 Igual que en E-6: ventana aparte con perfil temporal, para no tocar `~/.automaton`.
 
+`dist/` no existe después de `pnpm install`: primero hay que compilar. Sin `pnpm build`, `node dist/index.js` falla.
+
 ```powershell
 cd <repo>
+pnpm build                                 # tsc && pnpm -r build; sin red
 $tmp = (New-Item -ItemType Directory -Force "$env:TEMP\terrackia-e13").FullName
 $env:USERPROFILE = $tmp; $env:HOME = $tmp
 $s = "C:\terrackia\secrets\relay-prueba"
@@ -179,6 +195,12 @@ E-13 pasa si:
 
 Base44 es solo interfaz. No uses el constructor con IA de Base44 (gasta créditos) ni publiques la app. Si editar funciones de backend exige un plan pago o créditos, **pará**: queda fuera de gasto cero.
 
+0. **Respaldo, antes de cambiar nada.** Sin respaldo no hay vuelta atrás real de este paso.
+   - Creá `C:\terrackia\secrets\relay-prueba\base44-respaldo\` (fuera del repo).
+   - Copiá ahí el contenido actual de cada archivo de las funciones `agenmotorCreateTask`, `agenmotorGetTask` y `agenmotorListTasks` (y del helper propio, si lo hay), un archivo por cada uno.
+   - Anotá en `secretos.txt`, en esa carpeta, los **nombres** de los secretos que existen hoy. Si vas a borrar `AGENMOTOR_BASE_URL` o `ASSISTANT_API_TOKEN`, guardá también su valor en un archivo aparte de esa carpeta: si Base44 no deja leer el valor de un secreto, anotalo y decidí antes de seguir, porque borrarlo no tendría vuelta atrás.
+   - Esa carpeta tiene valores secretos: no la compartas ni la subas a ningún lado.
+
 1. **Secretos** (panel de Base44 → Secrets; el nombre exacto del menú puede variar):
    - Agregar `TERRY_WORKER_URL` = la URL del paso 2.
    - Agregar `TERRY_BRIDGE_TOKEN` = el contenido de `C:\terrackia\secrets\relay-prueba\TERRY_BRIDGE_TOKEN` (copiar y pegar, sin mostrarlo en pantallas compartidas).
@@ -200,7 +222,14 @@ Base44 es solo interfaz. No uses el constructor con IA de Base44 (gasta crédito
 
 ## 6. Prueba E-14 (rechazo canónico; sin identidad no se aprueba nada)
 
-Desde la app de Base44, logueada como admin, con el runtime del paso 3 corriendo:
+Desde la app de Base44, logueada como admin, con el runtime del paso 3 corriendo.
+
+**Consola local (casos "Sin identidad", "Modo Access" y "Con identidad local"):**
+- `<puerto>` es `ASSISTANT_API_PORT`; si no lo definiste, es **8090**.
+- Todas las rutas de aprobación llevan `Authorization: Bearer <ASSISTANT_APPROVAL_TOKEN>`.
+- El `approvalToken` de una tarea **no** viaja por el relay: se pide en la PC con `POST http://127.0.0.1:<puerto>/v1/tasks/<id>/approval-token`. Es de un solo uso; pedir otro invalida el anterior (`docs/QWEN_ROLES_AND_APPROVAL_BOUNDARY.md`).
+- `approve` y `reject` lo reciben en el cuerpo: `{"approvalToken":"<64 hex>"}`.
+- No guardes el `approvalToken` en los logs.
 
 | Caso | Cómo | Esperado |
 |---|---|---|
@@ -228,7 +257,11 @@ Hasta entonces, ese modo no aprueba nada.
 
 ## 7. Cerrar la prueba
 
-1. Ctrl+C en el runtime y cerrar su ventana. Borrar `$env:TEMP\terrackia-e13`.
-2. Si la prueba terminó: `npx wrangler@4 delete` en `cloudflare/terry-bridge`, o dejar el Worker sin conector (responde 503).
-3. Para volver a la integración directa, revertir los secretos de Base44. Para dejar el relay, rotar `TERRY_BRIDGE_TOKEN` (paso 1 y `secret put`).
-4. Guardar la salida de los pasos 2, 4 y 6 en `C:\terrackia\logs\E-13-*.log` y `E-14-*.log`, sin tokens.
+1. **Limpiar las tareas de prueba**, con el runtime todavía corriendo:
+   - La de E-13 y las de E-14 que quedaron en `awaiting_approval`: pedir su `approvalToken` en la consola local (sección 6) y rechazarlas con `POST http://127.0.0.1:<puerto>/v1/tasks/<id>/reject`. Estos `rejected` son de la limpieza, no de las pruebas: la regla "nunca `rejected`" de la sección 6 vale para los casos de la tabla.
+   - La que se aprobó en "Con identidad local" quedó en `pending` y TERRY la va a tomar: usá una meta de prueba sin efectos o pausá la autonomía antes (`POST /v1/autonomy/pause`), y anotá qué pasó con esa tarea.
+   - Verificar con `GET http://127.0.0.1:<puerto>/v1/tasks` que no queda ninguna tarea de prueba en `awaiting_approval` ni en `pending`.
+2. Ctrl+C en el runtime y cerrar su ventana. Borrar `$env:TEMP\terrackia-e13`.
+3. Si la prueba terminó: `npx $WR delete` en `cloudflare/terry-bridge`, o dejar el Worker sin conector (responde 503).
+4. Para volver a la integración directa, restaurar los secretos y las funciones de Base44 desde el respaldo de la sección 5 (paso 0). Para dejar el relay, rotar `TERRY_BRIDGE_TOKEN` (paso 1 y `secret put`).
+5. Guardar la salida de los pasos 2, 4 y 6 en `C:\terrackia\logs\E-13-*.log` y `E-14-*.log`, sin tokens.
