@@ -102,7 +102,7 @@ Invoke-RestMethod http://127.0.0.1:8080/v1/models -Headers @{ Authorization = "B
 - Los nombres anteriores `QWEN_BASE_URL` y `QWEN_MODEL` siguen funcionando, con un aviso de obsoleto.
 - Todas las tareas de inferencia van a ese único servidor local ([`src/inference/brain-config.ts`](src/inference/brain-config.ts), [`src/inference/provider-registry.ts`](src/inference/provider-registry.ts)); no hay ruteo a servicios remotos.
 
-> **Todavía no ejecutes `node dist/index.js --run`.** En `main`, el arranque del runtime conserva el asistente heredado de Conway, que crea una wallet y pide una API key de Conway. Esa parte se reemplaza en una etapa posterior.
+> **Usá `--run-local`.** Desde el retiro de Conway (E7) el arranque ya no pide API key de Conway ni hace registro remoto, pero el modo `--run` (no local) y el asistente `--setup` no están validados para Terrackia: el asistente todavía crea una wallet local y ofrece claves de proveedores pagos, que la regla de gasto cero rechaza al arrancar.
 
 ## Estructura del repo
 
@@ -111,7 +111,7 @@ AGENTS.md          Reglas canónicas para agentes (leer primero)
 constitution.md    Terrackia Charter (protegido)
 docs/prompts/      Prompt del cerebro de TERRY (TERRY_BRAIN.md)
 docs/archive/      Documentos reemplazados, solo como historial
-src/               Runtime (Agenmotor). Parte del código todavía es herencia de Conway
+src/               Runtime (Agenmotor). Los módulos de Conway se retiraron en E7; quedan nombres de compatibilidad
 packages/cli/      CLI del creador
 scripts/           Scripts de soporte (verificación de Qwen local, etc.)
 state/             Tareas y resultados del runner local
