@@ -355,40 +355,19 @@ describe("DurableScheduler", () => {
   });
 
   describe("TickContext building", () => {
-    it("fetches balance once and builds context", async () => {
-      conway.creditsCents = 5_000;
-
-      const ctx = await buildTickContext(
-        rawDb,
-        conway,
-        DEFAULT_HB_CONFIG,
-      );
+    it("E7: builds a local context without reading any balance", async () => {
+      const ctx = await buildTickContext(rawDb, DEFAULT_HB_CONFIG);
 
       expect(ctx.tickId).toBeTruthy();
       expect(ctx.startedAt).toBeInstanceOf(Date);
-      expect(ctx.creditBalance).toBe(5_000);
-      expect(ctx.survivalTier).toBe("high");
+      expect(ctx.creditBalance).toBe(0);
+      expect(ctx.usdcBalance).toBe(0);
+      expect(ctx.survivalTier).toBe("normal");
       expect(ctx.lowComputeMultiplier).toBe(4);
       expect(ctx.config).toBe(DEFAULT_HB_CONFIG);
       expect(ctx.db).toBe(rawDb);
     });
 
-    it("handles API failure gracefully", async () => {
-      // Make getCreditsBalance throw
-      conway.getCreditsBalance = async () => {
-        throw new Error("API unavailable");
-      };
-
-      const ctx = await buildTickContext(
-        rawDb,
-        conway,
-        DEFAULT_HB_CONFIG,
-      );
-
-      // Should default to 0 credits (critical tier — zero is broke, not dead)
-      expect(ctx.creditBalance).toBe(0);
-      expect(ctx.survivalTier).toBe("critical");
-    });
   });
 
   describe("config consumption", () => {

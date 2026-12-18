@@ -14,7 +14,7 @@
 import type {
   AutomatonConfig,
   AutomatonDatabase,
-  ConwayClient,
+  LocalExecClient,
   AutomatonIdentity,
   HeartbeatConfig,
   HeartbeatTaskFn,
@@ -36,7 +36,7 @@ export interface HeartbeatDaemonOptions {
   heartbeatConfig: HeartbeatConfig;
   db: AutomatonDatabase;
   rawDb: DatabaseType;
-  conway: ConwayClient;
+  conway: LocalExecClient;
   onWakeRequest?: (reason: string) => void;
 }
 
@@ -153,7 +153,7 @@ export function createHeartbeatDaemon(
 
   const forceRun = async (taskName: string): Promise<void> => {
     const context = await import("./tick-context.js").then((m) =>
-      m.buildTickContext(rawDb, conway, heartbeatConfig, identity.address),
+      m.buildTickContext(rawDb, heartbeatConfig),
     );
     await scheduler.executeTask(taskName, context);
   };
