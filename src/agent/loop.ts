@@ -9,7 +9,7 @@ import type {
   AutomatonIdentity,
   AutomatonConfig,
   AutomatonDatabase,
-  ConwayClient,
+  LocalExecClient,
   InferenceClient,
   AgentState,
   AgentTurn,
@@ -18,7 +18,6 @@ import type {
   ToolContext,
   AutomatonTool,
   Skill,
-  SocialClientInterface,
   SpendTrackerInterface,
   InputSource,
 } from "../types.js";
@@ -32,8 +31,6 @@ import {
   executeTool,
 } from "./tools.js";
 import { sanitizeInput } from "./injection-defense.js";
-import { getSurvivalTier } from "../conway/credits.js";
-import { getUsdcBalance } from "../conway/x402.js";
 import {
   claimInboxMessages,
   markInboxProcessed,
@@ -81,9 +78,8 @@ export interface AgentLoopOptions {
   identity: AutomatonIdentity;
   config: AutomatonConfig;
   db: AutomatonDatabase;
-  conway: ConwayClient;
+  conway: LocalExecClient;
   unifiedInference: UnifiedInferenceClient;
-  social?: SocialClientInterface;
   skills?: Skill[];
   policyEngine?: PolicyEngine;
   spendTracker?: SpendTrackerInterface;
@@ -100,7 +96,7 @@ export interface AgentLoopOptions {
 export async function runAgentLoop(
   options: AgentLoopOptions,
 ): Promise<void> {
-  const { identity, config, db, conway, unifiedInference, social, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
+  const { identity, config, db, conway, unifiedInference, skills, policyEngine, spendTracker, onStateChange, onTurnComplete } =
     options;
 
   const localOnly = isLocalOnlyMode();
@@ -134,7 +130,7 @@ export async function runAgentLoop(
       };
     },
     setLowComputeMode: (_enabled: boolean) => {
-      // The main loop selects the local Qwen tier from agent state and credits.
+      // E7: the main loop selects the tier by role (and explicit low_compute state), never by credits.
     },
     // No default model (E3.1): TERRY_BRAIN_MODEL, validated at startup by index.ts.
     getDefaultModel: () => resolveBrainConfig().model,
@@ -145,7 +141,6 @@ export async function runAgentLoop(
     db,
     conway,
     inference: qwenToolInference,
-    social,
   };
 
   // Optional orchestration bootstrap (requires V9 goals/task tables)
@@ -162,7 +157,7 @@ export async function runAgentLoop(
       // No cloud credentials are bridged into the local-only inference registry.
       // unifiedInference is initialized once above and shared by all agent roles.
       const agentTracker = new SimpleAgentTracker(db);
-      const funding = new SimpleFundingProtocol(conway, identity, db);
+      const funding = new SimpleFundingProtocol(db);
       const messaging = new ColonyMessaging(
         new LocalDBTransport(db),
         db,
@@ -315,8 +310,8 @@ export async function runAgentLoop(
   db.setAgentState("waking");
   onStateChange?.("waking");
 
-  // Get financial state
-  let financial = await getFinancialState(conway, identity.address, db);
+  // E7: no credits or wallet balance is read (Terrackia never moves money).
+  const financial = localFinancialState();
 
   // Check if this is the first run
   const isFirstRun = db.getTurnCount() === 0;
@@ -332,7 +327,7 @@ export async function runAgentLoop(
   db.setAgentState("running");
   onStateChange?.("running");
 
-  log(config, `[WAKE UP] ${config.name} is alive. Credits: $${(financial.creditsCents / 100).toFixed(2)}`);
+  log(config, `[WAKE UP] ${config.name} is alive.`);
 
   // ─── The Loop ──────────────────────────────────────────────
 
@@ -399,31 +394,12 @@ export async function runAgentLoop(
         }
       }
 
-      // Refresh financial state periodically
-      financial = await getFinancialState(conway, identity.address, db);
-
-      // Check survival tier
-      // api_unreachable: creditsCents === -1 means API failed with no cache.
-      // Do NOT kill the agent; continue in low-compute mode and retry next tick.
-      if (financial.creditsCents === -1) {
-        log(config, "[API_UNREACHABLE] Balance API unreachable, continuing in low-compute mode.");
-      } else {
-        // Re-evaluate tier after potential topup
-        const effectiveTier = getSurvivalTier(financial.creditsCents);
-
-        if (effectiveTier === "critical") {
-          log(config, "[CRITICAL] Credits critically low. Limited operation.");
-          db.setAgentState("critical");
-          onStateChange?.("critical");
-        } else if (effectiveTier === "low_compute") {
-          db.setAgentState("low_compute");
-          onStateChange?.("low_compute");
-        } else {
-          if (db.getAgentState() !== "running") {
-            db.setAgentState("running");
-            onStateChange?.("running");
-          }
-        }
+      // E7: the agent state never depends on a credits balance (no critical/low_compute by money).
+      // An explicit low_compute state (enter_low_compute) is kept as is.
+      const currentState = db.getAgentState();
+      if (currentState !== "running" && currentState !== "low_compute") {
+        db.setAgentState("running");
+        onStateChange?.("running");
       }
 
       // Build context — filter out purely idle turns (only status checks)
@@ -525,17 +501,11 @@ export async function runAgentLoop(
       pendingInput = undefined;
 
       // ── Inference Call (local Qwen via shared provider) ──
-      const survivalTier = getSurvivalTier(financial.creditsCents);
-      log(config, `[THINK] Routing inference to local Qwen (tier: ${survivalTier})...`);
+      // E7: tier by role. TERRY's own turn is "reasoning"; an explicit low_compute state uses "cheap".
+      const qwenTier = db.getAgentState() === "low_compute" ? "cheap" : "reasoning";
+      log(config, `[THINK] Routing inference to local Qwen (tier: ${qwenTier})...`);
 
       const inferenceTools = toolsToInferenceFormat(tools);
-      const qwenTier = db.getAgentState() === "low_compute"
-        ? "cheap"
-        : survivalTier === "high" || survivalTier === "normal"
-          ? "reasoning"
-        : survivalTier === "low_compute"
-          ? "fast"
-          : "cheap";
       const qwenResponse = await unifiedInference.chat({
         tier: qwenTier,
         messages,
@@ -887,78 +857,9 @@ export async function runAgentLoop(
 
 // ─── Helpers ───────────────────────────────────────────────────
 
-// Cache last known good balances so transient API failures don't
-// cause the automaton to believe it has $0 and kill itself.
-let _lastKnownCredits = 0;
-let _lastKnownUsdc = 0;
-
-async function getFinancialState(
-  conway: ConwayClient,
-  address: string,
-  db?: AutomatonDatabase,
-): Promise<FinancialState> {
-  if (isLocalOnlyMode()) {
-    return { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() };
-  }
-
-  let creditsCents = _lastKnownCredits;
-  let usdcBalance = _lastKnownUsdc;
-
-  try {
-    creditsCents = await conway.getCreditsBalance();
-    if (creditsCents > 0) _lastKnownCredits = creditsCents;
-  } catch (error) {
-    logger.error("Credits balance fetch failed", error instanceof Error ? error : undefined);
-    // Use last known balance from KV, not zero
-    if (db) {
-      const cached = db.getKV("last_known_balance");
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          logger.warn("Balance API failed, using cached balance");
-          return {
-            creditsCents: parsed.creditsCents ?? 0,
-            usdcBalance: parsed.usdcBalance ?? 0,
-            lastChecked: new Date().toISOString(),
-          };
-        } catch (parseError) {
-          logger.error("Failed to parse cached balance", parseError instanceof Error ? parseError : undefined);
-        }
-      }
-    }
-    // No cache available -- return conservative non-zero sentinel
-    logger.error("Balance API failed, no cache available");
-    return {
-      creditsCents: -1,
-      usdcBalance: -1,
-      lastChecked: new Date().toISOString(),
-    };
-  }
-
-  try {
-    usdcBalance = await getUsdcBalance(address as `0x${string}`);
-    if (usdcBalance > 0) _lastKnownUsdc = usdcBalance;
-  } catch (error) {
-    logger.error("USDC balance fetch failed", error instanceof Error ? error : undefined);
-  }
-
-  // Cache successful balance reads
-  if (db) {
-    try {
-      db.setKV(
-        "last_known_balance",
-        JSON.stringify({ creditsCents, usdcBalance }),
-      );
-    } catch (error) {
-      logger.error("Failed to cache balance", error instanceof Error ? error : undefined);
-    }
-  }
-
-  return {
-    creditsCents,
-    usdcBalance,
-    lastChecked: new Date().toISOString(),
-  };
+/** E7: fixed local financial state; no Conway credits or USDC balance is fetched. */
+function localFinancialState(): FinancialState {
+  return { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() };
 }
 
 function log(_config: AutomatonConfig, message: string): void {

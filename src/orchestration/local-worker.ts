@@ -22,7 +22,7 @@ import { InferenceUnavailableError, inferenceUnavailableReason } from "../infere
 import type { TaskEvidence, TaskFailureReason, TaskNode, TaskResult } from "./task-graph.js";
 import { getTaskContract, type ExecutionScope, type StoredTaskContract } from "./task-contract.js";
 import type { Database } from "better-sqlite3";
-import type { ConwayClient } from "../types.js";
+import type { LocalExecClient } from "../types.js";
 import { isWorkerExecutionEnabled } from "../runtime/local-mode.js";
 import { isSafeLocalCommand } from "../agent/tool-authorization.js";
 import { getAutonomyMode, type AutonomyMode } from "../agent/action-policy.js";
@@ -387,7 +387,7 @@ function emptyEvidence(): TaskEvidence {
 interface LocalWorkerConfig {
   db: Database;
   inference: WorkerInferenceClient;
-  conway: ConwayClient;
+  conway: LocalExecClient;
   workerId: string;
   maxTurns?: number;
   maxConcurrentWorkers?: number;

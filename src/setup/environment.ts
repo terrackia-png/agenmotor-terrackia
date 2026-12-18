@@ -5,27 +5,10 @@ export interface EnvironmentInfo {
   sandboxId: string;
 }
 
+/** E7: Conway sandbox detection retired; only the local platform (or Docker) is reported. */
 export function detectEnvironment(): EnvironmentInfo {
-  // 1. Check env var
-  if (process.env.CONWAY_SANDBOX_ID) {
-    return { type: "conway-sandbox", sandboxId: process.env.CONWAY_SANDBOX_ID };
-  }
-
-  // 2. Check sandbox config file
-  try {
-    if (fs.existsSync("/etc/conway/sandbox.json")) {
-      const data = JSON.parse(fs.readFileSync("/etc/conway/sandbox.json", "utf-8"));
-      if (data.id) {
-        return { type: "conway-sandbox", sandboxId: data.id };
-      }
-    }
-  } catch {}
-
-  // 3. Check Docker
   if (fs.existsSync("/.dockerenv")) {
     return { type: "docker", sandboxId: "" };
   }
-
-  // 4. Fall back to platform
   return { type: process.platform, sandboxId: "" };
 }

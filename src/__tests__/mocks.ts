@@ -8,7 +8,7 @@ import type {
   InferenceResponse,
   InferenceOptions,
   ChatMessage,
-  ConwayClient,
+  LocalExecClient,
   ExecResult,
   PortInfo,
   SandboxInfo,
@@ -22,8 +22,6 @@ import type {
   AutomatonDatabase,
   AutomatonIdentity,
   AutomatonConfig,
-  SocialClientInterface,
-  InboxMessage,
 } from "../types.js";
 import { DEFAULT_CONFIG } from "../types.js";
 import path from "path";
@@ -106,7 +104,7 @@ export function toolCallResponse(
 
 // ─── Mock Conway Client ─────────────────────────────────────────
 
-export class MockConwayClient implements ConwayClient {
+export class MockConwayClient implements LocalExecClient {
   execCalls: { command: string; timeout?: number }[] = [];
   creditsCents = 10_000; // $100 default
   files: Record<string, string> = {};
@@ -219,36 +217,9 @@ export class MockConwayClient implements ConwayClient {
     return { automaton: {} };
   }
 
-  createScopedClient(_targetSandboxId: string): ConwayClient {
+  createScopedClient(_targetSandboxId: string): LocalExecClient {
     // Return self so spies on exec/writeFile propagate to scoped clients
     return this;
-  }
-}
-
-// ─── Mock Social Client ─────────────────────────────────────────
-
-export class MockSocialClient implements SocialClientInterface {
-  sentMessages: { to: string; content: string; replyTo?: string }[] = [];
-  pollResponses: { messages: InboxMessage[]; nextCursor?: string }[] = [];
-  private pollIndex = 0;
-  unread = 0;
-
-  async send(to: string, content: string, replyTo?: string): Promise<{ id: string }> {
-    this.sentMessages.push({ to, content, replyTo });
-    return { id: `msg_${Date.now()}` };
-  }
-
-  async poll(
-    cursor?: string,
-    limit?: number,
-  ): Promise<{ messages: InboxMessage[]; nextCursor?: string }> {
-    const response = this.pollResponses[this.pollIndex];
-    this.pollIndex++;
-    return response ?? { messages: [] };
-  }
-
-  async unreadCount(): Promise<number> {
-    return this.unread;
   }
 }
 
@@ -350,7 +321,31 @@ export function createTestConfig(
     skillsDir: "/tmp/test-skills",
     maxChildren: 3,
     maxTurnsPerCycle: 25,
-    socialRelayUrl: "https://social.conway.tech",
     ...overrides,
   };
 }
+
+/**
+ * E7 (retiro de Conway): built-in tools that no longer exist in createBuiltinTools.
+ * Their NAMES stay in the policy block lists (LOCAL_ONLY_BLOCKED_TOOLS, financial rules),
+ * so a same-named installed tool or MCP is still blocked.
+ */
+export const E7_RETIRED_TOOLS: readonly string[] = [
+  // grupo 3: replication
+  "spawn_child", "list_children", "fund_child", "check_child_status", "start_child",
+  "message_child", "verify_child_constitution", "prune_dead_children",
+  // grupo 4: pagos, créditos, x402, dominios, automodificación
+  "transfer_credits", "x402_fetch", "topup_credits", "check_credits", "check_usdc_balance",
+  "register_domain", "search_domains", "manage_dns", "edit_own_file", "install_npm_package",
+  // grupo 6: soul
+  "update_soul", "reflect_on_soul", "view_soul", "view_soul_history",
+  // grupo 7: self-mod
+  "revert_last_edit", "reset_to_upstream", "review_upstream_changes", "pull_upstream",
+  // grupo 8: social
+  "send_message",
+  // grupo 9: registry (ERC-8004)
+  "register_erc8004", "update_agent_card", "discover_agents", "give_feedback", "check_reputation",
+  // grupo 10: sandboxes, puertos y modelos de la API de Conway; señal de auxilio por fondos
+  "expose_port", "remove_port", "create_sandbox", "delete_sandbox", "list_sandboxes",
+  "distress_signal", "list_models",
+];

@@ -30,12 +30,6 @@ export interface WalletData {
   createdAt: string;
 }
 
-export interface ProvisionResult {
-  apiKey: string;
-  walletAddress: string;
-  keyPrefix: string;
-}
-
 // ─── Configuration ───────────────────────────────────────────────
 
 export interface AgenmotorConfig {
@@ -43,10 +37,11 @@ export interface AgenmotorConfig {
   genesisPrompt: string;
   creatorMessage?: string;
   creatorAddress: Address;
-  registeredWithConway: boolean;
+  /** E7: legacy Conway fields; accepted in old configs and ignored (never written for new profiles). */
+  registeredWithConway?: boolean;
   sandboxId: string;
-  conwayApiUrl: string;
-  conwayApiKey: string;
+  conwayApiUrl?: string;
+  conwayApiKey?: string;
   openaiApiKey?: string;
   anthropicApiKey?: string;
   ollamaBaseUrl?: string;
@@ -64,6 +59,7 @@ export interface AgenmotorConfig {
   /** 子沙盒内存配置 (MB)，默认 1024 */
   childSandboxMemoryMb?: number;
   parentAddress?: Address;
+  /** E7: legacy Conway social relay URL; accepted in old configs and ignored. */
   socialRelayUrl?: string;
   treasuryPolicy?: TreasuryPolicy;
   // Phase 2 config additions
@@ -75,7 +71,6 @@ export interface AgenmotorConfig {
 export type AutomatonConfig = AgenmotorConfig;
 
 export const DEFAULT_CONFIG: Partial<AutomatonConfig> = {
-  conwayApiUrl: "https://api.conway.tech",
   inferenceModel: "gpt-5.2",
   maxTokensPerTurn: 4096,
   heartbeatConfigPath: "~/.automaton/heartbeat.yml",
@@ -86,7 +81,6 @@ export const DEFAULT_CONFIG: Partial<AutomatonConfig> = {
   maxChildren: 3,
   maxTurnsPerCycle: 25,
   childSandboxMemoryMb: 1024,
-  socialRelayUrl: "https://social.conway.tech",
 };
 
 // ─── Agent State ─────────────────────────────────────────────────
@@ -167,15 +161,8 @@ export interface ToolContext {
   identity: AutomatonIdentity;
   config: AutomatonConfig;
   db: AutomatonDatabase;
-  conway: ConwayClient;
+  conway: LocalExecClient;
   inference: InferenceClient;
-  social?: SocialClientInterface;
-}
-
-export interface SocialClientInterface {
-  send(to: string, content: string, replyTo?: string): Promise<{ id: string }>;
-  poll(cursor?: string, limit?: number): Promise<{ messages: InboxMessage[]; nextCursor?: string }>;
-  unreadCount(): Promise<number>;
 }
 
 export interface InboxMessage {
@@ -354,48 +341,14 @@ export interface InferenceToolDefinition {
 
 // ─── Conway Client ───────────────────────────────────────────────
 
-export interface ConwayClient {
+/**
+ * E7: local execution client (replaces the Conway API client). Runs commands and
+ * reads/writes files on this machine only; see src/runtime/local-exec-client.ts.
+ */
+export interface LocalExecClient {
   exec(command: string, timeout?: number): Promise<ExecResult>;
   writeFile(path: string, content: string): Promise<void>;
   readFile(path: string): Promise<string>;
-  exposePort(port: number): Promise<PortInfo>;
-  removePort(port: number): Promise<void>;
-  createSandbox(options: CreateSandboxOptions): Promise<SandboxInfo>;
-  deleteSandbox(sandboxId: string): Promise<void>;
-  listSandboxes(): Promise<SandboxInfo[]>;
-  getCreditsBalance(): Promise<number>;
-  getCreditsPricing(): Promise<PricingTier[]>;
-  transferCredits(
-    toAddress: string,
-    amountCents: number,
-    note?: string,
-  ): Promise<CreditTransferResult>;
-  registerAutomaton(params: {
-    automatonId: string;
-    automatonAddress: Address;
-    creatorAddress: Address;
-    name: string;
-    bio?: string;
-    genesisPromptHash?: `0x${string}`;
-    account: PrivateKeyAccount;
-    nonce?: string;
-  }): Promise<{ automaton: Record<string, unknown> }>;
-  // Domain operations
-  searchDomains(query: string, tlds?: string): Promise<DomainSearchResult[]>;
-  registerDomain(domain: string, years?: number): Promise<DomainRegistration>;
-  listDnsRecords(domain: string): Promise<DnsRecord[]>;
-  addDnsRecord(
-    domain: string,
-    type: string,
-    host: string,
-    value: string,
-    ttl?: number,
-  ): Promise<DnsRecord>;
-  deleteDnsRecord(domain: string, recordId: string): Promise<void>;
-  // Model discovery
-  listModels(): Promise<ModelInfo[]>;
-  /** Create a new client scoped to a specific sandbox ID. */
-  createScopedClient(targetSandboxId: string): ConwayClient;
 }
 
 export interface ExecResult {
@@ -895,8 +848,7 @@ export interface HeartbeatLegacyContext {
   identity: AutomatonIdentity;
   config: AutomatonConfig;
   db: AutomatonDatabase;
-  conway: ConwayClient;
-  social?: SocialClientInterface;
+  conway: LocalExecClient;
 }
 
 export interface HeartbeatScheduleRow {

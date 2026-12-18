@@ -198,11 +198,6 @@ async function configureProviders(config: AutomatonConfig): Promise<void> {
   console.log(chalk.cyan("\n  ── Inference Providers ─────────────────────────\n"));
   console.log(chalk.dim("  Press Enter to keep the current value. Type - to clear an optional field.\n"));
 
-  config.conwayApiKey = await askRequiredString(
-    "Conway API key",
-    config.conwayApiKey,
-  );
-
   config.openaiApiKey = await askString("OpenAI API key  (sk-...)", config.openaiApiKey) || undefined;
   config.anthropicApiKey = await askString("Anthropic API key  (sk-ant-...)", config.anthropicApiKey) || undefined;
   config.ollamaBaseUrl = await askString("Ollama base URL  (http://localhost:11434)", config.ollamaBaseUrl) || undefined;
@@ -302,7 +297,6 @@ async function configureGeneral(config: AutomatonConfig): Promise<void> {
     config.logLevel,
   );
   config.maxChildren = await askNumber("Max child automatons", config.maxChildren);
-  config.socialRelayUrl = (await askString("Social relay URL", config.socialRelayUrl)) || undefined;
 
   console.log("");
 }

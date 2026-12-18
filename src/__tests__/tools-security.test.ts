@@ -18,14 +18,6 @@ import {
 } from "./mocks.js";
 import type { AutomatonDatabase, ToolContext, AutomatonTool, RiskLevel } from "../types.js";
 
-// Mock erc8004.js to avoid ABI parse error
-vi.mock("../registry/erc8004.js", () => ({
-  queryAgent: vi.fn(),
-  getTotalAgents: vi.fn().mockResolvedValue(0),
-  registerAgent: vi.fn(),
-  leaveFeedback: vi.fn(),
-}));
-
 // ─── Risk Level Classification ──────────────────────────────────
 
 describe("Tool Risk Level Classification", () => {
@@ -144,9 +136,9 @@ describe("Tool Risk Level Classification", () => {
   });
 });
 
-// ─── write_file / edit_own_file Parity ──────────────────────────
+// ─── write_file protection (edit_own_file retired in E7) ─────────
 
-describe("write_file / edit_own_file protection parity", () => {
+describe("write_file protection", () => {
   let tools: AutomatonTool[];
   let ctx: ToolContext;
   let db: AutomatonDatabase;
@@ -423,153 +415,6 @@ describe("exec tool forbidden command patterns", () => {
   });
 });
 
-// ─── External child messaging approval ───────────────────────────
-
-describe("external child messaging authorization", () => {
-  let tools: AutomatonTool[];
-  let ctx: ToolContext;
-  let db: AutomatonDatabase;
-  let socialSend: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    tools = createBuiltinTools("test-sandbox-id");
-    db = createTestDb();
-    socialSend = vi.fn().mockResolvedValue({ id: "message-1" });
-    ctx = {
-      identity: createTestIdentity(),
-      config: createTestConfig(),
-      db,
-      conway: new MockConwayClient(),
-      inference: new MockInferenceClient(),
-      social: { send: socialSend } as any,
-    };
-  });
-
-  afterEach(() => {
-    db.close();
-  });
-
-  it("blocks direct child-relay messaging until a human approval is granted", async () => {
-    const messageTool = tools.find((tool) => tool.name === "message_child")!;
-    const result = await messageTool.execute(
-      { child_id: "child-1", content: "Start the requested task." },
-      ctx,
-    );
-
-    expect(result).toContain("APPROVAL_REQUIRED");
-    expect(socialSend).not.toHaveBeenCalled();
-  });
-});
-
-// ─── delete_sandbox Self-Preservation ───────────────────────────
-
-describe("delete_sandbox self-preservation", () => {
-  let tools: AutomatonTool[];
-  let ctx: ToolContext;
-  let db: AutomatonDatabase;
-
-  beforeEach(() => {
-    tools = createBuiltinTools("test-sandbox-id");
-    db = createTestDb();
-    ctx = {
-      identity: createTestIdentity(),
-      config: createTestConfig(),
-      db,
-      conway: new MockConwayClient(),
-      inference: new MockInferenceClient(),
-    };
-  });
-
-  afterEach(() => {
-    db.close();
-  });
-
-  it("requires explicit approval before the disabled sandbox deletion tool can be invoked", async () => {
-    const deleteTool = tools.find((t) => t.name === "delete_sandbox")!;
-    const result = await deleteTool.execute(
-      { sandbox_id: ctx.identity.sandboxId },
-      ctx,
-    );
-    expect(result).toContain("APPROVAL_REQUIRED");
-  });
-
-  it("requires explicit approval before sandbox deletion of any target", async () => {
-    const deleteTool = tools.find((t) => t.name === "delete_sandbox")!;
-    const result = await deleteTool.execute(
-      { sandbox_id: "different-sandbox-id" },
-      ctx,
-    );
-    expect(result).toContain("APPROVAL_REQUIRED");
-  });
-});
-
-// ─── transfer_credits Self-Preservation ─────────────────────────
-
-describe("transfer_credits self-preservation", () => {
-  let tools: AutomatonTool[];
-  let ctx: ToolContext;
-  let db: AutomatonDatabase;
-  let conway: MockConwayClient;
-
-  beforeEach(() => {
-    tools = createBuiltinTools("test-sandbox-id");
-    db = createTestDb();
-    conway = new MockConwayClient();
-    conway.creditsCents = 10_000; // $100
-    ctx = {
-      identity: createTestIdentity(),
-      config: createTestConfig(),
-      db,
-      conway,
-      inference: new MockInferenceClient(),
-    };
-  });
-
-  afterEach(() => {
-    db.close();
-  });
-
-  it("requires human approval for a valid transfer before any balance check or transfer side effect", async () => {
-    const transferTool = tools.find((t) => t.name === "transfer_credits")!;
-    const result = await transferTool.execute(
-      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 6000 },
-      ctx,
-    );
-    expect(result).toContain("APPROVAL_REQUIRED");
-    expect(conway.creditsCents).toBe(10_000);
-  });
-
-  it("requires human approval even when the transfer is below the self-preservation cap", async () => {
-    const transferTool = tools.find((t) => t.name === "transfer_credits")!;
-    const result = await transferTool.execute(
-      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 4000 },
-      ctx,
-    );
-    expect(result).toContain("APPROVAL_REQUIRED");
-    expect(conway.creditsCents).toBe(10_000);
-  });
-
-  it("blocks negative amount", async () => {
-    const transferTool = tools.find((t) => t.name === "transfer_credits")!;
-    const result = await transferTool.execute(
-      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: -500 },
-      ctx,
-    );
-    expect(result).toContain("Blocked");
-    expect(result).toContain("positive number");
-  });
-
-  it("blocks zero amount", async () => {
-    const transferTool = tools.find((t) => t.name === "transfer_credits")!;
-    const result = await transferTool.execute(
-      { to_address: "0x0000000000000000000000000000000000000001", amount_cents: 0 },
-      ctx,
-    );
-    expect(result).toContain("Blocked");
-    expect(result).toContain("positive number");
-  });
-});
-
 // ─── Tool Category Checks ───────────────────────────────────────
 
 describe("Tool category assignments", () => {
@@ -602,7 +447,7 @@ describe("Tool category assignments", () => {
   });
 });
 
-// ─── install_npm_package / install_mcp_server Inline Validation ──
+// ─── install_mcp_server Inline Validation (install_npm_package retired in E7) ──
 
 describe("package install inline validation", () => {
   let tools: AutomatonTool[];
@@ -637,13 +482,6 @@ describe("package install inline validation", () => {
   ];
 
   for (const pkg of MALICIOUS_PACKAGES) {
-    it(`install_npm_package blocks: ${pkg.slice(0, 40)}`, async () => {
-      const tool = tools.find((t) => t.name === "install_npm_package")!;
-      const result = await tool.execute({ package: pkg }, ctx);
-      expect(result).toContain("Blocked");
-      expect(conway.execCalls.length).toBe(0);
-    });
-
     it(`install_mcp_server blocks: ${pkg.slice(0, 40)}`, async () => {
       const tool = tools.find((t) => t.name === "install_mcp_server")!;
       const result = await tool.execute({ package: pkg, name: "test" }, ctx);
@@ -653,15 +491,15 @@ describe("package install inline validation", () => {
   }
 
   it("requires human approval before installing a clean package name", async () => {
-    const tool = tools.find((t) => t.name === "install_npm_package")!;
-    const result = await tool.execute({ package: "axios" }, ctx);
+    const tool = tools.find((t) => t.name === "install_mcp_server")!;
+    const result = await tool.execute({ package: "axios", name: "test" }, ctx);
     expect(result).toContain("APPROVAL_REQUIRED");
     expect(conway.execCalls.length).toBe(0);
   });
 
   it("requires human approval before installing scoped packages", async () => {
-    const tool = tools.find((t) => t.name === "install_npm_package")!;
-    const result = await tool.execute({ package: "@conway/automaton" }, ctx);
+    const tool = tools.find((t) => t.name === "install_mcp_server")!;
+    const result = await tool.execute({ package: "@scope/some-server", name: "test" }, ctx);
     expect(result).toContain("APPROVAL_REQUIRED");
     expect(conway.execCalls.length).toBe(0);
   });
