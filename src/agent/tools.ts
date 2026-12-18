@@ -5,6 +5,7 @@
  * Tools are organized by category and exposed to the inference model.
  */
 
+import { createHash } from "crypto";
 import { ulid } from "ulid";
 import type {
   AutomatonTool,
@@ -3236,14 +3237,33 @@ Model: ${ctx.inference.getDefaultModel()}
         required: ["data"],
         additionalProperties: false
       },
-      execute: async (args) => {
+      execute: async (args, context) => {
         const data = args.data;
 
         if (!data || typeof data !== "object" || Array.isArray(data)) {
           throw new Error("AutoML requiere un objeto data válido.");
         }
 
-        const result = await new AutoMLClient().predict(
+        const { insertPolicyDecision } = await import("../state/database.js");
+        // TERRACKIA_LOCAL_ONLY: solo hacia el AutoML local (loopback, puerto fijo);
+        // cualquier otro destino se rechaza y queda en policy_decisions.
+        const result = await new AutoMLClient(undefined, undefined, {
+          requireLocal: isLocalOnlyMode(),
+          onDestinationDenied: (reason) => {
+            try {
+              insertPolicyDecision(context.db.raw, {
+                id: ulid(), turnId: null, toolName: "automl_predict",
+                toolArgsHash: createHash("sha256").update(JSON.stringify(args)).digest("hex"),
+                riskLevel: "safe", decision: "deny",
+                rulesEvaluated: JSON.stringify(["automl_local_destination"]),
+                rulesTriggered: JSON.stringify(["automl_local_destination"]),
+                reason: `LOCAL_ONLY_AUTOML_DESTINATION_DENIED: ${reason}`, latencyMs: 0,
+              });
+            } catch {
+              // El rechazo se mantiene aunque falle el registro.
+            }
+          },
+        }).predict(
           data as Record<string, number>
         );
 

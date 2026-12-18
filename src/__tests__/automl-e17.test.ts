@@ -10,7 +10,7 @@
  * Esta es solo la primera mitad (simulador). El servicio simulado es un
  * servidor HTTP que escucha en 127.0.0.1 con un puerto efímero dentro del
  * propio test; no hay red real ni servicio AutoML real. La segunda mitad
- * (servicio real) sigue BLOQUEADA hasta ubicar el servicio (E5.1).
+ * (servicio real) está en automl-e17-real.test.ts (opt-in con AUTOML_REAL=1).
  *
  * A diferencia de automl-client.test.ts (E5.3, el cliente solo), acá se entra
  * por la herramienta `automl_predict` y por `executeTool`, es decir, por el
@@ -245,17 +245,28 @@ describe("E-17 (simulador): no ejecuta ninguna acción", () => {
   });
 });
 
-describe("Hallazgo: automl_predict en modo TERRACKIA_LOCAL_ONLY", () => {
-  // Comportamiento actual, no una decisión: automl_predict no tiene `localOnly` en la
-  // política central, así que con TERRACKIA_LOCAL_ONLY=true queda bloqueada aunque el
-  // servicio sea local. Si la responsable decide habilitarla, este test cambia.
+describe("automl_predict en modo TERRACKIA_LOCAL_ONLY: solo hacia el AutoML local", () => {
+  // Con TERRACKIA_LOCAL_ONLY=true la herramienta se permite solo si el destino es loopback y el
+  // puerto coincide con AUTOML_API_PORT (ver automl-local-destination.test.ts).
   for (const mode of MODES) {
-    it(`(${mode}) queda bloqueada y no se envía ningún pedido al servicio`, async () => {
+    it(`(${mode}) predice contra el simulador local sin crear aprobaciones`, async () => {
       vi.stubEnv("TERRACKIA_LOCAL_ONLY", "true");
       vi.stubEnv("AUTONOMY_MODE", mode);
+      vi.stubEnv("AUTOML_API_PORT", new URL(baseUrl).port);
       const result = await executeTool("automl_predict", { data: validData() }, tools, ctx);
 
-      expect(result.error).toMatch(/LOCAL_ONLY_TOOL_NOT_ALLOWLISTED/);
+      expect(result.error).toBeUndefined();
+      expect(JSON.parse(result.result)).toEqual(PREDICTION);
+      expect(approvalsCount()).toBe(0);
+    });
+
+    it(`(${mode}) con otro puerto se rechaza y no se envía ningún pedido al servicio`, async () => {
+      vi.stubEnv("TERRACKIA_LOCAL_ONLY", "true");
+      vi.stubEnv("AUTONOMY_MODE", mode);
+      vi.stubEnv("AUTOML_API_PORT", "8765");
+      const result = await executeTool("automl_predict", { data: validData() }, tools, ctx);
+
+      expect(result.error).toMatch(/destino no permitido en modo local/);
       expect(recorded).toHaveLength(0);
       expect(approvalsCount()).toBe(0);
     });
