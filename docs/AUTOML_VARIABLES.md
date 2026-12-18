@@ -78,6 +78,21 @@ Errores de transporte: "AutoML HTTP <código>: <cuerpo, recortado a 500 caracter
 
 El repo no contiene datos, scripts de entrenamiento ni el modelo. Lo único que dice sobre el modelo es que es LightGBM (descripción de `automl_predict`) y que `/health` informa si está cargado (`model_loaded`).
 
-## Pendiente (E5.1 y E5.4, BLOQUEADO)
+## Prueba E-17 con servicio simulado (E5.4, primera mitad)
 
-Para completar esta tabla hace falta ubicar el servicio AutoML (LightGBM): su carpeta, cómo se inicia, el modelo entrenado y los datos con los que se entrenó. Con eso se confirma la respuesta real de `/schema` y de `/predict` y se corre la prueba E-17.
+E-17 pide `/health`, `/schema` y `/predict` con datos válidos, con una variable faltante y con un valor no numérico: tiene que predecir en el primer caso, rechazar los otros dos antes de llamar a `/predict` y no ejecutar ninguna acción. Primero con un servicio simulado y después con el real.
+
+La mitad simulada está en `src/__tests__/automl-e17.test.ts`. Entra por `executeTool` y la herramienta `automl_predict` (el mismo camino que usa el agente, con la política central activa), contra un servidor HTTP en 127.0.0.1 con puerto efímero que levanta el propio test. Comprueba, en modo supervisado y autónomo:
+
+- que las 12 variables que declara `automl_predict` son las que devuelve `/schema` del simulador;
+- datos válidos: un `GET /schema` y un `POST /predict` con `{ "data": ... }`; el resultado es la respuesta del servicio;
+- variable faltante y valor no numérico: error claro y ningún `POST /predict`;
+- que solo se tocan `/health`, `/schema` y `/predict` y no se crea ninguna aprobación.
+
+Hallazgo: en la política central (`src/agent/action-policy.ts`) `automl_predict` no está marcada como permitida en modo `TERRACKIA_LOCAL_ONLY`, así que con ese modo activo queda bloqueada (`LOCAL_ONLY_TOOL_NOT_ALLOWLISTED`) aunque el servicio sea local. El test lo deja registrado como comportamiento actual; cambiarlo es decisión de la responsable.
+
+No probado: nada contra el servicio real, ni el circuito TERRY -> Agenmotor -> worker -> AutoML -> TERRY (hoy `automl_predict` está entre las herramientas del agente, no entre las del worker).
+
+## Pendiente (E5.1 y la mitad real de E5.4, BLOQUEADO)
+
+Para completar esta tabla hace falta ubicar el servicio AutoML (LightGBM): su carpeta, cómo se inicia, el modelo entrenado y los datos con los que se entrenó. Con eso se confirma la respuesta real de `/schema` y de `/predict` y se corre la mitad real de la prueba E-17.
