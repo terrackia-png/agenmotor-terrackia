@@ -302,7 +302,6 @@ async function configureGeneral(config: AutomatonConfig): Promise<void> {
     config.logLevel,
   );
   config.maxChildren = await askNumber("Max child automatons", config.maxChildren);
-  config.socialRelayUrl = (await askString("Social relay URL", config.socialRelayUrl)) || undefined;
 
   console.log("");
 }
