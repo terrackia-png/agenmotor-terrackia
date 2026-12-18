@@ -415,48 +415,6 @@ describe("exec tool forbidden command patterns", () => {
   });
 });
 
-// ─── delete_sandbox Self-Preservation ───────────────────────────
-
-describe("delete_sandbox self-preservation", () => {
-  let tools: AutomatonTool[];
-  let ctx: ToolContext;
-  let db: AutomatonDatabase;
-
-  beforeEach(() => {
-    tools = createBuiltinTools("test-sandbox-id");
-    db = createTestDb();
-    ctx = {
-      identity: createTestIdentity(),
-      config: createTestConfig(),
-      db,
-      conway: new MockConwayClient(),
-      inference: new MockInferenceClient(),
-    };
-  });
-
-  afterEach(() => {
-    db.close();
-  });
-
-  it("requires explicit approval before the disabled sandbox deletion tool can be invoked", async () => {
-    const deleteTool = tools.find((t) => t.name === "delete_sandbox")!;
-    const result = await deleteTool.execute(
-      { sandbox_id: ctx.identity.sandboxId },
-      ctx,
-    );
-    expect(result).toContain("APPROVAL_REQUIRED");
-  });
-
-  it("requires explicit approval before sandbox deletion of any target", async () => {
-    const deleteTool = tools.find((t) => t.name === "delete_sandbox")!;
-    const result = await deleteTool.execute(
-      { sandbox_id: "different-sandbox-id" },
-      ctx,
-    );
-    expect(result).toContain("APPROVAL_REQUIRED");
-  });
-});
-
 // ─── Tool Category Checks ───────────────────────────────────────
 
 describe("Tool category assignments", () => {

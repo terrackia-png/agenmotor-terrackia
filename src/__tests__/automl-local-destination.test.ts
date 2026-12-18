@@ -242,6 +242,9 @@ const E7_RETIRED_TOOLS = [
   "send_message",
   // grupo 9: registro ERC-8004
   "register_erc8004", "update_agent_card", "discover_agents", "give_feedback", "check_reputation",
+  // grupo 10: API de Conway (sandboxes, puertos, modelos remotos, señal de auxilio)
+  "create_sandbox", "delete_sandbox", "list_sandboxes", "expose_port", "remove_port", "list_models",
+  "distress_signal",
 ];
 
 describe("herramienta automl_predict con TERRACKIA_LOCAL_ONLY=true", () => {

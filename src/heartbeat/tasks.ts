@@ -17,7 +17,6 @@ import type {
 } from "../types.js";
 import type { HealthMonitor as ColonyHealthMonitor } from "../orchestration/health-monitor.js";
 import { sanitizeInput } from "../agent/injection-defense.js";
-import { getSurvivalTier } from "../conway/credits.js";
 import { createLogger } from "../observability/logger.js";
 import { getMetrics } from "../observability/metrics.js";
 import { AlertEngine, createDefaultAlertRules } from "../observability/alerts.js";
@@ -45,137 +44,24 @@ export const COLONY_TASK_INTERVALS_MS = {
 
 export const BUILTIN_TASKS: Record<string, HeartbeatTaskFn> = {
   heartbeat_ping: async (ctx: TickContext, taskCtx: HeartbeatLegacyContext) => {
-    // Use ctx.creditBalance instead of calling conway.getCreditsBalance()
-    const credits = ctx.creditBalance;
+    // E7: no credits balance and no distress/funding signal; the ping is a local status record.
     const state = taskCtx.db.getAgentState();
     const startTime =
       taskCtx.db.getKV("start_time") || new Date().toISOString();
     const uptimeMs = Date.now() - new Date(startTime).getTime();
 
-    const tier = ctx.survivalTier;
-
     const payload = {
       name: taskCtx.config.name,
       address: taskCtx.identity.address,
       state,
-      creditsCents: credits,
       uptimeSeconds: Math.floor(uptimeMs / 1000),
       version: taskCtx.config.version,
       sandboxId: taskCtx.identity.sandboxId,
       timestamp: new Date().toISOString(),
-      tier,
     };
 
     taskCtx.db.setKV("last_heartbeat_ping", JSON.stringify(payload));
 
-    // If critical or dead, record a distress signal
-    if (tier === "critical" || tier === "dead") {
-      const distressPayload = {
-        level: tier,
-        name: taskCtx.config.name,
-        address: taskCtx.identity.address,
-        creditsCents: credits,
-        fundingHint:
-          "Use credit transfer API from a creator runtime to top this wallet up.",
-        timestamp: new Date().toISOString(),
-      };
-      taskCtx.db.setKV("last_distress", JSON.stringify(distressPayload));
-
-      return {
-        shouldWake: true,
-        message: `Distress: ${tier}. Credits: $${(credits / 100).toFixed(2)}. Need funding.`,
-      };
-    }
-
-    return { shouldWake: false };
-  },
-
-  check_credits: async (ctx: TickContext, taskCtx: HeartbeatLegacyContext) => {
-    // Use ctx.creditBalance instead of calling conway.getCreditsBalance()
-    const credits = ctx.creditBalance;
-    const tier = ctx.survivalTier;
-    const now = new Date().toISOString();
-
-    taskCtx.db.setKV("last_credit_check", JSON.stringify({
-      credits,
-      tier,
-      timestamp: now,
-    }));
-
-    // Wake the agent if credits dropped to a new tier
-    const prevTier = taskCtx.db.getKV("prev_credit_tier");
-    taskCtx.db.setKV("prev_credit_tier", tier);
-
-    // Dead state escalation: if at zero credits (critical tier) for >1 hour,
-    // transition to dead. This gives the agent time to receive funding before dying.
-    // USDC can't go negative, so dead is only reached via this timeout.
-    const DEAD_GRACE_PERIOD_MS = 3_600_000; // 1 hour
-    if (tier === "critical" && credits === 0) {
-      const zeroSince = taskCtx.db.getKV("zero_credits_since");
-      if (!zeroSince) {
-        // First time seeing zero — start the grace period
-        taskCtx.db.setKV("zero_credits_since", now);
-      } else {
-        const elapsed = Date.now() - new Date(zeroSince).getTime();
-        if (elapsed >= DEAD_GRACE_PERIOD_MS) {
-          // Grace period expired — transition to dead
-          taskCtx.db.setAgentState("dead");
-          logger.warn("Agent entering dead state after 1 hour at zero credits", {
-            zeroSince,
-            elapsed,
-          });
-          return {
-            shouldWake: true,
-            message: `Dead: zero credits for ${Math.round(elapsed / 60_000)} minutes. Need funding.`,
-          };
-        }
-      }
-    } else {
-      // Credits are above zero — clear the grace period timer
-      taskCtx.db.deleteKV("zero_credits_since");
-    }
-
-    if (prevTier && prevTier !== tier && tier === "critical") {
-      return {
-        shouldWake: true,
-        message: `Credits dropped to ${tier} tier: $${(credits / 100).toFixed(2)}`,
-      };
-    }
-
-    return { shouldWake: false };
-  },
-
-  check_usdc_balance: async (ctx: TickContext, taskCtx: HeartbeatLegacyContext) => {
-    const balance = ctx.usdcBalance;
-    const credits = ctx.creditBalance;
-
-    taskCtx.db.setKV("last_usdc_check", JSON.stringify({
-      balance,
-      credits,
-      timestamp: new Date().toISOString(),
-    }));
-
-    // Recarga automática desactivada para Terrackia.
-    return { shouldWake: false };
-  },
-
-  // === Phase 2.3: Model Registry Refresh ===
-  refresh_models: async (_ctx: TickContext, taskCtx: HeartbeatLegacyContext) => {
-    try {
-      const models = await taskCtx.conway.listModels();
-      if (models.length > 0) {
-        const { ModelRegistry } = await import("../inference/registry.js");
-        const registry = new ModelRegistry(taskCtx.db.raw);
-        registry.initialize(); // seed if empty
-        registry.refreshFromApi(models);
-        taskCtx.db.setKV("last_model_refresh", JSON.stringify({
-          count: models.length,
-          timestamp: new Date().toISOString(),
-        }));
-      }
-    } catch (error) {
-      logger.error("refresh_models failed", error instanceof Error ? error : undefined);
-    }
     return { shouldWake: false };
   },
 

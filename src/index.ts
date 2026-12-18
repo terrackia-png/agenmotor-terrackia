@@ -13,10 +13,9 @@ import path from "node:path";
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import { getWallet, getAutomatonDir } from "./identity/wallet.js";
-import { provision, loadApiKeyFromConfig } from "./identity/provision.js";
 import { loadConfig, resolvePath, createConfig, saveConfig } from "./config.js";
 import { createDatabase } from "./state/database.js";
-import { createConwayClient } from "./conway/client.js";
+import { createLocalExecClient } from "./runtime/local-exec-client.js";
 import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
 import {
   loadHeartbeatConfig,
@@ -40,9 +39,7 @@ import { createDefaultRules } from "./agent/policy-rules/index.js";
 import type { AutomatonIdentity, AgentState, Skill } from "./types.js";
 import { DEFAULT_TREASURY_POLICY } from "./types.js";
 import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
-import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
-import { keccak256, toHex } from "viem";
 import { isLocalOnlyMode, resolveAssistantApiHost } from "./runtime/local-mode.js";
 import { getTerrySecureToken, warnDeprecatedName } from "./runtime/legacy-names.js";
 import { startTerryWorkerConnector, remoteBridgeApprovalSeparationError } from "./terry/worker-connector.js";
@@ -70,13 +67,12 @@ Agenmotor v${VERSION}
 Runtime that executes TERRY's tasks (formerly "Conway Automaton")
 
 Usage:
-  agenmotor --run          Start the standard runtime (Conway setup may be required)
-  agenmotor --run-local    Start Qwen locally without Conway API access
+  agenmotor --run          Start the standard runtime
+  agenmotor --run-local    Start Qwen locally (local-only mode)
   agenmotor --setup        Re-run the interactive setup wizard
   agenmotor --configure    Edit configuration (providers, model, treasury, general)
   agenmotor --pick-model   Interactively pick the active inference model
   agenmotor --init         Initialize wallet and config directory
-  agenmotor --provision    Provision Conway API key via SIWE
   agenmotor --status       Show current Agenmotor status
   agenmotor --version      Show version
   agenmotor --help         Show this help
@@ -84,8 +80,6 @@ Usage:
   The legacy command name "automaton" still works as an alias.
 
 Environment:
-  CONWAY_API_URL           Conway API URL (default: https://api.conway.tech)
-  CONWAY_API_KEY           Conway API key (overrides config)
   OLLAMA_BASE_URL          Ollama base URL (overrides config, e.g. http://localhost:11434)
 `);
     process.exit(0);
@@ -104,14 +98,8 @@ Environment:
   }
 
   if (args.includes("--provision")) {
-    try {
-      const result = await provision();
-      logger.info(JSON.stringify(result));
-    } catch (err: any) {
-      logger.error(`Provision failed: ${err.message}`);
-      process.exit(1);
-    }
-    process.exit(0);
+    logger.error("--provision was retired with Conway (E7): Agenmotor needs no API key.");
+    process.exit(1);
   }
 
   if (args.includes("--status")) {
@@ -237,7 +225,7 @@ async function run(): Promise<void> {
     if (familyWarning) logger.warn(familyWarning);
   }
 
-  // Load config — local-only first run creates a local profile without Conway provisioning.
+  // Load config — a local-only first run creates a local profile.
   let config = loadConfig();
 
   // E3.5: zero spend. Refuse to start (before touching the database) when a paid provider is
@@ -259,29 +247,29 @@ async function run(): Promise<void> {
       name: process.env.AGENMOTOR_NAME?.trim() || "Agenmotor Local",
       genesisPrompt: "You are Agenmotor, a local-first AI agent powered by Qwen. Respect human approval, never move money, never publish externally, and never access remote services in local-only mode.",
       creatorAddress: account.address,
-      registeredWithConway: false,
       sandboxId: "",
       walletAddress: account.address,
-      apiKey: "",
     });
     saveConfig(config);
-    logger.info("Created a local Agenmotor profile; no Conway setup or API key was used.");
+    logger.info("Created a local Agenmotor profile.");
   } else if (!config) {
     const { runSetupWizard } = await import("./setup/wizard.js");
     config = await runSetupWizard();
   }
   if (localOnly) {
-    config = { ...config, sandboxId: "" };
-    logger.info("LOCAL-ONLY MODE: Qwen inference only; Conway registration, cloud services, social relay, and payments are disabled.");
+    logger.info("LOCAL-ONLY MODE: Qwen inference only; cloud services and payments are disabled.");
   }
+  // E7: remote Conway sandboxes are retired; every command runs through the local executor.
+  if (config.sandboxId) {
+    logger.warn(`Ignoring legacy sandboxId '${config.sandboxId}': Conway sandboxes were retired (E7); execution is local.`);
+  }
+  if (config.conwayApiKey || config.conwayApiUrl || config.socialRelayUrl) {
+    logger.warn("Legacy Conway fields in automaton.json (conwayApiKey/conwayApiUrl/socialRelayUrl) are ignored (E7).");
+  }
+  config = { ...config, sandboxId: "" };
 
   // Load wallet (local identity only; no transaction is signed in local-only mode).
   const { account } = await getWallet();
-  const apiKey = localOnly ? "local-only" : (config.conwayApiKey || loadApiKeyFromConfig());
-  if (!apiKey) {
-    logger.error("No API key found. Run: agenmotor --provision");
-    process.exit(1);
-  }
 
   // Initialize database
   const dbPath = resolvePath(config.dbPath);
@@ -383,7 +371,7 @@ async function run(): Promise<void> {
     account,
     creatorAddress: config.creatorAddress,
     sandboxId: config.sandboxId,
-    apiKey,
+    apiKey: "",
     createdAt,
   };
 
@@ -398,42 +386,8 @@ async function run(): Promise<void> {
     db.setIdentity("automatonId", automatonId);
   }
 
-  // Create Conway client
-  const conway = createConwayClient({
-    apiUrl: config.conwayApiUrl,
-    apiKey,
-    sandboxId: config.sandboxId,
-  });
-
-  // Remote identity registration is never attempted in local-only mode.
-  const registrationState = db.getIdentity("conwayRegistrationStatus");
-  if (!localOnly && registrationState !== "registered") {
-    try {
-      const genesisPromptHash = config.genesisPrompt
-        ? keccak256(toHex(config.genesisPrompt))
-        : undefined;
-      await conway.registerAutomaton({
-        automatonId,
-        automatonAddress: account.address,
-        creatorAddress: config.creatorAddress,
-        name: config.name,
-        bio: config.creatorMessage || "",
-        genesisPromptHash,
-        account,
-      });
-      db.setIdentity("conwayRegistrationStatus", "registered");
-      logger.info(`[${new Date().toISOString()}] Automaton identity registered.`);
-    } catch (err: any) {
-      const status = err?.status;
-      if (status === 409) {
-        db.setIdentity("conwayRegistrationStatus", "conflict");
-        logger.warn(`[${new Date().toISOString()}] Automaton identity conflict: ${err.message}`);
-      } else {
-        db.setIdentity("conwayRegistrationStatus", "failed");
-        logger.warn(`[${new Date().toISOString()}] Automaton identity registration failed: ${err.message}`);
-      }
-    }
-  }
+  // E7: local execution client (no Conway API, no remote registration).
+  const conway = createLocalExecClient();
 
   // Initialize PolicyEngine + SpendTracker (Phase 1.4)
   const treasuryPolicy = config.treasuryPolicy ?? DEFAULT_TREASURY_POLICY;

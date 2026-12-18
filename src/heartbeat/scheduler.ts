@@ -89,13 +89,8 @@ export class DurableScheduler {
       // Clear any expired leases first
       clearExpiredLeases(this.db);
 
-      // Build shared context (single API call for balance)
-      const context = await buildTickContext(
-        this.db,
-        this.legacyContext.conway,
-        this.config,
-        this.legacyContext.identity.address,
-      );
+      // Build shared context (local only; no balance is fetched)
+      const context = await buildTickContext(this.db, this.config);
 
       // Get tasks that are due
       const dueTasks = this.getDueTasks(context);

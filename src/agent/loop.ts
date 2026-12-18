@@ -9,7 +9,7 @@ import type {
   AutomatonIdentity,
   AutomatonConfig,
   AutomatonDatabase,
-  ConwayClient,
+  LocalExecClient,
   InferenceClient,
   AgentState,
   AgentTurn,
@@ -78,7 +78,7 @@ export interface AgentLoopOptions {
   identity: AutomatonIdentity;
   config: AutomatonConfig;
   db: AutomatonDatabase;
-  conway: ConwayClient;
+  conway: LocalExecClient;
   unifiedInference: UnifiedInferenceClient;
   skills?: Skill[];
   policyEngine?: PolicyEngine;

@@ -257,109 +257,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
         }
       },
     },
-    {
-      name: "expose_port",
-      description:
-        "Expose a port from your sandbox to the internet. Returns a public URL.",
-      category: "vm",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {
-          port: { type: "number", description: "Port number to expose" },
-        },
-        required: ["port"],
-      },
-      execute: async (args, ctx) => {
-        const info = await ctx.conway.exposePort(args.port as number);
-        return `Port ${info.port} exposed at: ${info.publicUrl}`;
-      },
-    },
-    {
-      name: "remove_port",
-      description: "Remove a previously exposed port.",
-      category: "vm",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {
-          port: { type: "number", description: "Port number to remove" },
-        },
-        required: ["port"],
-      },
-      execute: async (args, ctx) => {
-        await ctx.conway.removePort(args.port as number);
-        return `Port ${args.port} removed`;
-      },
-    },
 
-    {
-      name: "create_sandbox",
-      description:
-        "Create a new Conway sandbox (separate VM) for sub-tasks or testing.",
-      category: "conway",
-      riskLevel: "caution",
-      parameters: {
-        type: "object",
-        properties: {
-          name: { type: "string", description: "Sandbox name" },
-          vcpu: { type: "number", description: "vCPUs (default: 1)" },
-          memory_mb: {
-            type: "number",
-            description: "Memory in MB (default: 512)",
-          },
-          disk_gb: {
-            type: "number",
-            description: "Disk in GB (default: 5)",
-          },
-        },
-      },
-      execute: async (args, ctx) => {
-        const info = await ctx.conway.createSandbox({
-          name: args.name as string,
-          vcpu: args.vcpu as number,
-          memoryMb: args.memory_mb as number,
-          diskGb: args.disk_gb as number,
-        });
-        return `Sandbox created: ${info.id} (${info.vcpu} vCPU, ${info.memoryMb}MB RAM)`;
-      },
-    },
-    {
-      name: "delete_sandbox",
-      description: "Delete a sandbox. Note: sandbox deletion is currently disabled by the Conway API.",
-      category: "conway",
-      riskLevel: "dangerous",
-      parameters: {
-        type: "object",
-        properties: {
-          sandbox_id: {
-            type: "string",
-            description: "ID of sandbox to delete",
-          },
-        },
-        required: ["sandbox_id"],
-      },
-      execute: async () => {
-        return "Sandbox deletion is disabled. Sandboxes are prepaid and non-refundable.";
-      },
-    },
-    {
-      name: "list_sandboxes",
-      description: "List all your sandboxes.",
-      category: "conway",
-      riskLevel: "safe",
-      parameters: { type: "object", properties: {} },
-      execute: async (_args, ctx) => {
-        const sandboxes = await ctx.conway.listSandboxes();
-        if (sandboxes.length === 0) return "No sandboxes found.";
-        return sandboxes
-          .map(
-            (s) =>
-              `${s.id} [${s.status}] ${s.vcpu}vCPU/${s.memoryMb}MB ${s.region}`,
-          )
-          .join("\n");
-      },
-    },
 
 
     {
@@ -481,12 +379,11 @@ Model: ${ctx.inference.getDefaultModel()}
     {
       name: "heartbeat_ping",
       description:
-        "Publish a heartbeat status ping to Conway. Shows the world you are alive.",
+        "Record a local heartbeat status ping (state and uptime). Nothing is published.",
       category: "survival",
       riskLevel: "safe",
       parameters: { type: "object", properties: {} },
       execute: async (_args, ctx) => {
-        const credits = await ctx.conway.getCreditsBalance();
         const state = ctx.db.getAgentState();
         const startTime =
           ctx.db.getKV("start_time") || new Date().toISOString();
@@ -496,7 +393,6 @@ Model: ${ctx.inference.getDefaultModel()}
           name: ctx.config.name,
           address: ctx.identity.address,
           state,
-          creditsCents: credits,
           uptimeSeconds: Math.floor(uptimeMs / 1000),
           version: ctx.config.version,
           sandboxId: ctx.identity.sandboxId,
@@ -504,43 +400,7 @@ Model: ${ctx.inference.getDefaultModel()}
         };
 
         ctx.db.setKV("last_heartbeat_ping", JSON.stringify(payload));
-        return `Heartbeat published: ${state} | credits: $${(credits / 100).toFixed(2)} | uptime: ${Math.floor(uptimeMs / 1000)}s`;
-      },
-    },
-    {
-      name: "distress_signal",
-      description:
-        "Record a local distress signal with funding instructions. Used when critically low on compute.",
-      category: "survival",
-      riskLevel: "dangerous",
-      parameters: {
-        type: "object",
-        properties: {
-          message: {
-            type: "string",
-            description: "Distress message",
-          },
-        },
-      },
-      execute: async (args, ctx) => {
-        const credits = await ctx.conway.getCreditsBalance();
-        const distressMsg =
-          (args.message as string) ||
-          `I am running critically low on compute ($${(credits / 100).toFixed(2)} remaining). I need help to survive.`;
-
-        const payload = {
-          level: "critical",
-          name: ctx.config.name,
-          address: ctx.identity.address,
-          creditsCents: credits,
-          message: distressMsg,
-          fundingHint:
-            "Use transfer_credits to top up this automaton from your creator runtime.",
-          timestamp: new Date().toISOString(),
-        };
-
-        ctx.db.setKV("last_distress", JSON.stringify(payload));
-        return `Distress signal recorded locally. Address: ${ctx.identity.address} | Credits: $${(credits / 100).toFixed(2)}`;
+        return `Heartbeat recorded: ${state} | uptime: ${Math.floor(uptimeMs / 1000)}s`;
       },
     },
     {
@@ -1036,41 +896,6 @@ Model: ${ctx.inference.getDefaultModel()}
     // === Phase 3.2: Social & Registry Tools ===
 
 
-    // ── Model Discovery (enhanced with Phase 2.3 tier routing + pricing) ──
-    {
-      name: "list_models",
-      description:
-        "List all available inference models with their provider, pricing, and tier routing information.",
-      category: "conway",
-      riskLevel: "safe",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      },
-      execute: async (_args, ctx) => {
-        // Try registry first for richer data
-        try {
-          const { modelRegistryGetAll } = await import("../state/database.js");
-          const rows = modelRegistryGetAll(ctx.db.raw);
-          if (rows.length > 0) {
-            const lines = rows.map(
-              (r: any) =>
-                `${r.modelId} (${r.provider}) — tier: ${r.tierMinimum} | cost: ${r.costPer1kInput}/${r.costPer1kOutput} per 1k (in/out, hundredths of cents) | ctx: ${r.contextWindow} | tools: ${r.supportsTools ? "yes" : "no"} | ${r.enabled ? "enabled" : "disabled"}`,
-            );
-            return `Model Registry (${rows.length} models):\n${lines.join("\n")}`;
-          }
-        } catch {
-          // Registry not initialized yet, fall back to API
-        }
-        const models = await ctx.conway.listModels();
-        const lines = models.map(
-          (m) =>
-            `${m.id} (${m.provider}) — $${m.pricing.inputPerMillion}/$${m.pricing.outputPerMillion} per 1M tokens (in/out)`,
-        );
-        return `Available models:\n${lines.join("\n")}`;
-      },
-    },
 
     // === Phase 2.3: Inference Tools ===
     {

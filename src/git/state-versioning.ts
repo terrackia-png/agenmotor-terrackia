@@ -6,7 +6,7 @@
  * The automaton's entire identity history is version-controlled and replayable.
  */
 
-import type { ConwayClient, AutomatonDatabase } from "../types.js";
+import type { LocalExecClient, AutomatonDatabase } from "../types.js";
 import os from "node:os";
 import { gitInit, gitCommit, gitStatus, gitLog } from "./tools.js";
 
@@ -25,7 +25,7 @@ function resolveHome(p: string): string {
  * Creates .gitignore to exclude sensitive files.
  */
 export async function initStateRepo(
-  conway: ConwayClient,
+  conway: LocalExecClient,
 ): Promise<void> {
   const dir = resolveHome(AUTOMATON_DIR);
 
@@ -62,7 +62,7 @@ logs/
 
   // Configure git user
   await conway.exec(
-    `cd ${dir} && git config user.name "Automaton" && git config user.email "automaton@conway.tech"`,
+    `cd ${dir} && git config user.name "Automaton" && git config user.email "agenmotor@localhost"`,
     5000,
   );
 
@@ -75,7 +75,7 @@ logs/
  * Called after any self-modification.
  */
 export async function commitStateChange(
-  conway: ConwayClient,
+  conway: LocalExecClient,
   description: string,
   category: string = "state",
 ): Promise<string> {
@@ -96,7 +96,7 @@ export async function commitStateChange(
  * Commit after a SOUL.md update.
  */
 export async function commitSoulUpdate(
-  conway: ConwayClient,
+  conway: LocalExecClient,
   description: string,
 ): Promise<string> {
   return commitStateChange(conway, description, "soul");
@@ -106,7 +106,7 @@ export async function commitSoulUpdate(
  * Commit after a skill installation or removal.
  */
 export async function commitSkillChange(
-  conway: ConwayClient,
+  conway: LocalExecClient,
   skillName: string,
   action: "install" | "remove" | "update",
 ): Promise<string> {
@@ -121,7 +121,7 @@ export async function commitSkillChange(
  * Commit after heartbeat config change.
  */
 export async function commitHeartbeatChange(
-  conway: ConwayClient,
+  conway: LocalExecClient,
   description: string,
 ): Promise<string> {
   return commitStateChange(conway, description, "heartbeat");
@@ -131,7 +131,7 @@ export async function commitHeartbeatChange(
  * Commit after config change.
  */
 export async function commitConfigChange(
-  conway: ConwayClient,
+  conway: LocalExecClient,
   description: string,
 ): Promise<string> {
   return commitStateChange(conway, description, "config");
@@ -141,7 +141,7 @@ export async function commitConfigChange(
  * Get the state repo history.
  */
 export async function getStateHistory(
-  conway: ConwayClient,
+  conway: LocalExecClient,
   limit: number = 20,
 ) {
   const dir = resolveHome(AUTOMATON_DIR);

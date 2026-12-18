@@ -8,7 +8,7 @@ import type {
   InferenceResponse,
   InferenceOptions,
   ChatMessage,
-  ConwayClient,
+  LocalExecClient,
   ExecResult,
   PortInfo,
   SandboxInfo,
@@ -104,7 +104,7 @@ export function toolCallResponse(
 
 // ─── Mock Conway Client ─────────────────────────────────────────
 
-export class MockConwayClient implements ConwayClient {
+export class MockConwayClient implements LocalExecClient {
   execCalls: { command: string; timeout?: number }[] = [];
   creditsCents = 10_000; // $100 default
   files: Record<string, string> = {};
@@ -217,7 +217,7 @@ export class MockConwayClient implements ConwayClient {
     return { automaton: {} };
   }
 
-  createScopedClient(_targetSandboxId: string): ConwayClient {
+  createScopedClient(_targetSandboxId: string): LocalExecClient {
     // Return self so spies on exec/writeFile propagate to scoped clients
     return this;
   }
@@ -345,4 +345,7 @@ export const E7_RETIRED_TOOLS: readonly string[] = [
   "send_message",
   // grupo 9: registry (ERC-8004)
   "register_erc8004", "update_agent_card", "discover_agents", "give_feedback", "check_reputation",
+  // grupo 10: sandboxes, puertos y modelos de la API de Conway; señal de auxilio por fondos
+  "expose_port", "remove_port", "create_sandbox", "delete_sandbox", "list_sandboxes",
+  "distress_signal", "list_models",
 ];
