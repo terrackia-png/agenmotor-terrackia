@@ -5,7 +5,7 @@
  * (first-run) and --pick-model (model selection only) by letting
  * users update individual settings without re-running the full wizard.
  *
- * Usage: automaton --configure
+ * Usage: agenmotor --configure  (legacy alias: automaton --configure)
  */
 
 import readline from "readline";
@@ -180,7 +180,7 @@ function printMainMenu(config: AutomatonConfig): void {
   const strategy = config.modelStrategy ?? DEFAULT_MODEL_STRATEGY_CONFIG;
 
   console.log(chalk.cyan("  ┌────────────────────────────────────────────┐"));
-  console.log(chalk.cyan("  │  Configure Automaton                        │"));
+  console.log(chalk.cyan("  │  Configure Agenmotor                        │"));
   console.log(chalk.cyan("  └────────────────────────────────────────────┘"));
   console.log("");
   console.log(`  ${chalk.white("1.")} Inference Providers   ${dim(providers)}`);
@@ -312,7 +312,7 @@ async function configureGeneral(config: AutomatonConfig): Promise<void> {
 export async function runConfigure(): Promise<void> {
   const config = loadConfig();
   if (!config) {
-    console.log(chalk.red("  Automaton is not configured. Run: automaton --setup\n"));
+    console.log(chalk.red("  Agenmotor is not configured. Run: agenmotor --setup\n"));
     return;
   }
 
@@ -354,5 +354,5 @@ export async function runConfigure(): Promise<void> {
 
   if (rl) { rl.close(); rl = null; }
   closePrompts();
-  console.log(chalk.dim("  Done. Restart the automaton to apply changes.\n"));
+  console.log(chalk.dim("  Done. Restart Agenmotor to apply changes.\n"));
 }

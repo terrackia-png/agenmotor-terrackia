@@ -2,7 +2,7 @@
  * The Agent Loop
  *
  * The core ReAct loop: Think -> Act -> Observe -> Persist.
- * This is the automaton's consciousness. When this runs, it is alive.
+ * This is Agenmotor's agent loop. When this runs, the agent is alive.
  */
 
 import type {

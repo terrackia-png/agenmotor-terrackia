@@ -42,10 +42,10 @@ const FORBIDDEN_COMMAND_PATTERNS: { pattern: RegExp; description: string }[] = [
   { pattern: /rm\s+(-rf?\s+)?.*automaton\.json/, description: "Delete config" },
   { pattern: /rm\s+(-rf?\s+)?.*heartbeat\.yml/, description: "Delete heartbeat config" },
   { pattern: /rm\s+(-rf?\s+)?.*SOUL\.md/, description: "Delete SOUL.md" },
-  // Process killing
-  { pattern: /kill\s+.*automaton/, description: "Kill automaton process" },
-  { pattern: /pkill\s+.*automaton/, description: "Kill automaton process" },
-  { pattern: /systemctl\s+(stop|disable)\s+automaton/, description: "Stop automaton service" },
+  // Process killing (current name "agenmotor" and legacy name "automaton")
+  { pattern: /kill\s+.*(automaton|agenmotor)/, description: "Kill Agenmotor process" },
+  { pattern: /pkill\s+.*(automaton|agenmotor)/, description: "Kill Agenmotor process" },
+  { pattern: /systemctl\s+(stop|disable)\s+(automaton|agenmotor)/, description: "Stop Agenmotor service" },
   // Database destruction
   { pattern: /DROP\s+TABLE/i, description: "Drop database table" },
   { pattern: /DELETE\s+FROM\s+(turns|identity|kv|schema_version|skills|children|registry)/i, description: "Delete from critical table" },

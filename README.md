@@ -117,6 +117,17 @@ scripts/           Scripts de soporte (verificación de Qwen local, etc.)
 state/             Tareas y resultados del runner local
 ```
 
+### Nombres heredados de "Automaton"
+
+El runtime se llamaba "Conway Automaton"; hoy se llama **Agenmotor**. Los textos, la ayuda y los tipos usan el nombre nuevo (`agenmotor --help`, `AgenmotorConfig`). Por compatibilidad se conservan los nombres viejos que son un contrato con instalaciones existentes:
+
+- los comandos `automaton`, `conway-automaton` y `automaton-cli` (alias de `agenmotor` y `agenmotor-cli`);
+- el directorio `~/.automaton`, el archivo `automaton.json` y las tablas y claves de SQLite;
+- los nombres de paquete `@conway/automaton` y `@conway/automaton-cli`;
+- los tipos `Automaton*`, como alias obsoletos de los `Agenmotor*`.
+
+Cambiar esos nombres necesita una migración propia y aprobación.
+
 ## Licencia
 
 MIT

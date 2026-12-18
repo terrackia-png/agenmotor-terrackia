@@ -1,7 +1,7 @@
 /**
- * Automaton Database
+ * Agenmotor Database
  *
- * SQLite-backed persistent state for the automaton.
+ * SQLite-backed persistent state for Agenmotor.
  * Uses better-sqlite3 for synchronous, single-process access.
  */
 

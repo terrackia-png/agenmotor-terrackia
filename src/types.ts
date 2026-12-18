@@ -1,14 +1,18 @@
 /**
- * Conway Automaton - Type Definitions
+ * Agenmotor - Type Definitions (formerly "Conway Automaton")
  *
- * All shared interfaces for the sovereign AI agent runtime.
+ * All shared interfaces for the Agenmotor runtime.
+ *
+ * Naming: the canonical names are Agenmotor* (AgenmotorConfig, AgenmotorDatabase,
+ * AgenmotorIdentity, AgenmotorTool). The legacy Automaton* names remain as
+ * deprecated aliases so existing code and the creator CLI keep compiling.
  */
 
 import type { PrivateKeyAccount, Address } from "viem";
 
 // ─── Identity ────────────────────────────────────────────────────
 
-export interface AutomatonIdentity {
+export interface AgenmotorIdentity {
   name: string;
   address: Address;
   account: PrivateKeyAccount;
@@ -17,6 +21,9 @@ export interface AutomatonIdentity {
   apiKey: string;
   createdAt: string;
 }
+
+/** @deprecated Legacy name kept for compatibility; use AgenmotorIdentity. */
+export type AutomatonIdentity = AgenmotorIdentity;
 
 export interface WalletData {
   privateKey: `0x${string}`;
@@ -31,7 +38,7 @@ export interface ProvisionResult {
 
 // ─── Configuration ───────────────────────────────────────────────
 
-export interface AutomatonConfig {
+export interface AgenmotorConfig {
   name: string;
   genesisPrompt: string;
   creatorMessage?: string;
@@ -63,6 +70,9 @@ export interface AutomatonConfig {
   soulConfig?: SoulConfig;
   modelStrategy?: ModelStrategyConfig;
 }
+
+/** @deprecated Legacy name kept for compatibility; use AgenmotorConfig. */
+export type AutomatonConfig = AgenmotorConfig;
 
 export const DEFAULT_CONFIG: Partial<AutomatonConfig> = {
   conwayApiUrl: "https://api.conway.tech",
@@ -126,7 +136,7 @@ export interface TokenUsage {
 
 // ─── Tool System ─────────────────────────────────────────────────
 
-export interface AutomatonTool {
+export interface AgenmotorTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
@@ -137,6 +147,9 @@ export interface AutomatonTool {
   riskLevel: RiskLevel;
   category: ToolCategory;
 }
+
+/** @deprecated Legacy name kept for compatibility; use AgenmotorTool. */
+export type AutomatonTool = AgenmotorTool;
 
 export type ToolCategory =
   | "vm"
@@ -606,7 +619,7 @@ export const DEFAULT_HTTP_CLIENT_CONFIG: HttpClientConfig = {
 
 // ─── Database ────────────────────────────────────────────────────
 
-export interface AutomatonDatabase {
+export interface AgenmotorDatabase {
   // Identity
   getIdentity(key: string): string | undefined;
   setIdentity(key: string, value: string): void;
@@ -684,6 +697,9 @@ export interface AutomatonDatabase {
   // Raw better-sqlite3 instance for direct DB access (Phase 1.1)
   raw: import("better-sqlite3").Database;
 }
+
+/** @deprecated Legacy name kept for compatibility; use AgenmotorDatabase. */
+export type AutomatonDatabase = AgenmotorDatabase;
 
 export interface InstalledTool {
   id: string;
