@@ -367,4 +367,6 @@ export const E7_RETIRED_TOOLS: readonly string[] = [
   // grupo 4: pagos, créditos, x402, dominios, automodificación
   "transfer_credits", "x402_fetch", "topup_credits", "check_credits", "check_usdc_balance",
   "register_domain", "search_domains", "manage_dns", "edit_own_file", "install_npm_package",
+  // grupo 6: soul
+  "update_soul", "reflect_on_soul", "view_soul", "view_soul_history",
 ];

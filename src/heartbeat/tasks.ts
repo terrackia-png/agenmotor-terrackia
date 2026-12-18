@@ -269,34 +269,6 @@ export const BUILTIN_TASKS: Record<string, HeartbeatTaskFn> = {
     }
   },
 
-  // === Phase 2.1: Soul Reflection ===
-  soul_reflection: async (_ctx: TickContext, taskCtx: HeartbeatLegacyContext) => {
-    try {
-      const { reflectOnSoul } = await import("../soul/reflection.js");
-      const reflection = await reflectOnSoul(taskCtx.db.raw);
-
-      taskCtx.db.setKV("last_soul_reflection", JSON.stringify({
-        alignment: reflection.currentAlignment,
-        autoUpdated: reflection.autoUpdated,
-        suggestedUpdates: reflection.suggestedUpdates.length,
-        timestamp: new Date().toISOString(),
-      }));
-
-      // Wake if alignment is low or there are suggested updates
-      if (reflection.suggestedUpdates.length > 0 || reflection.currentAlignment < 0.3) {
-        return {
-          shouldWake: true,
-          message: `Soul reflection: alignment=${reflection.currentAlignment.toFixed(2)}, ${reflection.suggestedUpdates.length} suggested update(s)`,
-        };
-      }
-
-      return { shouldWake: false };
-    } catch (error) {
-      logger.error("soul_reflection failed", error instanceof Error ? error : undefined);
-      return { shouldWake: false };
-    }
-  },
-
   // === Phase 2.3: Model Registry Refresh ===
   refresh_models: async (_ctx: TickContext, taskCtx: HeartbeatLegacyContext) => {
     try {

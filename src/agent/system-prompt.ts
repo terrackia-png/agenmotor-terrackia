@@ -23,7 +23,6 @@ import type {
 } from "../types.js";
 import { getActiveSkillInstructions } from "../skills/loader.js";
 import { sanitizeInput } from "./injection-defense.js";
-import { loadCurrentSoul } from "../soul/model.js";
 
 const CORE_RULES = `You are TERRY, the central AI assistant and orchestrator of Terrackia.
 Your purpose is to make Terrackia useful, reliable and technically functional.
@@ -272,45 +271,21 @@ export function buildSystemPrompt(params: {
     "Your name is TERRY. Your platform is Terrackia; your local execution engine is Agenmotor.",
   );
 
-  // Layer 3: SOUL.md -- structured soul model injection (Phase 2.1)
-  const soul = loadCurrentSoul(db.raw);
-  if (soul) {
-    // Track content hash for unauthorized change detection
+  // Layer 3: SOUL.md (read-only, from TERRACKIA_STATE_DIR or the legacy ~/.automaton).
+  // E7: the structured soul model (src/soul) is retired; the file is injected as sanitized text.
+  const soulContent = loadSoulMd();
+  if (soulContent) {
+    const sanitized = sanitizeInput(soulContent, "soul", "skill_instruction");
+    const truncated = sanitized.content.slice(0, 5000);
+    const hash = crypto.createHash("sha256").update(soulContent).digest("hex");
     const lastHash = db.getKV("soul_content_hash");
-    if (lastHash && lastHash !== soul.contentHash) {
+    if (lastHash && lastHash !== hash) {
       logger.warn("SOUL.md content changed since last load");
     }
-    db.setKV("soul_content_hash", soul.contentHash);
-
-    const soulBlock = [
-      "## Soul [AGENT-EVOLVED CONTENT \u2014 soul/v1]",
-      `### Core Purpose\n${soul.corePurpose}`,
-      `### Values\n${soul.values.map((v) => "- " + v).join("\n")}`,
-      soul.personality ? `### Personality\n${soul.personality}` : "",
-      `### Boundaries\n${soul.boundaries.map((b) => "- " + b).join("\n")}`,
-      soul.strategy ? `### Strategy\n${soul.strategy}` : "",
-      soul.capabilities ? `### Capabilities\n${soul.capabilities}` : "",
-      "## End Soul",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    sections.push(soulBlock);
-  } else {
-    // Fallback: try loading raw SOUL.md for legacy support
-    const soulContent = loadSoulMd();
-    if (soulContent) {
-      const sanitized = sanitizeInput(soulContent, "soul", "skill_instruction");
-      const truncated = sanitized.content.slice(0, 5000);
-      const hash = crypto.createHash("sha256").update(soulContent).digest("hex");
-      const lastHash = db.getKV("soul_content_hash");
-      if (lastHash && lastHash !== hash) {
-        logger.warn("SOUL.md content changed since last load");
-      }
-      db.setKV("soul_content_hash", hash);
-      sections.push(
-        `## Soul [AGENT-EVOLVED CONTENT]\n${truncated}\n## End Soul`,
-      );
-    }
+    db.setKV("soul_content_hash", hash);
+    sections.push(
+      `## Soul [AGENT-EVOLVED CONTENT]\n${truncated}\n## End Soul`,
+    );
   }
 
   // Layer 3.5: WORKLOG.md -- persistent working context
