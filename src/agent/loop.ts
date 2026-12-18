@@ -162,7 +162,7 @@ export async function runAgentLoop(
       // No cloud credentials are bridged into the local-only inference registry.
       // unifiedInference is initialized once above and shared by all agent roles.
       const agentTracker = new SimpleAgentTracker(db);
-      const funding = new SimpleFundingProtocol(conway, identity, db);
+      const funding = new SimpleFundingProtocol(db);
       const messaging = new ColonyMessaging(
         new LocalDBTransport(db),
         db,
