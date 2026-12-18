@@ -23,6 +23,7 @@ import {
   createTestConfig,
   MockConwayClient,
   MockInferenceClient,
+  E7_RETIRED_TOOLS,
 } from "./mocks.js";
 import type {
   AutomatonTool,
@@ -560,6 +561,10 @@ describe("Tool risk classifications", () => {
     ];
     for (const name of expectedSafe) {
       const tool = tools.find((t) => t.name === name);
+      if (E7_RETIRED_TOOLS.includes(name)) {
+        expect(tool, `Tool ${name} was retired in E7`).toBeUndefined();
+        continue;
+      }
       expect(tool, `Tool ${name} not found`).toBeDefined();
       expect(tool!.riskLevel, `Tool ${name} should be safe`).toBe("safe");
     }
@@ -576,6 +581,10 @@ describe("Tool risk classifications", () => {
     ];
     for (const name of expectedDangerous) {
       const tool = tools.find((t) => t.name === name);
+      if (E7_RETIRED_TOOLS.includes(name)) {
+        expect(tool, `Tool ${name} was retired in E7`).toBeUndefined();
+        continue;
+      }
       expect(tool, `Tool ${name} not found`).toBeDefined();
       expect(tool!.riskLevel, `Tool ${name} should be dangerous`).toBe("dangerous");
     }

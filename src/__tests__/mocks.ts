@@ -354,3 +354,14 @@ export function createTestConfig(
     ...overrides,
   };
 }
+
+/**
+ * E7 (retiro de Conway): built-in tools that no longer exist in createBuiltinTools.
+ * Their NAMES stay in the policy block lists (LOCAL_ONLY_BLOCKED_TOOLS, financial rules),
+ * so a same-named installed tool or MCP is still blocked.
+ */
+export const E7_RETIRED_TOOLS: readonly string[] = [
+  // grupo 3: replication
+  "spawn_child", "list_children", "fund_child", "check_child_status", "start_child",
+  "message_child", "verify_child_constitution", "prune_dead_children",
+];
