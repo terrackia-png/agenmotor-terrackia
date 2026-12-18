@@ -36,6 +36,11 @@ export interface ActionPolicyEntry {
   guard?: "safe_exec" | "workspace_write";
   /** Changes the agent's own code/prompt/model (legacy DANGEROUS_TOOLS membership). */
   selfModifying?: boolean;
+  /**
+   * Allowed in TERRACKIA_LOCAL_ONLY mode only because the tool itself enforces a loopback-only
+   * destination before any request (automl_predict: see src/integrations/automl-client.ts).
+   */
+  localOnlyDestination?: "loopback_automl";
 }
 
 const I = (extra: Partial<ActionPolicyEntry> = {}): ActionPolicyEntry => ({ actionClass: "interna_autonoma", ...extra });
@@ -83,7 +88,10 @@ export const ACTION_POLICY: Readonly<Record<string, ActionPolicyEntry>> = Object
   heartbeat_ping: I(), enter_low_compute: I(), git_status: I(), git_diff: I(), git_commit: I(),
   git_log: I(), git_branch: I(), discover_agents: I(), check_reputation: I(), list_children: I(),
   check_child_status: I(), verify_child_constitution: I(), prune_dead_children: I(),
-  search_domains: I(), reflect_on_soul: I(), automl_predict: I(),
+  search_domains: I(), reflect_on_soul: I(),
+
+  // ── internal, exposed in local-only mode only towards the local AutoML service ──
+  automl_predict: I({ localOnlyDestination: "loopback_automl" }),
 });
 
 /** Legacy external-effect pattern, kept verbatim as a safety net. */
@@ -119,6 +127,11 @@ export function isProtectedClass(actionClass: ActionClass): boolean {
 /** Names exposed in local-only mode without approval (legacy LOCAL_MODE_TOOL_ALLOWLIST). */
 export const LOCAL_ONLY_ALLOWED_TOOLS: ReadonlySet<string> = new Set(
   Object.entries(ACTION_POLICY).filter(([, e]) => e.localOnly).map(([name]) => name),
+);
+
+/** Tools allowed in local-only mode because they enforce a loopback-only destination themselves. */
+export const LOCAL_ONLY_DESTINATION_GUARDED_TOOLS: ReadonlySet<string> = new Set(
+  Object.entries(ACTION_POLICY).filter(([, e]) => e.localOnlyDestination).map(([name]) => name),
 );
 
 /**
@@ -190,11 +203,11 @@ export function decideToolAction(
   if (opts.mode === "autonomous") {
     const protectedAction = isProtectedClass(c.actionClass) || riskLevel === "dangerous";
     const guarded = !protectedAction && Boolean(c.entry?.guard);
-    if (opts.localOnly && !LOCAL_ONLY_ALLOWED_TOOLS.has(toolName) && !protectedAction && !guarded) return "blocked_local_only";
+    if (opts.localOnly && !LOCAL_ONLY_ALLOWED_TOOLS.has(toolName) && !LOCAL_ONLY_DESTINATION_GUARDED_TOOLS.has(toolName) && !protectedAction && !guarded) return "blocked_local_only";
     return protectedAction ? "approval" : guarded ? "guarded" : "allow";
   }
   const needsApproval = requiresApprovalSupervised(toolName) || riskLevel === "dangerous";
-  if (opts.localOnly && !LOCAL_ONLY_ALLOWED_TOOLS.has(toolName) && !needsApproval) return "blocked_local_only";
+  if (opts.localOnly && !LOCAL_ONLY_ALLOWED_TOOLS.has(toolName) && !LOCAL_ONLY_DESTINATION_GUARDED_TOOLS.has(toolName) && !needsApproval) return "blocked_local_only";
   return needsApproval ? "approval" : "allow";
 }
 

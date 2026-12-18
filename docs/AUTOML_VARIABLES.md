@@ -89,10 +89,26 @@ La mitad simulada está en `src/__tests__/automl-e17.test.ts`. Entra por `execut
 - variable faltante y valor no numérico: error claro y ningún `POST /predict`;
 - que solo se tocan `/health`, `/schema` y `/predict` y no se crea ninguna aprobación.
 
-Hallazgo: en la política central (`src/agent/action-policy.ts`) `automl_predict` no está marcada como permitida en modo `TERRACKIA_LOCAL_ONLY`, así que con ese modo activo queda bloqueada (`LOCAL_ONLY_TOOL_NOT_ALLOWLISTED`) aunque el servicio sea local. El test lo deja registrado como comportamiento actual; cambiarlo es decisión de la responsable.
+## Modo `TERRACKIA_LOCAL_ONLY`: solo hacia el AutoML local
 
-No probado: nada contra el servicio real, ni el circuito TERRY -> Agenmotor -> worker -> AutoML -> TERRY (hoy `automl_predict` está entre las herramientas del agente, no entre las del worker).
+Con `TERRACKIA_LOCAL_ONLY=true` la política central (`src/agent/action-policy.ts`, marca `localOnlyDestination`) deja pasar `automl_predict` y el cliente (`AutoMLClient` con `requireLocal`) exige, antes de cualquier pedido:
 
-## Pendiente (E5.1 y la mitad real de E5.4, BLOQUEADO)
+- esquema `http`, sin usuario ni contraseña en la URL;
+- puerto igual a `AUTOML_API_PORT` (por defecto `8765`); una URL sin puerto cuenta como 80 y se rechaza;
+- el host se resuelve con `dns.lookup(..., { all: true })` y TODAS las IP deben ser loopback: `127.0.0.0/8` (todo el bloque es loopback, nunca sale del equipo) o `::1`. Una mezcla local + pública se rechaza;
+- el pedido se envía a la IP ya validada (se prefiere IPv4), no al nombre: no se vuelve a resolver, así que un rebinding de DNS entre la validación y la conexión no cambia el destino;
+- sin redirecciones (`redirect: "manual"`; cualquier 3xx es error), timeout por pedido (10000 ms) y respuesta de 64 KiB como máximo (la lectura se corta al superarlo).
 
-Para completar esta tabla hace falta ubicar el servicio AutoML (LightGBM): su carpeta, cómo se inicia, el modelo entrenado y los datos con los que se entrenó. Con eso se confirma la respuesta real de `/schema` y de `/predict` y se corre la mitad real de la prueba E-17.
+Un destino rechazado devuelve "AutoML destino no permitido en modo local: <motivo>" y queda registrado en `policy_decisions` (`decision = deny`, motivo `LOCAL_ONLY_AUTOML_DESTINATION_DENIED`). El resto de las herramientas sigue igual en ese modo. Pruebas: `src/__tests__/automl-local-destination.test.ts`.
+
+No probado en la CI: el servicio real (ver abajo), ni el circuito TERRY -> Agenmotor -> worker -> AutoML -> TERRY (hoy `automl_predict` está entre las herramientas del agente, no entre las del worker).
+
+## Prueba E-17 contra el servicio real (E5.4, segunda mitad)
+
+`src/__tests__/automl-e17-real.test.ts` es opt-in: se saltea salvo que `AUTOML_REAL=1`, así que la CI no lo corre. Con el servicio levantado a mano en `127.0.0.1:8765`:
+
+```
+AUTOML_REAL=1 pnpm vitest run src/__tests__/automl-e17-real.test.ts
+```
+
+Usa `AutoMLClient` y `automl_predict` con `TERRACKIA_LOCAL_ONLY=true`: `/health`, `/schema` (12 variables), `/predict` válido, variable faltante y valor no numérico (el cliente los rechaza antes de `/predict`; el servicio responde 422 si se le envían directo).

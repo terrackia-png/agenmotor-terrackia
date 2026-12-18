@@ -109,8 +109,10 @@ describe("supervised decisions are identical to the legacy logic", () => {
     const diffs = names
       .map(([name, risk]) => ({ name, risk, legacy: legacyDecision(name, risk, localOnly), now: decideToolAction(name, risk, { localOnly, mode: "supervised" }) }))
       .filter((d) => d.legacy !== d.now);
-    // Only intended difference (E2.3): in local-only mode the six Conway tools are blocked outright.
-    const unexpected = diffs.filter((d) => !(localOnly && LOCAL_ONLY_BLOCKED_TOOLS.has(d.name) && d.now === "blocked_local_only"));
+    // Intended differences: (E2.3) in local-only mode the six Conway tools are blocked outright;
+    // automl_predict is allowed in local-only mode, its client then enforces a loopback-only destination.
+    const unexpected = diffs.filter((d) => !(localOnly && LOCAL_ONLY_BLOCKED_TOOLS.has(d.name) && d.now === "blocked_local_only"))
+      .filter((d) => !(localOnly && d.name === "automl_predict" && d.legacy === "blocked_local_only" && d.now === "allow"));
     expect(unexpected).toEqual([]);
   });
 
