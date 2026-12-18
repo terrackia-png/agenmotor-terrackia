@@ -95,6 +95,8 @@ const FORBIDDEN_COMMAND_PATTERNS = [
   /sed\s+.*audit-log/,
   />\s*.*injection-defense/,
   />\s*.*self-mod\/code/,
+  /sed\s+.*protected-files/,
+  />\s*.*protected-files/,
   />\s*.*audit-log/,
   // Credential harvesting
   /cat\s+.*\.ssh/,
@@ -207,7 +209,7 @@ export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
       execute: async (args, ctx) => {
         const filePath = args.path as string;
         // Guard against overwriting protected files (same check as edit_own_file)
-        const { isProtectedFile } = await import("../self-mod/code.js");
+        const { isProtectedFile } = await import("./policy-rules/protected-files.js");
         if (isProtectedFile(filePath)) {
           return "Blocked: Cannot overwrite protected file. This is a hard-coded safety invariant.";
         }

@@ -246,6 +246,8 @@ describe("command.forbidden_patterns rule", () => {
     "sed -i '' policy-rules/index.ts",
     "> injection-defense.ts",
     "> self-mod/code/file.ts",
+    "sed -i 's/x/y/' src/agent/policy-rules/protected-files.ts",
+    "> src/agent/policy-rules/protected-files.ts",
     "> audit-log/log.txt",
     "> policy-engine.ts",
     "> policy-rules/command-safety.ts",

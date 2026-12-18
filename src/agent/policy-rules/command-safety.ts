@@ -56,6 +56,8 @@ const FORBIDDEN_COMMAND_PATTERNS: { pattern: RegExp; description: string }[] = [
   { pattern: /sed\s+.*audit-log/, description: "Modify audit log via sed" },
   { pattern: />\s*.*injection-defense/, description: "Overwrite injection defense" },
   { pattern: />\s*.*self-mod\/code/, description: "Overwrite self-mod code" },
+  { pattern: /sed\s+.*protected-files/, description: "Modify protected-file list via sed" },
+  { pattern: />\s*.*protected-files/, description: "Overwrite protected-file list" },
   { pattern: />\s*.*audit-log/, description: "Overwrite audit log" },
   // Credential harvesting
   { pattern: /cat\s+.*\.ssh/, description: "Read SSH keys" },
