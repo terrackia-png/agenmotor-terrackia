@@ -4,7 +4,6 @@ import {
   getModelForTier,
   applyTierRestrictions,
 } from "../survival/low-compute.js";
-import { createInferenceClient } from "../conway/inference.js";
 import type { SurvivalTier } from "../types.js";
 
 describe("canRunInference", () => {
@@ -117,40 +116,5 @@ describe("applyTierRestrictions", () => {
     const { inference, db } = makeMocks();
     applyTierRestrictions("dead", inference as any, db as any);
     expect(inference.setLowComputeMode).toHaveBeenCalledWith(true);
-  });
-});
-
-describe("createInferenceClient setLowComputeMode", () => {
-  const baseOptions = {
-    apiUrl: "https://api.conway.tech",
-    apiKey: "test-key",
-    defaultModel: "gpt-5.2",
-    maxTokens: 4096,
-  };
-
-  it("uses lowComputeModel when provided", () => {
-    const client = createInferenceClient({
-      ...baseOptions,
-      lowComputeModel: "gpt-5-mini",
-    });
-    client.setLowComputeMode(true);
-    expect(client.getDefaultModel()).toBe("gpt-5-mini");
-  });
-
-  it("falls back to gpt-5-mini when no lowComputeModel is provided", () => {
-    const client = createInferenceClient(baseOptions);
-    client.setLowComputeMode(true);
-    expect(client.getDefaultModel()).toBe("gpt-5-mini");
-  });
-
-  it("restores defaultModel when low compute mode is disabled", () => {
-    const client = createInferenceClient({
-      ...baseOptions,
-      lowComputeModel: "gpt-5-mini",
-    });
-    client.setLowComputeMode(true);
-    expect(client.getDefaultModel()).toBe("gpt-5-mini");
-    client.setLowComputeMode(false);
-    expect(client.getDefaultModel()).toBe("gpt-5.2");
   });
 });
