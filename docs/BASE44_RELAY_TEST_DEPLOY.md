@@ -1,8 +1,32 @@
 # Guía E6.3: Worker de prueba del relay y cambios manuales en Base44
 
-**Estado:** documentado. Nada de esta guía se ejecutó: no se desplegó ningún Worker, no se creó ningún secreto y no se tocó Base44. Cada bloque marcado **[APROBACIÓN]** lo decide y lo hace la responsable.
+**Estado:** documentado y probado solo en local (dry-run y E-13/E-14 simuladas, ver abajo). No se desplegó ningún Worker, no se creó ningún secreto y no se tocó Base44. El despliegue y E-13/E-14 reales quedan BLOQUEADOS hasta la aprobación de la responsable. Cada bloque marcado **[APROBACIÓN]** lo decide y lo hace la responsable.
 
 **Qué prueba:** E-13 (el relay conecta con la cadena TLS real y el token de aprobación no cruza el relay) y E-14 (rechazo canónico; sin identidad no se aprueba nada).
+
+## Resumen: pasos mínimos de la responsable
+
+Todo lo marcado **[APROBACIÓN]** está BLOQUEADO hasta que la responsable lo apruebe por escrito. Cada paso tiene su verificación y su vuelta atrás.
+
+| # | Paso | Verificación | Vuelta atrás |
+|---|---|---|---|
+| A | Comprobación local: `node scripts/relay-deploy-dryrun.mjs` (sección 0.1). No usa red. | Última línea `RELAY_DRYRUN_PASSED`, código 0 | Nada que deshacer |
+| B | Generar los tres secretos en `C:\terrackia\secrets\relay-prueba\` (sección 1) | `(Get-ChildItem $dir).Name` lista 3 nombres; nada nuevo en `git status` | Borrar la carpeta |
+| C | **[APROBACIÓN]** `npx wrangler@4 login`, `whoami`, `deploy --dry-run` (sección 2) | `whoami` muestra la cuenta del plan gratuito; el `--dry-run` termina sin errores | `npx wrangler@4 logout` |
+| D | **[APROBACIÓN]** `npx wrangler@4 deploy` + dos `secret put` (sección 2) | `secret list` muestra solo `TERRY_BRIDGE_TOKEN` y `TERRY_AGENT_CONNECTOR_TOKEN`; `GET /v1/tasks` sin token da 401 y `POST .../approve` da 404 | `npx wrangler@4 delete` en `cloudflare/terry-bridge` |
+| E | Runtime con el conector, perfil temporal (sección 3) | Línea `TERRY outbound Worker connector started (explicit opt-in enabled).` | Ctrl+C y borrar `$env:TEMP\terrackia-e13` |
+| F | **[APROBACIÓN]** E-13 real (sección 4) | Los 5 criterios de la sección 4 | Ctrl+C; el Worker queda en 503 |
+| G | **[APROBACIÓN]** Secretos y funciones en Base44 (sección 5) | `sync-base44-shared.mjs --check` dice `in sync` antes de copiar | Restaurar los secretos anteriores en Base44 |
+| H | **[APROBACIÓN]** E-14 real (sección 6) | La tabla de la sección 6; nunca `rejected` | Igual que F |
+| I | Cierre (sección 7) | Logs `E-13-*.log` y `E-14-*.log` sin tokens | — |
+
+## Qué ya se probó sin desplegar (versión simulada)
+
+| Prueba | Archivo | Qué cubre | Qué NO cubre |
+|---|---|---|---|
+| E-13 simulada | `src/__tests__/terry-relay-e13-e14-sim.test.ts` | Worker real + Durable Object real (estado falso en memoria) + conector real + gateway real en 127.0.0.1 + SQLite en memoria: 401 con token Base44 incorrecto, conector con credencial incorrecta rechazado, 200/202 `awaiting_approval`, sin `approvalToken` ni hex de 64 en lo relayado, `approve`/`reject`/`approval-token` dan 404 `ROUTE_NOT_ALLOWED`, 503 `AGENMOTOR_CONNECTOR_OFFLINE` al cortar el conector, URL del Worker sin HTTPS rechazada | Cadena TLS real de Cloudflare, runtime workerd por red, WebSocket real |
+| E-14 simulada | mismo archivo | Meta inexistente, título vacío, duplicada, conector apagado y usuario no admin terminan en `cancelled`/`blocked` con `taskId: null`; aprobación relayada con todas las credenciales da 403 `HUMAN_IDENTITY_REQUIRED`; `cloudflare-access` sin verificador da 503; la consola local aprueba y registra `local-console`; nunca `rejected` | Login y roles reales de Base44 (el SDK de Base44 no se ejecuta: se usan sus funciones puras `preTaskRejection`, `sanitizeForBrowser`, `isAuthorizedOperator`) |
+| Runtime de Workers local | `cloudflare/terry-bridge/test/relay.runtime.test.ts` (`pnpm test:cloudflare`) | Worker y Durable Object en workerd local (miniflare), sin red | Despliegue real |
 
 ## 0. Antes de empezar
 
@@ -24,6 +48,23 @@
 | Cloudflare Access (Zero Trust) gratis para 1 aprobadora | PENDIENTE | No verificado sin red. Además Access no se activa en esta etapa: ver sección 6 |
 
 Antes del paso 2, abrí las dos páginas citadas y confirmá que siguen diciendo lo mismo. Si cambiaron, **pará** y avisá.
+
+### 0.1 Comprobación local (dry-run, sin red)
+
+```powershell
+cd <repo>
+node scripts/relay-deploy-dryrun.mjs
+```
+
+No ejecuta wrangler, `npx` ni nada contra Cloudflare o Base44. Controla:
+- `wrangler.toml`: nombre `terry-agenmotor-bridge`, `workers_dev = true`, Durable Object con `new_sqlite_classes`, sin `account_id`, sin rutas o dominio propio, sin `[vars]`, sin bindings extra (KV, R2, D1, colas, IA) y sin nombres de secretos.
+- El Worker: solo `GET /v1/goals`, `GET /v1/tasks`, `GET /v1/tasks/<id>` y `POST /v1/tasks`; ninguna ruta de aprobación; usa solo `TERRY_BRIDGE_TOKEN` y `TERRY_AGENT_CONNECTOR_TOKEN`.
+- Secretos en el repo (archivos versionados y no ignorados): `.env`, `.dev.vars`, `.pem`, `.key`, claves privadas, hex de 64 caracteres y asignaciones literales de los nombres de secretos. Las coincidencias dentro de tests son fixtures y salen como `AVISO`, sin fallar. Nunca imprime el valor encontrado.
+- Que las copias de `base44/functions/*` coinciden con `base44/shared`.
+
+Al final imprime los comandos de la sección 2 **sin ejecutarlos**. Si la última línea no es `RELAY_DRYRUN_PASSED`, **pará**.
+
+No crees `cloudflare/terry-bridge/.dev.vars`: los secretos van solo con `wrangler secret put` desde los archivos de `C:\terrackia\secrets\relay-prueba\`.
 
 ## 1. Generar los tres secretos de la prueba (PowerShell)
 
