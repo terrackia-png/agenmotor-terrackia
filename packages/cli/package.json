@@ -1,11 +1,12 @@
 {
   "name": "@conway/automaton-cli",
   "version": "0.2.0",
-  "description": "Conway Automaton - Creator CLI",
+  "description": "Agenmotor - Creator CLI (formerly Conway Automaton CLI)",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
+    "agenmotor-cli": "dist/index.js",
     "automaton-cli": "dist/index.js"
   },
   "scripts": {

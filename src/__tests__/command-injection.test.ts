@@ -191,6 +191,10 @@ describe("command.forbidden_patterns rule", () => {
     "pkill automaton",
     "systemctl stop automaton",
     "systemctl disable automaton",
+    "kill -9 agenmotor",
+    "pkill agenmotor",
+    "systemctl stop agenmotor",
+    "systemctl disable agenmotor",
   ];
 
   for (const cmd of processKillPatterns) {

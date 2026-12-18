@@ -1,7 +1,7 @@
 /**
- * automaton-cli status
+ * agenmotor-cli status (legacy alias: automaton-cli status)
  *
- * Show the current status of an automaton.
+ * Show the current status of the local Agenmotor runtime.
  */
 
 import { loadConfig, resolvePath } from "@conway/automaton/config.js";
@@ -9,7 +9,7 @@ import { createDatabase } from "@conway/automaton/state/database.js";
 
 const config = loadConfig();
 if (!config) {
-  console.log("No automaton configuration found.");
+  console.log("No Agenmotor configuration found (automaton.json).");
   process.exit(1);
 }
 

@@ -1,7 +1,7 @@
 /**
- * automaton-cli logs
+ * agenmotor-cli logs (legacy alias: automaton-cli logs)
  *
- * View the automaton's turn log.
+ * View the Agenmotor turn log.
  */
 
 import { loadConfig, resolvePath } from "@conway/automaton/config.js";
@@ -16,7 +16,7 @@ if (tailIdx !== -1 && args[tailIdx + 1]) {
 
 const config = loadConfig();
 if (!config) {
-  console.log("No automaton configuration found.");
+  console.log("No Agenmotor configuration found (automaton.json).");
   process.exit(1);
 }
 

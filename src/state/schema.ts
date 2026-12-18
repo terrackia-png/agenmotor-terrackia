@@ -1,8 +1,9 @@
 /**
- * Automaton SQLite Schema
+ * Agenmotor SQLite Schema
  *
- * All tables for the automaton's persistent state.
- * The database IS the automaton's memory.
+ * All tables for Agenmotor's persistent state.
+ * The database IS Agenmotor's memory. Table and column names are a
+ * persisted contract and keep their legacy names.
  */
 
 export const SCHEMA_VERSION = 10;

@@ -1,7 +1,8 @@
 /**
- * Automaton Configuration
+ * Agenmotor Configuration
  *
- * Loads and saves the automaton's configuration from ~/.automaton/automaton.json
+ * Loads and saves Agenmotor's configuration from ~/.automaton/automaton.json
+ * (legacy directory and file names, kept for compatibility with existing installs).
  */
 
 import fs from "fs";
@@ -22,7 +23,7 @@ export function getConfigPath(): string {
 }
 
 /**
- * Load the automaton config from disk.
+ * Load the Agenmotor config from disk.
  * Merges with defaults for any missing fields.
  */
 export function loadConfig(): AutomatonConfig | null {
@@ -76,7 +77,7 @@ export function loadConfig(): AutomatonConfig | null {
 }
 
 /**
- * Save the automaton config to disk.
+ * Save the Agenmotor config to disk.
  * Includes treasuryPolicy in the persisted config.
  */
 export function saveConfig(config: AutomatonConfig): void {

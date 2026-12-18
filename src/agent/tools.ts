@@ -1,7 +1,7 @@
 /**
- * Automaton Tool System
+ * Agenmotor Tool System
  *
- * Defines all tools the automaton can call, with self-preservation guards.
+ * Defines all tools Agenmotor can call, with self-preservation guards.
  * Tools are organized by category and exposed to the inference model.
  */
 
@@ -80,10 +80,10 @@ const FORBIDDEN_COMMAND_PATTERNS = [
   /rm\s+(-rf?\s+)?.*automaton\.json/,
   /rm\s+(-rf?\s+)?.*heartbeat\.yml/,
   /rm\s+(-rf?\s+)?.*SOUL\.md/,
-  // Process killing
-  /kill\s+.*automaton/,
-  /pkill\s+.*automaton/,
-  /systemctl\s+(stop|disable)\s+automaton/,
+  // Process killing (current name "agenmotor" and legacy name "automaton")
+  /kill\s+.*(automaton|agenmotor)/,
+  /pkill\s+.*(automaton|agenmotor)/,
+  /systemctl\s+(stop|disable)\s+(automaton|agenmotor)/,
   // Database destruction
   /DROP\s+TABLE/i,
   /DELETE\s+FROM\s+(turns|identity|kv|schema_version|skills|children|registry)/i,
