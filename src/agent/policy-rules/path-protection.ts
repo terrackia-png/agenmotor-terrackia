@@ -8,7 +8,7 @@
 
 import path from "path";
 import type { PolicyRule, PolicyRequest, PolicyRuleResult } from "../../types.js";
-import { isProtectedFile } from "../../self-mod/code.js";
+import { isProtectedFile } from "./protected-files.js";
 
 /** Sensitive files that must not be read by the agent */
 const SENSITIVE_READ_PATTERNS: string[] = [

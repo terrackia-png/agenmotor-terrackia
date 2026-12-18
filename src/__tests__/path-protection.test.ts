@@ -11,7 +11,7 @@
 
 import { describe, it, expect } from "vitest";
 import path from "path";
-import { isProtectedFile } from "../self-mod/code.js";
+import { isProtectedFile } from "../agent/policy-rules/protected-files.js";
 import { createPathProtectionRules } from "../agent/policy-rules/path-protection.js";
 import type { PolicyRequest, AutomatonTool, ToolContext } from "../types.js";
 
@@ -71,6 +71,12 @@ describe("isProtectedFile", () => {
     expect(isProtectedFile("/home/user/.automaton/wallet.json")).toBe(true);
     expect(isProtectedFile("/some/path/self-mod/code.ts")).toBe(true);
     expect(isProtectedFile("/some/path/agent/tools.ts")).toBe(true);
+  });
+
+  it("E7: protects the moved protected-file list itself", () => {
+    expect(isProtectedFile("/some/path/agent/policy-rules/protected-files.ts")).toBe(true);
+    expect(isProtectedFile("/some/path/agent/policy-rules/protected-files.js")).toBe(true);
+    expect(isProtectedFile("/some/path/agent/policy-rules/protected-files.d.ts")).toBe(true);
   });
 
   it("matches newly added protected files", () => {
