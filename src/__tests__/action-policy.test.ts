@@ -53,7 +53,7 @@ const builtin = createBuiltinTools("sbx");
 
 describe("action policy registry", () => {
   it("classifies every built-in tool explicitly", () => {
-    expect(builtin.length).toBeGreaterThanOrEqual(57); // E7: 79 - 8 (grupo 3) - 10 (grupo 4) - 4 (grupo 6)
+    expect(builtin.length).toBeGreaterThanOrEqual(53); // E7: 79 - 8 (grupo 3) - 10 (grupo 4) - 4 (grupo 6) - 4 (grupo 7)
     const unclassified = builtin.map((t) => t.name).filter((name) => !classifyTool(name).classified);
     expect(unclassified).toEqual([]);
   });
