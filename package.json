@@ -1,7 +1,7 @@
 {
   "name": "@conway/automaton",
   "version": "0.2.1",
-  "description": "Conway Automaton - Sovereign AI Agent Runtime",
+  "description": "Agenmotor - runtime that executes TERRY's tasks (formerly Conway Automaton)",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -20,14 +20,15 @@
     }
   },
   "bin": {
+    "agenmotor": "dist/index.js",
     "automaton": "dist/index.js",
     "conway-automaton": "dist/index.js"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Conway-Research/automaton.git"
+    "url": "https://github.com/terrackia-png/agenmotor-terrackia.git"
   },
-  "homepage": "https://conway.tech",
+  "homepage": "https://github.com/terrackia-png/agenmotor-terrackia",
   "keywords": [
     "autonomous-agent",
     "sovereign-ai",

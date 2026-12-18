@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Conway Automaton Runtime
+ * Agenmotor Runtime (formerly "Conway Automaton")
  *
- * The entry point for the sovereign AI agent.
+ * The entry point of Agenmotor, the runtime that executes TERRY's work.
+ * The legacy name "automaton" is kept where it is a compatibility contract:
+ * the `automaton` bin, the ~/.automaton directory and automaton.json.
  * Handles CLI args, bootstrapping, and orchestrating
  * the heartbeat daemon + agent loop.
  */
@@ -59,26 +61,28 @@ async function main(): Promise<void> {
   // ─── CLI Commands ────────────────────────────────────────────
 
   if (args.includes("--version") || args.includes("-v")) {
-    logger.info(`Conway Automaton v${VERSION}`);
+    logger.info(`Agenmotor v${VERSION}`);
     process.exit(0);
   }
 
   if (args.includes("--help") || args.includes("-h")) {
     logger.info(`
-Conway Automaton v${VERSION}
-Sovereign AI Agent Runtime
+Agenmotor v${VERSION}
+Runtime that executes TERRY's tasks (formerly "Conway Automaton")
 
 Usage:
-  automaton --run          Start the standard runtime (Conway setup may be required)
-  automaton --run-local   Start Qwen locally without Conway API access
-  automaton --setup        Re-run the interactive setup wizard
-  automaton --configure    Edit configuration (providers, model, treasury, general)
-  automaton --pick-model   Interactively pick the active inference model
-  automaton --init         Initialize wallet and config directory
-  automaton --provision    Provision Conway API key via SIWE
-  automaton --status       Show current automaton status
-  automaton --version      Show version
-  automaton --help         Show this help
+  agenmotor --run          Start the standard runtime (Conway setup may be required)
+  agenmotor --run-local    Start Qwen locally without Conway API access
+  agenmotor --setup        Re-run the interactive setup wizard
+  agenmotor --configure    Edit configuration (providers, model, treasury, general)
+  agenmotor --pick-model   Interactively pick the active inference model
+  agenmotor --init         Initialize wallet and config directory
+  agenmotor --provision    Provision Conway API key via SIWE
+  agenmotor --status       Show current Agenmotor status
+  agenmotor --version      Show version
+  agenmotor --help         Show this help
+
+  The legacy command name "automaton" still works as an alias.
 
 Environment:
   CONWAY_API_URL           Conway API URL (default: https://api.conway.tech)
@@ -146,8 +150,8 @@ Environment:
   }
 
   // Default: show help
-  logger.info('Run "automaton --help" for usage information.');
-  logger.info('Run "automaton --run" to start the automaton.');
+  logger.info('Run "agenmotor --help" for usage information.');
+  logger.info('Run "agenmotor --run" to start Agenmotor.');
 }
 
 // ─── Status Command ────────────────────────────────────────────
@@ -155,7 +159,7 @@ Environment:
 async function showStatus(): Promise<void> {
   const config = loadConfig();
   if (!config) {
-    logger.info("Automaton is not configured. Run the setup script first.");
+    logger.info("Agenmotor is not configured. Run the setup script first.");
     return;
   }
 
@@ -171,7 +175,7 @@ async function showStatus(): Promise<void> {
   const registry = db.getRegistryEntry();
 
   logger.info(`
-=== AUTOMATON STATUS ===
+=== AGENMOTOR STATUS ===
 Name:       ${config.name}
 Address:    ${config.walletAddress}
 Creator:    ${config.creatorAddress}
@@ -194,7 +198,7 @@ Version:    ${config.version}
 // ─── Main Run ──────────────────────────────────────────────────
 
 async function run(): Promise<void> {
-  logger.info(`[${new Date().toISOString()}] Conway Automaton v${VERSION} starting...`);
+  logger.info(`[${new Date().toISOString()}] Agenmotor v${VERSION} starting...`);
 
   // Local-only mode is explicit and must be detected before first-run setup.
   const localOnly = isLocalOnlyMode();
@@ -276,7 +280,7 @@ async function run(): Promise<void> {
   const { account } = await getWallet();
   const apiKey = localOnly ? "local-only" : (config.conwayApiKey || loadApiKeyFromConfig());
   if (!apiKey) {
-    logger.error("No API key found. Run: automaton --provision");
+    logger.error("No API key found. Run: agenmotor --provision");
     process.exit(1);
   }
 
@@ -610,7 +614,7 @@ async function run(): Promise<void> {
   process.on("SIGINT", shutdown);
 
   // ─── Main Run Loop ──────────────────────────────────────────
-  // The automaton alternates between running and sleeping.
+  // Agenmotor alternates between running and sleeping.
   // The heartbeat can wake it up.
 
   while (true) {
@@ -655,7 +659,7 @@ async function run(): Promise<void> {
       const state = db.getAgentState();
 
       if (state === "dead") {
-        logger.info(`[${new Date().toISOString()}] Automaton is dead. Heartbeat will continue.`);
+        logger.info(`[${new Date().toISOString()}] Agenmotor agent is dead. Heartbeat will continue.`);
         // In dead state, we just wait for funding
         // The heartbeat will keep checking and broadcasting distress
         await sleep(300_000); // Check every 5 minutes
