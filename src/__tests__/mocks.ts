@@ -343,4 +343,6 @@ export const E7_RETIRED_TOOLS: readonly string[] = [
   "revert_last_edit", "reset_to_upstream", "review_upstream_changes", "pull_upstream",
   // grupo 8: social
   "send_message",
+  // grupo 9: registry (ERC-8004)
+  "register_erc8004", "update_agent_card", "discover_agents", "give_feedback", "check_reputation",
 ];

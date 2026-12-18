@@ -20,14 +20,6 @@ import {
 } from "./mocks.js";
 import type { ToolContext } from "../types.js";
 
-// Mock erc8004.js to avoid ABI parse error (same as tools-security.test.ts)
-vi.mock("../registry/erc8004.js", () => ({
-  queryAgent: vi.fn(),
-  getTotalAgents: vi.fn().mockResolvedValue(0),
-  registerAgent: vi.fn(),
-  leaveFeedback: vi.fn(),
-}));
-
 const BLOCKED = [
   "transfer_credits", "fund_child", "spawn_child", "x402_fetch", "edit_own_file", "install_npm_package",
 ];
