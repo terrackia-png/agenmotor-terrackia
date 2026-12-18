@@ -158,24 +158,28 @@ describe("Agent Loop", () => {
     expect(approval?.status).toBe("pending");
   });
 
-  it("low credits move the agent into the critical state", async () => {
-    conway.creditsCents = 0; // Zero balance is critical; positive cents are low_compute.
+  it("E7: any credits balance leaves the agent running (never critical/low_compute by money)", async () => {
+    for (const cents of [0, 50, 10_000_000]) {
+      conway.creditsCents = cents;
+      const inference = new MockInferenceClient([
+        noToolResponse("Working."),
+      ]);
 
-    const inference = new MockInferenceClient([
-      noToolResponse("Low on credits."),
-    ]);
+      const observedStates: AgentState[] = [];
+      await runAgentLoop({
+        identity,
+        config,
+        db,
+        conway,
+        inference,
+        onStateChange: (state: AgentState) => observedStates.push(state),
+      });
 
-    const observedStates: AgentState[] = [];
-    await runAgentLoop({
-      identity,
-      config,
-      db,
-      conway,
-      inference,
-      onStateChange: (state: AgentState) => observedStates.push(state),
-    });
-
-    expect(observedStates).toContain("critical");
+      expect(observedStates).toContain("running");
+      expect(observedStates).not.toContain("critical");
+      expect(observedStates).not.toContain("low_compute");
+      expect(observedStates).not.toContain("dead");
+    }
   });
 
   it("sleep tool transitions state", async () => {
@@ -475,30 +479,6 @@ describe("Agent Loop", () => {
     // Should have stopped at the cycle limit of 5
     expect(turns.length).toBeLessThanOrEqual(5);
     expect(db.getAgentState()).toBe("sleeping");
-  });
-
-  it("zero credits enters critical tier, not dead", async () => {
-    conway.creditsCents = 0; // $0 -> critical tier (agent stays alive)
-
-    const inference = new MockInferenceClient([
-      noToolResponse("I have no credits but I'm still alive."),
-    ]);
-
-    const stateChanges: AgentState[] = [];
-
-    await runAgentLoop({
-      identity,
-      config,
-      db,
-      conway,
-      inference,
-      onStateChange: (state) => stateChanges.push(state),
-    });
-
-    // Zero credits = critical, not dead. Agent should stay alive.
-    expect(stateChanges).toContain("critical");
-    expect(stateChanges).not.toContain("dead");
-    expect(db.getAgentState()).not.toBe("dead");
   });
 
   it("maintenance loop detected after 3 consecutive idle-only turns", async () => {

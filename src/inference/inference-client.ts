@@ -102,8 +102,7 @@ export class UnifiedInferenceClient {
   }
 
   async chat(params: UnifiedChatParams): Promise<UnifiedInferenceResult> {
-    const survivalMode = this.isSurvivalMode();
-    const candidates = this.registry.resolveCandidates(params.tier, survivalMode);
+    const candidates = this.registry.resolveCandidates(params.tier);
     if (candidates.length === 0) {
       throw new Error(`No providers available for tier '${params.tier}'`);
     }
@@ -491,16 +490,6 @@ export class UnifiedInferenceClient {
     }
 
     return new Error(String(error));
-  }
-
-  private isSurvivalMode(): boolean {
-    const rawCredits = process.env.AUTOMATON_CREDITS_BALANCE;
-    if (!rawCredits) {
-      return false;
-    }
-
-    const credits = Number(rawCredits);
-    return Number.isFinite(credits) && credits >= 100 && credits < 1000;
   }
 }
 
