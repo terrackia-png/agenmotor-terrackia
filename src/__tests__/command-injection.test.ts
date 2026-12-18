@@ -562,18 +562,6 @@ describe("skills/registry.ts safety", () => {
 // ─── Source Code Safety Assertions ─────────────────────────────────
 
 describe("Source code injection safety", () => {
-  it("upstream.ts uses execFileSync not execSync with string interpolation", async () => {
-    const fs = await import("fs");
-    const source = fs.readFileSync(
-      fileURLToPath(new URL("../self-mod/upstream.ts", import.meta.url)),
-      "utf-8",
-    );
-    // Should NOT have: execSync(`git ${cmd}`)
-    expect(source).not.toMatch(/execSync\s*\(/);
-    // Should have: execFileSync("git", args, ...)
-    expect(source).toMatch(/execFileSync\s*\(\s*"git"/);
-  });
-
   it("registry.ts uses execFileSync not conway.exec with interpolation", async () => {
     const fs = await import("fs");
     const source = fs.readFileSync(
@@ -600,19 +588,16 @@ describe("Source code injection safety", () => {
     expect(source).toMatch(/execFileSync\s*\(\s*"which"/);
   });
 
-  it("tools.ts pull_upstream uses conway.exec not host execSync", async () => {
+  it("E7: tools.ts no longer defines the upstream/self-mod tools", async () => {
     const fs = await import("fs");
     const source = fs.readFileSync(
       fileURLToPath(new URL("../agent/tools.ts", import.meta.url)),
       "utf-8",
     );
-    // Find the pull_upstream section and check it doesn't import child_process
-    const pullSection = source.slice(
-      source.indexOf("name: \"pull_upstream\""),
-      source.indexOf("name: \"modify_heartbeat\""),
-    );
-    expect(pullSection).not.toMatch(/import\s*\(\s*"child_process"\s*\)/);
-    expect(pullSection).toMatch(/ctx\.conway\.exec\(/);
+    for (const name of ["pull_upstream", "reset_to_upstream", "review_upstream_changes", "revert_last_edit", "edit_own_file"]) {
+      expect(source).not.toContain(`name: "${name}"`);
+    }
+    expect(source).not.toContain("self-mod/upstream");
   });
 
   it("tools.ts has defense-in-depth comment on FORBIDDEN_COMMAND_PATTERNS", async () => {

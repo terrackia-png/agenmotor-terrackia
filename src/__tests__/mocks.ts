@@ -369,4 +369,6 @@ export const E7_RETIRED_TOOLS: readonly string[] = [
   "register_domain", "search_domains", "manage_dns", "edit_own_file", "install_npm_package",
   // grupo 6: soul
   "update_soul", "reflect_on_soul", "view_soul", "view_soul_history",
+  // grupo 7: self-mod
+  "revert_last_edit", "reset_to_upstream", "review_upstream_changes", "pull_upstream",
 ];
