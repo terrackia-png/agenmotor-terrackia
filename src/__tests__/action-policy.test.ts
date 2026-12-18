@@ -53,7 +53,7 @@ const builtin = createBuiltinTools("sbx");
 
 describe("action policy registry", () => {
   it("classifies every built-in tool explicitly", () => {
-    expect(builtin.length).toBeGreaterThanOrEqual(79);
+    expect(builtin.length).toBeGreaterThanOrEqual(71); // E7: 79 - 8 replication tools
     const unclassified = builtin.map((t) => t.name).filter((name) => !classifyTool(name).classified);
     expect(unclassified).toEqual([]);
   });

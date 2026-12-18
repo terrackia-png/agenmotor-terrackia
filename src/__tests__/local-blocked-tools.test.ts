@@ -16,6 +16,7 @@ import {
   createTestDb,
   createTestIdentity,
   createTestConfig,
+  E7_RETIRED_TOOLS,
 } from "./mocks.js";
 import type { ToolContext } from "../types.js";
 
@@ -60,9 +61,9 @@ describe("local-only mode blocks Conway tools in the central policy", () => {
 describe("TERRY's own tool list", () => {
   const all = createBuiltinTools("test-sandbox-id");
 
-  it("the builtin registry still defines the blocked tools (the block is a policy, not a deletion)", () => {
+  it("E7: retired tools are gone from the builtin registry; the rest are still defined (blocked by policy)", () => {
     const names = new Set(all.map((t) => t.name));
-    for (const name of BLOCKED) expect(names.has(name)).toBe(true);
+    for (const name of BLOCKED) expect(names.has(name), name).toBe(!E7_RETIRED_TOOLS.includes(name));
   });
 
   for (const mode of MODES) {
@@ -107,7 +108,9 @@ describe("executeTool refuses the blocked tools in local-only mode", () => {
     try {
       for (const name of BLOCKED) {
         const result = await executeTool(name, args[name], tools, ctx);
-        expect(result.error, name).toMatch(/LOCAL_ONLY_TOOL_NOT_ALLOWLISTED/);
+        // E7: a retired tool does not exist at all; the others are refused by the local-only policy.
+        expect(result.error, name).toMatch(E7_RETIRED_TOOLS.includes(name) ? /^Unknown tool: / : /LOCAL_ONLY_TOOL_NOT_ALLOWLISTED/);
+        expect(result.result, name).toBe("");
       }
       const table = db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tool_action_approvals'").get();
       const approvals = table
