@@ -234,6 +234,14 @@ const E7_RETIRED_TOOLS = [
   // grupo 4: pagos, créditos, x402, dominios y automodificación
   "check_credits", "check_usdc_balance", "topup_credits", "transfer_credits", "x402_fetch",
   "search_domains", "register_domain", "manage_dns", "edit_own_file", "install_npm_package",
+  // grupo 6: alma
+  "update_soul", "reflect_on_soul", "view_soul", "view_soul_history",
+  // grupo 7: automodificación y upstream
+  "revert_last_edit", "review_upstream_changes", "pull_upstream", "reset_to_upstream",
+  // grupo 8: relay social
+  "send_message",
+  // grupo 9: registro ERC-8004
+  "register_erc8004", "update_agent_card", "discover_agents", "give_feedback", "check_reputation",
 ];
 
 describe("herramienta automl_predict con TERRACKIA_LOCAL_ONLY=true", () => {
