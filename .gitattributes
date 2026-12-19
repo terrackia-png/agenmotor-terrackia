@@ -1,0 +1,3 @@
+# Fin de línea LF para scripts que se ejecutan con shebang (evita fallos locales en Windows con core.autocrlf=true).
+*.mjs text eol=lf
+*.sh text eol=lf
