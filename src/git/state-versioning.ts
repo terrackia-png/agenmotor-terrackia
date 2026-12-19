@@ -14,7 +14,7 @@ import { expandHomePath } from "../runtime/home-dir.js";
 const AGENMOTOR_DIR = "~/.agenmotor";
 
 function resolveHome(p: string): string {
-  // "~/.agenmotor" falls back to the legacy ~/.automaton when only that one holds data.
+  // "~/.agenmotor" resolves to the legacy ~/.automaton when that one holds state.db.
   return expandHomePath(p, process.env.HOME || os.homedir());
 }
 

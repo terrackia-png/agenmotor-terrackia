@@ -1,7 +1,7 @@
 /**
  * MAESTRO-paralelo sección 15, PR B: el nombre nuevo va primero y el viejo sigue funcionando.
  * - Variables: TERRY_* primero; JARVIS_* se acepta con aviso; si están las dos, gana la nueva y se avisa.
- * - Carpeta de datos: ~/.agenmotor solo si tiene datos (state.db o config); si no, la vieja ~/.automaton si tiene datos.
+ * - Carpeta de datos: primero la que tiene state.db; si ninguna, ~/.agenmotor solo si tiene config; si no, la vieja ~/.automaton.
  * - Configuración: agenmotor.json primero; si no existe, el viejo automaton.json, sin reescribirlo.
  * - migrate-home --dry-run solo lista qué copiaría: no escribe nada.
  * Todas las pruebas usan un HOME temporal: nunca la carpeta real de la responsable.
@@ -103,11 +103,11 @@ describe("carpeta de datos: ~/.agenmotor primero, ~/.automaton como respaldo", (
     expect(expandHomePath("~/.automaton/state.db", home)).toBe(path.join(home, ".agenmotor", "state.db"));
   });
 
-  it("~/.agenmotor con solo la config nueva también cuenta como datos", () => {
+  it("ninguna con state.db: ~/.agenmotor con config le gana a ~/.automaton con config (regla anterior)", () => {
     const home = tempHome();
     fs.mkdirSync(path.join(home, ".automaton"));
     fs.mkdirSync(path.join(home, ".agenmotor"));
-    fs.writeFileSync(path.join(home, ".automaton", "state.db"), "db-vieja");
+    fs.writeFileSync(path.join(home, ".automaton", "automaton.json"), "{}");
     fs.writeFileSync(path.join(home, ".agenmotor", "agenmotor.json"), "{}");
     expect(resolveAgenmotorHome(home)).toBe(path.join(home, ".agenmotor"));
   });
@@ -137,6 +137,57 @@ describe("carpeta de datos: ~/.agenmotor primero, ~/.automaton como respaldo", (
     expect(account.address).toBe(privateKeyToAccount(privateKey).address);
     expect(fs.readdirSync(nueva)).toEqual([]);
     expect(snapshot(home)).toEqual(before);
+  });
+
+  it("caso real: ~/.agenmotor con agenmotor.json de 2 campos y sin state.db, ~/.automaton con state.db y automaton.json completo => ~/.automaton", async () => {
+    const home = tempHome();
+    const vieja = path.join(home, ".automaton");
+    const nueva = path.join(home, ".agenmotor");
+    fs.mkdirSync(vieja);
+    fs.mkdirSync(nueva);
+    // ~/.automaton: the profile in use.
+    fs.writeFileSync(path.join(vieja, "state.db"), "db-en-uso");
+    fs.writeFileSync(path.join(vieja, "automaton.json"), JSON.stringify({
+      name: "perfil-en-uso", genesisPrompt: "x", creatorAddress: "0x0", inferenceModel: "qwen-local",
+      dbPath: "~/.automaton/state.db", walletAddress: "0x0", version: "0.2.1",
+    }, null, 2));
+    fs.writeFileSync(path.join(vieja, "wallet.json"), "{}");
+    fs.writeFileSync(path.join(vieja, "terry-secure-token"), "token-viejo");
+    // ~/.agenmotor: leftovers of an earlier migration (2-field config, no state.db).
+    fs.writeFileSync(path.join(nueva, "agenmotor.json"), JSON.stringify({ initialized: true, localMode: true }));
+    fs.writeFileSync(path.join(nueva, "config.json"), "{}");
+    fs.writeFileSync(path.join(nueva, "wallet.json"), "{}");
+    fs.writeFileSync(path.join(nueva, "terry-secure-token"), "token-distinto");
+    const before = snapshot(home);
+
+    expect(resolveAgenmotorHome(home)).toBe(vieja);
+    expect(expandHomePath("~/.agenmotor/state.db", home)).toBe(path.join(vieja, "state.db"));
+    vi.stubEnv("HOME", home);
+    vi.resetModules();
+    const { getConfigPath, loadConfig, resolvePath } = await import("../config.js");
+    expect(getConfigPath()).toBe(path.join(vieja, "automaton.json"));
+    const config = loadConfig();
+    expect(config?.name).toBe("perfil-en-uso");
+    expect(resolvePath(config!.dbPath)).toBe(path.resolve(path.join(vieja, "state.db")));
+    expect(snapshot(home)).toEqual(before);
+  });
+
+  it("las dos con state.db: se prefiere ~/.agenmotor", () => {
+    const home = tempHome();
+    fs.mkdirSync(path.join(home, ".automaton"));
+    fs.mkdirSync(path.join(home, ".agenmotor"));
+    fs.writeFileSync(path.join(home, ".automaton", "state.db"), "a");
+    fs.writeFileSync(path.join(home, ".agenmotor", "state.db"), "b");
+    expect(resolveAgenmotorHome(home)).toBe(path.join(home, ".agenmotor"));
+  });
+
+  it("solo ~/.agenmotor con state.db le gana a una ~/.automaton con config", () => {
+    const home = tempHome();
+    fs.mkdirSync(path.join(home, ".automaton"));
+    fs.mkdirSync(path.join(home, ".agenmotor"));
+    fs.writeFileSync(path.join(home, ".automaton", "automaton.json"), "{}");
+    fs.writeFileSync(path.join(home, ".agenmotor", "state.db"), "b");
+    expect(resolveAgenmotorHome(home)).toBe(path.join(home, ".agenmotor"));
   });
 
   it("ninguna con datos: se queda donde ya está la billetera", () => {

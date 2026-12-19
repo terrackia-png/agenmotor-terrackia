@@ -1,8 +1,9 @@
 /**
  * Agenmotor's data directory and config file, with the legacy names as fallback (MAESTRO section 15, PR B).
  *
- * Lookup order: ~/.agenmotor only when it holds data (state.db or a config file); otherwise the legacy
- * ~/.automaton when that one holds data; see resolveAgenmotorHome() for the case where neither does.
+ * Lookup order: the directory that holds state.db first (~/.agenmotor if both do); if neither does,
+ * ~/.agenmotor only when it holds a config file, otherwise the legacy ~/.automaton when that one does;
+ * see resolveAgenmotorHome() for the case where neither holds data.
  * An empty ~/.agenmotor never hides an existing profile. Nothing here moves, copies or deletes user data: planHomeMigration()
  * only lists what a migration would copy, and running a real migration needs a separate order.
  */
@@ -20,7 +21,8 @@ export function homeBase(env: NodeJS.ProcessEnv = process.env): string {
   return env.HOME || os.homedir();
 }
 
-const DATA_FILES = ["state.db", AGENMOTOR_CONFIG_FILENAME, LEGACY_CONFIG_FILENAME];
+export const STATE_DB_FILENAME = "state.db";
+const DATA_FILES = [STATE_DB_FILENAME, AGENMOTOR_CONFIG_FILENAME, LEGACY_CONFIG_FILENAME];
 
 /** A data directory holds data when it has state.db or a config file (agenmotor.json or automaton.json). */
 export function hasAgenmotorData(dir: string): boolean {
@@ -29,15 +31,19 @@ export function hasAgenmotorData(dir: string): boolean {
 
 /**
  * Data directory to use:
- * 1. ~/.agenmotor if it holds data (state.db or config);
- * 2. else the legacy ~/.automaton if it holds data;
- * 3. neither holds data: the directory that already has wallet.json, so no new wallet is generated
+ * 1. the directory that holds state.db (~/.agenmotor if both do): a config file alone never wins
+ *    over the directory that has the database;
+ * 2. neither holds state.db: ~/.agenmotor if it holds a config file;
+ * 3. else the legacy ~/.automaton if it holds a config file;
+ * 4. neither holds data: the directory that already has wallet.json, so no new wallet is generated
  *    (~/.agenmotor if both have one);
- * 4. else the legacy ~/.automaton if it exists; else ~/.agenmotor (fresh install).
+ * 5. else the legacy ~/.automaton if it exists; else ~/.agenmotor (fresh install).
  */
 export function resolveAgenmotorHome(home: string = homeBase()): string {
   const primary = path.join(home, AGENMOTOR_HOME_DIRNAME);
   const legacy = path.join(home, LEGACY_HOME_DIRNAME);
+  if (fs.existsSync(path.join(primary, STATE_DB_FILENAME))) return primary;
+  if (fs.existsSync(path.join(legacy, STATE_DB_FILENAME))) return legacy;
   if (hasAgenmotorData(primary)) return primary;
   if (hasAgenmotorData(legacy)) return legacy;
   if (fs.existsSync(path.join(primary, "wallet.json"))) return primary;
