@@ -68,7 +68,7 @@ describe("isProtectedFile", () => {
   });
 
   it("matches protected files with path prefix", () => {
-    expect(isProtectedFile("/home/user/.automaton/wallet.json")).toBe(true);
+    expect(isProtectedFile("/home/user/.agenmotor/wallet.json")).toBe(true);
     expect(isProtectedFile("/some/path/self-mod/code.ts")).toBe(true);
     expect(isProtectedFile("/some/path/agent/tools.ts")).toBe(true);
   });
@@ -88,6 +88,7 @@ describe("isProtectedFile", () => {
     expect(isProtectedFile("/some/path/skills/loader.js")).toBe(true);
     expect(isProtectedFile("/some/path/skills/registry.ts")).toBe(true);
     expect(isProtectedFile("/some/path/skills/registry.js")).toBe(true);
+    expect(isProtectedFile("/some/path/agenmotor.json")).toBe(true);
     expect(isProtectedFile("/some/path/automaton.json")).toBe(true);
     expect(isProtectedFile("/some/path/package.json")).toBe(true);
     expect(isProtectedFile("/some/path/SOUL.md")).toBe(true);
@@ -182,7 +183,15 @@ describe("path protection policy rules", () => {
       expect(result!.action).toBe("deny");
     });
 
-    it("denies read of automaton.json", () => {
+    it("denies read of agenmotor.json", () => {
+      const request = makeMockRequest("read_file", { path: "agenmotor.json" });
+      request.tool = makeMockTool("read_file");
+      const result = readSensitiveRule.evaluate(request);
+      expect(result).not.toBeNull();
+      expect(result!.action).toBe("deny");
+    });
+
+    it("denies read of the legacy automaton.json", () => {
       const request = makeMockRequest("read_file", { path: "automaton.json" });
       request.tool = makeMockTool("read_file");
       const result = readSensitiveRule.evaluate(request);

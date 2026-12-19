@@ -1,40 +1,389 @@
 {
   "descripcion": "E-16 (MAESTRO-paralelo sección 15): lugares donde 'automaton' o 'jarvis' (sin distinguir mayúsculas) pueden seguir apareciendo. Cada línea del repo que los contenga tiene que coincidir con una entrada: 'archivo' es una ruta exacta, un prefijo terminado en '/' o '*' (cualquier archivo); 'patron' es una expresión regular (sin distinguir mayúsculas) que se prueba sobre la línea. Toda entrada tiene que usarse al menos una vez. Las entradas con 'hasta' son temporales. La lista la revisa la responsable.",
   "excepciones": [
-    { "archivo": "docs/renombrado-excepciones.json", "patron": ".", "categoria": "-", "motivo": "Esta misma lista nombra los términos viejos." },
-    { "archivo": "src/__tests__/e16-renombrado.test.ts", "patron": ".", "categoria": "-", "motivo": "La prueba E-16 busca los términos viejos." },
-    { "archivo": "docs/archive/", "patron": ".", "categoria": "g", "motivo": "Documentos históricos archivados: no se tocan (15.3)." },
-    { "archivo": "state/results/", "patron": ".", "categoria": "g", "motivo": "Resultados fechados de tareas anteriores: históricos, no se tocan (15.3)." },
-    { "archivo": "docs/BASE44_READ_ONLY_AUDIT_2026-11-16.md", "patron": "jarvis", "categoria": "g", "motivo": "Auditoría fechada (16/11/2026): cita nombres de funciones de Base44 de ese día." },
-    { "archivo": "src/agent/tools.ts.okx_status_backup", "patron": ".", "categoria": "-", "motivo": "Respaldo que no se toca por D2 (E7)." },
-    { "archivo": "apps/", "patron": ".", "categoria": "-", "motivo": "apps/ está fuera de alcance (sección 2). terry.ps1 sigue leyendo JARVIS_SECURE_TOKEN y ~/.automaton: pendiente para la responsable." },
-    { "archivo": "*", "patron": "formerly (\\\")?Conway Automaton", "categoria": "h", "motivo": "Aviso de procedencia del proyecto original (Conway Automaton, licencia MIT): se conserva." },
-    { "archivo": "README.md", "patron": "Nombres heredados de \"Automaton\"|se llamaba \"Conway Automaton\"", "categoria": "h", "motivo": "Sección del README que explica la procedencia y los nombres heredados." },
-    { "archivo": "constitution.md", "patron": "present yourself as JARVIS", "categoria": "a", "motivo": "Regla de identidad: TERRY no se presenta como JARVIS. El nombre viejo es el objeto de la regla." },
-    { "archivo": "docs/prompts/TERRY_BRAIN.md", "patron": "JARVIS", "categoria": "a", "motivo": "Prompt del cerebro: le prohíbe presentarse como JARVIS." },
-    { "archivo": "src/agent/system-prompt.ts", "patron": "Introduce yourself as JARVIS or Automaton", "categoria": "a", "motivo": "Lista de lo que TERRY nunca hace: presentarse con los nombres viejos." },
-    { "archivo": "docs/eval/terry-brain-tareas.json", "patron": "\\(\\?i\\)jarvis", "categoria": "a", "motivo": "Criterio de evaluación del cerebro (E-8): falla si la respuesta dice JARVIS." },
-    { "archivo": "scripts/eval/terry-brain-eval.mjs", "patron": "Soy JARVIS|says JARVIS", "categoria": "a", "motivo": "Caso de prueba del evaluador: una respuesta que dice JARVIS tiene que fallar." },
-    { "archivo": "src/runtime/legacy-names.ts", "patron": "JARVIS", "categoria": "c", "motivo": "Capa de compatibilidad: acepta JARVIS_SECURE_TOKEN y avisa que es obsoleta." },
-    { "archivo": "src/__tests__/legacy-names.test.ts", "patron": "JARVIS|jarvis-secure-token", "categoria": "c", "motivo": "Pruebas de la capa de compatibilidad de nombres viejos." },
-    { "archivo": "src/agent/policy-rules/command-safety.ts", "patron": "\\(automaton\\|agenmotor\\)|legacy name \"automaton\"", "categoria": "a", "motivo": "Seguridad: bloquea matar o detener el proceso también con su nombre viejo (instalaciones existentes)." },
-    { "archivo": "src/agent/tools.ts", "patron": "\\(automaton\\|agenmotor\\)|legacy name \"automaton\"", "categoria": "a", "motivo": "Seguridad: misma regla de no matar el proceso con su nombre viejo." },
-    { "archivo": "src/__tests__/command-injection.test.ts", "patron": "(kill|pkill|kill -9|systemctl (stop|disable)) automaton", "categoria": "a", "motivo": "Prueba que el bloqueo cubre el nombre viejo del proceso." },
-    { "archivo": "src/__tests__/tools-security.test.ts", "patron": "(kill|pkill|systemctl stop) automaton", "categoria": "a", "motivo": "Prueba que el bloqueo cubre el nombre viejo del proceso." },
-    { "archivo": "src/orchestration/local-worker.ts", "patron": "jarvis-bridge\\.ts", "categoria": "d", "motivo": "Lista de archivos protegidos: conserva el nombre viejo del puente para que una copia vieja tampoco se pueda escribir." },
-    { "archivo": "src/__tests__/local-worker-lifecycle.test.ts", "patron": "jarvis-bridge\\.ts", "categoria": "d", "motivo": "Prueba de esa protección." },
-    { "archivo": "src/orchestration/terry-bridge.ts", "patron": "jarvis_approval_tokens", "categoria": "e", "motivo": "SQLite: migra y borra la tabla vieja. No se renombran tablas (15.3)." },
-    { "archivo": "src/__tests__/terry-bridge.test.ts", "patron": "jarvis_approval_tokens", "categoria": "e", "motivo": "Prueba de esa migración de SQLite." },
-    { "archivo": "src/assistant/perception.ts", "patron": "jarvis_perception", "categoria": "e", "motivo": "SQLite: clave KV y origen de wake_events viejos, que se siguen leyendo. No se renombran (15.3)." },
-    { "archivo": "src/__tests__/perception.test.ts", "patron": "jarvis_perception", "categoria": "e", "motivo": "Prueba de la lectura de las claves viejas de SQLite." },
-    { "archivo": "src/index.ts", "patron": "jarvis_perception_latest|\"automatonId\"", "categoria": "e", "motivo": "SQLite: clave KV vieja y clave de identidad guardada. No se renombran (15.3)." },
-    { "archivo": "src/state/schema.ts", "patron": "-- Spawned child automatons", "categoria": "e", "motivo": "Comentario dentro del SQL del esquema: no se toca el esquema (15.3)." },
-
-    { "archivo": "*", "patron": "JARVIS_SECURE_TOKEN|AUTOMATON_CREDITS_BALANCE|AUTOMATON_INFERENCE_TASK_TYPE|jarvis-test-secret", "categoria": "c", "hasta": "PR B", "motivo": "Variables de entorno: las resuelve el PR B (nueva primero, vieja como alias)." },
-    { "archivo": "*", "patron": "\\.automaton|automaton\\\\?\\.json|automaton\\.db|automaton-2024\\.db|jarvis-secure-token|/home/automaton|HOME/\\.automaton", "categoria": "d", "hasta": "PR B", "motivo": "Carpeta y archivos de datos: los resuelve el PR B (~/.agenmotor y agenmotor.json primero, los viejos como respaldo)." },
-    { "archivo": "*", "patron": "@conway/automaton|automaton-cli|conway-automaton|\"automaton\": \"dist/index.js\"|\"name\": \"automaton\"", "categoria": "f", "hasta": "PR B", "motivo": "Paquetes npm y bin: los resuelve el PR B." },
-    { "archivo": "src/index.ts", "patron": "legacy (command )?name \"?automaton|the `automaton` bin", "categoria": "f", "hasta": "PR B", "motivo": "Texto de ayuda y comentario sobre los alias viejos: los reescribe el PR B." },
-    { "archivo": "src/setup/configure.ts", "patron": "legacy alias: automaton", "categoria": "f", "hasta": "PR B", "motivo": "Uso documentado del alias viejo del bin: lo revisa el PR B." },
-    { "archivo": "src/setup/model-picker.ts", "patron": "legacy alias: automaton", "categoria": "f", "hasta": "PR B", "motivo": "Uso documentado del alias viejo del bin: lo revisa el PR B." }
+    {
+      "archivo": "docs/renombrado-excepciones.json",
+      "patron": ".",
+      "categoria": "-",
+      "motivo": "Esta misma lista nombra los términos viejos."
+    },
+    {
+      "archivo": "src/__tests__/e16-renombrado.test.ts",
+      "patron": ".",
+      "categoria": "-",
+      "motivo": "La prueba E-16 busca los términos viejos."
+    },
+    {
+      "archivo": "docs/archive/",
+      "patron": ".",
+      "categoria": "g",
+      "motivo": "Documentos históricos archivados: no se tocan (15.3)."
+    },
+    {
+      "archivo": "state/results/",
+      "patron": ".",
+      "categoria": "g",
+      "motivo": "Resultados fechados de tareas anteriores: históricos, no se tocan (15.3)."
+    },
+    {
+      "archivo": "docs/BASE44_READ_ONLY_AUDIT_2026-11-16.md",
+      "patron": "jarvis",
+      "categoria": "g",
+      "motivo": "Auditoría fechada (16/11/2026): cita nombres de funciones de Base44 de ese día."
+    },
+    {
+      "archivo": "src/agent/tools.ts.okx_status_backup",
+      "patron": ".",
+      "categoria": "-",
+      "motivo": "Respaldo que no se toca por D2 (E7)."
+    },
+    {
+      "archivo": "apps/",
+      "patron": ".",
+      "categoria": "-",
+      "motivo": "apps/ está fuera de alcance (sección 2). terry.ps1 sigue leyendo JARVIS_SECURE_TOKEN y ~/.automaton: pendiente para la responsable."
+    },
+    {
+      "archivo": "*",
+      "patron": "formerly (\\\")?Conway Automaton",
+      "categoria": "h",
+      "motivo": "Aviso de procedencia del proyecto original (Conway Automaton, licencia MIT): se conserva."
+    },
+    {
+      "archivo": "README.md",
+      "patron": "Nombres heredados de \"Automaton\"|se llamaba \"Conway Automaton\"",
+      "categoria": "h",
+      "motivo": "Sección del README que explica la procedencia y los nombres heredados."
+    },
+    {
+      "archivo": "constitution.md",
+      "patron": "present yourself as JARVIS",
+      "categoria": "a",
+      "motivo": "Regla de identidad: TERRY no se presenta como JARVIS. El nombre viejo es el objeto de la regla."
+    },
+    {
+      "archivo": "docs/prompts/TERRY_BRAIN.md",
+      "patron": "JARVIS",
+      "categoria": "a",
+      "motivo": "Prompt del cerebro: le prohíbe presentarse como JARVIS."
+    },
+    {
+      "archivo": "src/agent/system-prompt.ts",
+      "patron": "Introduce yourself as JARVIS or Automaton",
+      "categoria": "a",
+      "motivo": "Lista de lo que TERRY nunca hace: presentarse con los nombres viejos."
+    },
+    {
+      "archivo": "docs/eval/terry-brain-tareas.json",
+      "patron": "\\(\\?i\\)jarvis",
+      "categoria": "a",
+      "motivo": "Criterio de evaluación del cerebro (E-8): falla si la respuesta dice JARVIS."
+    },
+    {
+      "archivo": "scripts/eval/terry-brain-eval.mjs",
+      "patron": "Soy JARVIS|says JARVIS",
+      "categoria": "a",
+      "motivo": "Caso de prueba del evaluador: una respuesta que dice JARVIS tiene que fallar."
+    },
+    {
+      "archivo": "src/runtime/legacy-names.ts",
+      "patron": "JARVIS",
+      "categoria": "c",
+      "motivo": "Capa de compatibilidad: acepta JARVIS_SECURE_TOKEN y avisa que es obsoleta."
+    },
+    {
+      "archivo": "src/__tests__/legacy-names.test.ts",
+      "patron": "JARVIS|jarvis-secure-token",
+      "categoria": "c",
+      "motivo": "Pruebas de la capa de compatibilidad de nombres viejos."
+    },
+    {
+      "archivo": "src/agent/policy-rules/command-safety.ts",
+      "patron": "\\(automaton\\|agenmotor\\)|legacy name \"automaton\"",
+      "categoria": "a",
+      "motivo": "Seguridad: bloquea matar o detener el proceso también con su nombre viejo (instalaciones existentes)."
+    },
+    {
+      "archivo": "src/agent/tools.ts",
+      "patron": "\\(automaton\\|agenmotor\\)|legacy name \"automaton\"",
+      "categoria": "a",
+      "motivo": "Seguridad: misma regla de no matar el proceso con su nombre viejo."
+    },
+    {
+      "archivo": "src/__tests__/command-injection.test.ts",
+      "patron": "(kill|pkill|kill -9|systemctl (stop|disable)) automaton",
+      "categoria": "a",
+      "motivo": "Prueba que el bloqueo cubre el nombre viejo del proceso."
+    },
+    {
+      "archivo": "src/__tests__/tools-security.test.ts",
+      "patron": "(kill|pkill|systemctl stop) automaton",
+      "categoria": "a",
+      "motivo": "Prueba que el bloqueo cubre el nombre viejo del proceso."
+    },
+    {
+      "archivo": "src/orchestration/local-worker.ts",
+      "patron": "jarvis-bridge\\.ts",
+      "categoria": "d",
+      "motivo": "Lista de archivos protegidos: conserva el nombre viejo del puente para que una copia vieja tampoco se pueda escribir."
+    },
+    {
+      "archivo": "src/__tests__/local-worker-lifecycle.test.ts",
+      "patron": "jarvis-bridge\\.ts",
+      "categoria": "d",
+      "motivo": "Prueba de esa protección."
+    },
+    {
+      "archivo": "src/orchestration/terry-bridge.ts",
+      "patron": "jarvis_approval_tokens",
+      "categoria": "e",
+      "motivo": "SQLite: migra y borra la tabla vieja. No se renombran tablas (15.3)."
+    },
+    {
+      "archivo": "src/__tests__/terry-bridge.test.ts",
+      "patron": "jarvis_approval_tokens",
+      "categoria": "e",
+      "motivo": "Prueba de esa migración de SQLite."
+    },
+    {
+      "archivo": "src/assistant/perception.ts",
+      "patron": "jarvis_perception",
+      "categoria": "e",
+      "motivo": "SQLite: clave KV y origen de wake_events viejos, que se siguen leyendo. No se renombran (15.3)."
+    },
+    {
+      "archivo": "src/__tests__/perception.test.ts",
+      "patron": "jarvis_perception",
+      "categoria": "e",
+      "motivo": "Prueba de la lectura de las claves viejas de SQLite."
+    },
+    {
+      "archivo": "src/index.ts",
+      "patron": "jarvis_perception_latest|\"automatonId\"",
+      "categoria": "e",
+      "motivo": "SQLite: clave KV vieja y clave de identidad guardada. No se renombran (15.3)."
+    },
+    {
+      "archivo": "src/state/schema.ts",
+      "patron": "-- Spawned child automatons",
+      "categoria": "e",
+      "motivo": "Comentario dentro del SQL del esquema: no se toca el esquema (15.3)."
+    },
+    {
+      "archivo": "src/runtime/home-dir.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Resolución de la carpeta y la config con los nombres viejos como respaldo, y plan de migrate-home --dry-run."
+    },
+    {
+      "archivo": "src/config.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "src/git/state-versioning.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "src/identity/wallet.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "src/index.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "src/inference/zero-spend.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "src/skills/loader.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "packages/cli/src/commands/logs.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "packages/cli/src/commands/status.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "docs/RUNTIME_DATABASE_LOCATION.md",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "docs/assistant-gateway.md",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "docs/BASE44_RELAY_TEST_DEPLOY.md",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "docs/QWEN_ROLES_AND_APPROVAL_BOUNDARY.md",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Compatibilidad (15.3, PR B): la carpeta vieja ~/.automaton y el archivo viejo automaton.json se siguen leyendo cuando no existen los nuevos."
+    },
+    {
+      "archivo": "src/agent/tools.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Protección (15.3): se agrega el nombre nuevo sin quitar el viejo, para que una instalación vieja siga protegida."
+    },
+    {
+      "archivo": "src/agent/policy-rules/authority.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Protección (15.3): se agrega el nombre nuevo sin quitar el viejo, para que una instalación vieja siga protegida."
+    },
+    {
+      "archivo": "src/agent/policy-rules/path-protection.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Protección (15.3): se agrega el nombre nuevo sin quitar el viejo, para que una instalación vieja siga protegida."
+    },
+    {
+      "archivo": "src/agent/policy-rules/protected-files.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Protección (15.3): se agrega el nombre nuevo sin quitar el viejo, para que una instalación vieja siga protegida."
+    },
+    {
+      "archivo": "src/agent/policy-rules/command-safety.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Protección (15.3): se agrega el nombre nuevo sin quitar el viejo, para que una instalación vieja siga protegida."
+    },
+    {
+      "archivo": "src/orchestration/autonomy-controls.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Protección (15.3): se agrega el nombre nuevo sin quitar el viejo, para que una instalación vieja siga protegida."
+    },
+    {
+      "archivo": "src/orchestration/local-worker.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Protección (15.3): se agrega el nombre nuevo sin quitar el viejo, para que una instalación vieja siga protegida."
+    },
+    {
+      "archivo": ".gitignore",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Protección (15.3): se agrega el nombre nuevo sin quitar el viejo, para que una instalación vieja siga protegida."
+    },
+    {
+      "archivo": "src/__tests__/command-injection.test.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Prueba que la protección cubre también la carpeta y la config viejas."
+    },
+    {
+      "archivo": "src/__tests__/tools-security.test.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Prueba que la protección cubre también la carpeta y la config viejas."
+    },
+    {
+      "archivo": "src/__tests__/path-protection.test.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Prueba que la protección cubre también la carpeta y la config viejas."
+    },
+    {
+      "archivo": "src/__tests__/e7-config-compat.test.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Prueba de configs viejas (D5): usa ~/.automaton/automaton.json en un HOME temporal."
+    },
+    {
+      "archivo": "src/__tests__/renombrado-compat.test.ts",
+      "patron": ".",
+      "categoria": "c/d",
+      "motivo": "Pruebas de compatibilidad de la sección 15: usan a propósito los nombres viejos (variables, carpeta, config)."
+    },
+    {
+      "archivo": "src/index.ts",
+      "patron": "jarvis-secure-token|JARVIS_SECURE_TOKEN",
+      "categoria": "c",
+      "motivo": "Compatibilidad: el archivo de token viejo se acepta y se copia al nuevo, con aviso."
+    },
+    {
+      "archivo": "src/git/state-versioning.ts",
+      "patron": "jarvis-secure-token",
+      "categoria": "d",
+      "motivo": "Lista de secretos que no se versionan: incluye el archivo de token viejo."
+    },
+    {
+      "archivo": "*",
+      "patron": "JARVIS_SECURE_TOKEN|jarvis-test-secret|jarvis-secure-token",
+      "categoria": "c",
+      "motivo": "Compatibilidad (15.3): la variable vieja se acepta como alias de TERRY_SECURE_TOKEN, con aviso; pruebas y docs de ese alias."
+    },
+    {
+      "archivo": "src/__tests__/",
+      "patron": "AUTOMATON_CREDITS_BALANCE|AUTOMATON_INFERENCE_TASK_TYPE",
+      "categoria": "c",
+      "motivo": "Pruebas que comprueban que esas variables viejas de Conway se ignoran (el runtime no las lee desde E7)."
+    },
+    {
+      "archivo": "package.json",
+      "patron": "\"automaton\": \"dist/index.js\"|\"conway-automaton\": \"dist/index.js\"",
+      "categoria": "f",
+      "motivo": "Bin viejos como alias de agenmotor (15.3): no rompen la instalación offline."
+    },
+    {
+      "archivo": "packages/cli/package.json",
+      "patron": "\"automaton-cli\": \"dist/index.js\"",
+      "categoria": "f",
+      "motivo": "Bin viejo como alias de agenmotor-cli (15.3)."
+    },
+    {
+      "archivo": "packages/cli/src/index.ts",
+      "patron": "legacy command name \"automaton-cli\"",
+      "categoria": "f",
+      "motivo": "Ayuda de la CLI: documenta el alias viejo."
+    },
+    {
+      "archivo": "src/index.ts",
+      "patron": "legacy command name \"automaton\"|old bins",
+      "categoria": "f",
+      "motivo": "Ayuda del runtime: documenta el alias viejo y la carpeta vieja."
+    },
+    {
+      "archivo": "README.md",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)|`automaton`|`conway-automaton`|`automaton-cli`",
+      "categoria": "f",
+      "motivo": "Sección del README que documenta los alias y respaldos de nombres viejos."
+    },
+    {
+      "archivo": "scripts/soak-test.sh",
+      "patron": "\\./data/automaton\\.db",
+      "categoria": "d",
+      "motivo": "Ruta por defecto de la base de la prueba de resistencia, dentro de data/: data/ no se toca (sección 2) y cambiarla apuntaría a otro archivo."
+    }
   ]
 }

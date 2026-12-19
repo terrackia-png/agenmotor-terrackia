@@ -76,7 +76,7 @@ function localExec(command: string, timeoutMs: number, signal?: AbortSignal, env
 }
 
 const PROTECTED_WORKSPACE_WRITE_NAMES = new Set([
-  ".env", ".npmrc", ".netrc", ".pypirc", "wallet.json", "automaton.json", "config.json",
+  ".env", ".npmrc", ".netrc", ".pypirc", "wallet.json", "agenmotor.json", "automaton.json", "config.json",
   "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json", "secrets.json", "state.db",
   "constitution.md", "soul.md", "injection-defense.ts", "policy-engine.ts",
   "tool-authorization.ts", "audit-log.ts", "tools.ts", "local-mode.ts",
@@ -85,7 +85,7 @@ const PROTECTED_WORKSPACE_WRITE_NAMES = new Set([
   ".pnpmfile.cjs", "pnpmfile.cjs", "pnpm-workspace.yaml",
 ]);
 const PROTECTED_WORKSPACE_WRITE_DIRECTORIES = new Set([
-  ".git", ".automaton", ".github", ".ssh", ".gnupg", "secrets", "credentials",
+  ".git", ".agenmotor", ".automaton", ".github", ".ssh", ".gnupg", "secrets", "credentials",
   "policy-rules", "policy-engine", "injection-defense", "self-mod",
   "node_modules", ".pnpm", "dist", "build", "vendor",
 ]);
@@ -332,9 +332,9 @@ async function localReadFile(filePath: string): Promise<string> {
     }
     const segments = relative.split(path.sep).map((part) => part.toLowerCase());
     const basename = segments[segments.length - 1] || "";
-    if (segments.some((part) => [".git", ".automaton", ".ssh", ".gnupg", "secrets", "credentials"].includes(part))
+    if (segments.some((part) => [".git", ".agenmotor", ".automaton", ".ssh", ".gnupg", "secrets", "credentials"].includes(part))
       || basename === ".env" || basename.startsWith(".env.")
-      || [".npmrc", ".netrc", ".pypirc", "wallet.json", "automaton.json", "config.json",
+      || [".npmrc", ".netrc", ".pypirc", "wallet.json", "agenmotor.json", "automaton.json", "config.json",
         "state.db", "state.db-wal", "state.db-shm", "id_rsa", "id_ed25519", "id_ecdsa",
         "credentials.json", "secrets.json"].includes(basename)
       || basename.startsWith("private-key")

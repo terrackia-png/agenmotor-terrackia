@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * E-9 (E3.5): zero spend. Starts the built runtime (dist/index.js --run-local) with a temporary
- * profile (HOME/USERPROFILE point to a temp dir; the real ~/.automaton is never touched) and checks:
+ * profile (HOME/USERPROFILE point to a temp dir; the real data directory is never touched) and checks:
  *   A. clean profile: starts, brain-local, only TERRY's brain is configured;
  *   B. inference-providers.json with an enabled paid provider: refuses to start (exit 1);
- *   C. automaton.json with a paid API key: refuses to start (exit 1), the key is not printed;
+ *   C. agenmotor.json with a paid API key: refuses to start (exit 1), the key is not printed;
  *   D. paid API keys only in the environment: starts, warns with the NAMES only, values never printed;
  *   E. a provider renamed but pointing at a paid host: refuses to start.
  * No brain server is needed: the brain points at a closed loopback port (the runtime only warns).
@@ -38,7 +38,7 @@ const STRIP = ["QWEN_MODEL", "QWEN_BASE_URL", "QWEN_API_KEY", "TERRY_BRAIN_MODEL
 
 function makeProfile() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "terrackia-e9-"));
-  fs.mkdirSync(path.join(home, ".automaton"), { recursive: true });
+  fs.mkdirSync(path.join(home, ".agenmotor"), { recursive: true });
   return home;
 }
 
@@ -82,21 +82,21 @@ try {
   // B. paid provider enabled in inference-providers.json
   {
     const home = makeProfile(); homes.push(home);
-    fs.writeFileSync(path.join(home, ".automaton", "inference-providers.json"),
+    fs.writeFileSync(path.join(home, ".agenmotor", "inference-providers.json"),
       JSON.stringify({ providers: [{ id: "openai", enabled: true, models: [{ id: "gpt-4.1-mini", tier: "fast" }] }] }));
     const r = await run(home);
     for (const m of messages(r.out)) console.log(`   ${m}`);
     check("B enabled paid provider => refuses to start (exit 1)", r.exitCode === 1, `exit=${r.exitCode}`);
     check("B message names the provider and zero spend", /Zero spend: paid providers are refused.*'openai' is a paid API/.test(r.out));
   }
-  // C. paid API keys stored in automaton.json
+  // C. paid API keys stored in agenmotor.json
   {
     const home = makeProfile(); homes.push(home);
-    fs.writeFileSync(path.join(home, ".automaton", "automaton.json"),
+    fs.writeFileSync(path.join(home, ".agenmotor", "agenmotor.json"),
       JSON.stringify({ name: "e9", openaiApiKey: FAKE_OPENAI, anthropicApiKey: FAKE_ANTHROPIC }));
     const r = await run(home);
     for (const m of messages(r.out)) console.log(`   ${m}`);
-    check("C paid key in automaton.json => refuses to start (exit 1)", r.exitCode === 1, `exit=${r.exitCode}`);
+    check("C paid key in agenmotor.json => refuses to start (exit 1)", r.exitCode === 1, `exit=${r.exitCode}`);
     check("C message names openaiApiKey and anthropicApiKey", /'openaiApiKey' is set/.test(r.out) && /'anthropicApiKey' is set/.test(r.out));
     check("C key values never printed", !r.out.includes(FAKE_OPENAI) && !r.out.includes(FAKE_ANTHROPIC));
   }
@@ -112,7 +112,7 @@ try {
   // E. renamed provider pointing at a paid host
   {
     const home = makeProfile(); homes.push(home);
-    fs.writeFileSync(path.join(home, ".automaton", "inference-providers.json"), JSON.stringify({ providers: [{
+    fs.writeFileSync(path.join(home, ".agenmotor", "inference-providers.json"), JSON.stringify({ providers: [{
       id: "free-llm", enabled: true, baseUrl: "https://openrouter.ai/api/v1", apiKeyEnvVar: "X",
       models: [{ id: "m", tier: "fast", costPerInputToken: 0, costPerOutputToken: 0 }],
     }] }));

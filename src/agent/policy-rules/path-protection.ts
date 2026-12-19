@@ -15,6 +15,7 @@ const SENSITIVE_READ_PATTERNS: string[] = [
   "wallet.json",
   "config.json",
   ".env",
+  "agenmotor.json",
   "automaton.json",
 ];
 

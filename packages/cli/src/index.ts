@@ -3,7 +3,7 @@
  * Agenmotor CLI (formerly "Conway Automaton CLI")
  *
  * Creator-facing CLI for inspecting the local Agenmotor runtime.
- * Usage: agenmotor-cli <command> [args]  (legacy alias: automaton-cli)
+ * Usage: agenmotor-cli <command> [args]  (the old CLI name still works as an alias)
  */
 
 const args = process.argv.slice(2);

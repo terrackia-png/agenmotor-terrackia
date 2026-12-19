@@ -1,7 +1,7 @@
 /**
  * Skills Loader
  *
- * Discovers and loads SKILL.md files from ~/.automaton/skills/
+ * Discovers and loads SKILL.md files from ~/.agenmotor/skills/ (or the legacy ~/.automaton/skills/)
  * Each skill is a directory containing a SKILL.md file with
  * YAML frontmatter + Markdown instructions.
  */
@@ -11,6 +11,7 @@ import fs from "fs";
 import path from "path";
 import type { Skill, AgenmotorDatabase } from "../types.js";
 import { parseSkillMd } from "./format.js";
+import { expandHomePath } from "../runtime/home-dir.js";
 import { sanitizeInput } from "../agent/injection-defense.js";
 import { createLogger } from "../observability/logger.js";
 
@@ -185,8 +186,5 @@ export function getActiveSkillInstructions(skills: Skill[]): string {
 }
 
 function resolveHome(p: string): string {
-  if (p.startsWith("~")) {
-    return path.join(process.env.HOME || "/root", p.slice(1));
-  }
-  return p;
+  return expandHomePath(p, process.env.HOME || "/root");
 }

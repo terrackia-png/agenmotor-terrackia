@@ -110,7 +110,7 @@ describe("Agent Loop", () => {
   it("dangerous shell commands cannot execute without human approval", async () => {
     const inference = new MockInferenceClient([
       toolCallResponse([
-        { name: "exec", arguments: { command: "rm -rf ~/.automaton" } },
+        { name: "exec", arguments: { command: "rm -rf ~/.agenmotor" } },
       ]),
       noToolResponse("OK."),
     ]);

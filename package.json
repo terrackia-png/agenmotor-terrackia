@@ -1,5 +1,5 @@
 {
-  "name": "@conway/automaton",
+  "name": "@terrackia/agenmotor",
   "version": "0.2.1",
   "description": "Agenmotor - runtime that executes TERRY's tasks (formerly Conway Automaton)",
   "type": "module",

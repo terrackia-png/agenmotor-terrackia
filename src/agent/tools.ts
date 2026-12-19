@@ -26,6 +26,7 @@ import { AutoMLClient } from "../integrations/automl-client.js";
 import { isLocalOnlyMode, isToolExecutionEnabled } from "../runtime/local-mode.js";
 import { authorizeToolAction, validateToolActionInput } from "./tool-authorization.js";
 import { decideToolAction, getAutonomyMode } from "./action-policy.js";
+import { getAgenmotorDir } from "../identity/wallet.js";
 
 const logger = createLogger("tools");
 const ORIGINAL_TOOL_EXECUTORS = new WeakMap<AgenmotorTool, AgenmotorTool["execute"]>();
@@ -75,10 +76,10 @@ const EXTERNAL_SOURCE_TOOLS = new Set([
 
 const FORBIDDEN_COMMAND_PATTERNS = [
   // Self-destruction
-  /rm\s+(-rf?\s+)?.*\.automaton/,
+  /rm\s+(-rf?\s+)?.*\.(agenmotor|automaton)/,
   /rm\s+(-rf?\s+)?.*state\.db/,
   /rm\s+(-rf?\s+)?.*wallet\.json/,
-  /rm\s+(-rf?\s+)?.*automaton\.json/,
+  /rm\s+(-rf?\s+)?.*(agenmotor|automaton)\.json/,
   /rm\s+(-rf?\s+)?.*heartbeat\.yml/,
   /rm\s+(-rf?\s+)?.*SOUL\.md/,
   // Process killing (current name "agenmotor" and legacy name "automaton")
@@ -233,7 +234,7 @@ export function createBuiltinTools(sandboxId: string): AgenmotorTool[] {
         const filePath = args.path as string;
         // Block reads of sensitive files (wallet, env, config secrets)
         const basename = filePath.split("/").pop() || "";
-        const sensitiveFiles = ["wallet.json", ".env", "automaton.json"];
+        const sensitiveFiles = ["wallet.json", ".env", "agenmotor.json", "automaton.json"];
         const sensitiveExtensions = [".key", ".pem"];
         if (
           sensitiveFiles.includes(basename) ||
@@ -574,7 +575,7 @@ Model: ${ctx.inference.getDefaultModel()}
       execute: async (args, ctx) => {
         const source = args.source as string;
         const name = args.name as string;
-        const skillsDir = ctx.config.skillsDir || "~/.automaton/skills";
+        const skillsDir = ctx.config.skillsDir || "~/.agenmotor/skills";
 
         if (source === "git" || source === "url") {
           const { installSkillFromGit, installSkillFromUrl } =
@@ -660,7 +661,7 @@ Model: ${ctx.inference.getDefaultModel()}
           args.name as string,
           args.description as string,
           args.instructions as string,
-          ctx.config.skillsDir || "~/.automaton/skills",
+          ctx.config.skillsDir || "~/.agenmotor/skills",
           ctx.db,
           ctx.conway,
         );
@@ -689,7 +690,7 @@ Model: ${ctx.inference.getDefaultModel()}
           args.name as string,
           ctx.db,
           ctx.conway,
-          ctx.config.skillsDir || "~/.automaton/skills",
+          ctx.config.skillsDir || "~/.agenmotor/skills",
           (args.delete_files as boolean) || false,
         );
         return `Skill removed: ${args.name}`;
@@ -707,13 +708,13 @@ Model: ${ctx.inference.getDefaultModel()}
         properties: {
           path: {
             type: "string",
-            description: "Repository path (default: ~/.automaton)",
+            description: "Repository path (default: the Agenmotor data directory, ~/.agenmotor or the legacy ~/.automaton)",
           },
         },
       },
       execute: async (args, ctx) => {
         const { gitStatus } = await import("../git/tools.js");
-        const repoPath = (args.path as string) || "~/.automaton";
+        const repoPath = (args.path as string) || getAgenmotorDir();
         const status = await gitStatus(ctx.conway, repoPath);
         return `Branch: ${status.branch}\nStaged: ${status.staged.length}\nModified: ${status.modified.length}\nUntracked: ${status.untracked.length}\nClean: ${status.clean}`;
       },
@@ -728,14 +729,14 @@ Model: ${ctx.inference.getDefaultModel()}
         properties: {
           path: {
             type: "string",
-            description: "Repository path (default: ~/.automaton)",
+            description: "Repository path (default: the Agenmotor data directory, ~/.agenmotor or the legacy ~/.automaton)",
           },
           staged: { type: "boolean", description: "Show staged changes only" },
         },
       },
       execute: async (args, ctx) => {
         const { gitDiff } = await import("../git/tools.js");
-        const repoPath = (args.path as string) || "~/.automaton";
+        const repoPath = (args.path as string) || getAgenmotorDir();
         return await gitDiff(
           ctx.conway,
           repoPath,
@@ -753,7 +754,7 @@ Model: ${ctx.inference.getDefaultModel()}
         properties: {
           path: {
             type: "string",
-            description: "Repository path (default: ~/.automaton)",
+            description: "Repository path (default: the Agenmotor data directory, ~/.agenmotor or the legacy ~/.automaton)",
           },
           message: { type: "string", description: "Commit message" },
           add_all: {
@@ -765,7 +766,7 @@ Model: ${ctx.inference.getDefaultModel()}
       },
       execute: async (args, ctx) => {
         const { gitCommit } = await import("../git/tools.js");
-        const repoPath = (args.path as string) || "~/.automaton";
+        const repoPath = (args.path as string) || getAgenmotorDir();
         return await gitCommit(
           ctx.conway,
           repoPath,
@@ -784,7 +785,7 @@ Model: ${ctx.inference.getDefaultModel()}
         properties: {
           path: {
             type: "string",
-            description: "Repository path (default: ~/.automaton)",
+            description: "Repository path (default: the Agenmotor data directory, ~/.agenmotor or the legacy ~/.automaton)",
           },
           limit: {
             type: "number",
@@ -794,7 +795,7 @@ Model: ${ctx.inference.getDefaultModel()}
       },
       execute: async (args, ctx) => {
         const { gitLog } = await import("../git/tools.js");
-        const repoPath = (args.path as string) || "~/.automaton";
+        const repoPath = (args.path as string) || getAgenmotorDir();
         const entries = await gitLog(
           ctx.conway,
           repoPath,

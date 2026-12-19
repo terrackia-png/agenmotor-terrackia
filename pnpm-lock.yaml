@@ -74,7 +74,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@conway/automaton':
+      '@terrackia/agenmotor':
         specifier: workspace:*
         version: link:../..
       chalk:

@@ -4,7 +4,7 @@
  * Presents a numbered list of available models and lets the user
  * pick one to set as the active inference model.
  *
- * Usage: agenmotor --pick-model  (legacy alias: automaton --pick-model)
+ * Usage: agenmotor --pick-model  (the old bin name still works as an alias)
  */
 
 import chalk from "chalk";

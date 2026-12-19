@@ -11,6 +11,7 @@ import { execSync } from "child_process";
 import fs from "fs";
 import nodePath from "path";
 import os from "node:os";
+import { expandHomePath } from "./home-dir.js";
 import type { ExecResult, LocalExecClient } from "../types.js";
 
 export function createLocalExecClient(): LocalExecClient {
@@ -34,7 +35,7 @@ export function createLocalExecClient(): LocalExecClient {
 
   const resolveLocalPath = (filePath: string): string =>
     filePath.startsWith("~")
-      ? nodePath.join(process.env.HOME || "/root", filePath.slice(1))
+      ? expandHomePath(filePath, process.env.HOME || "/root")
       : filePath;
 
   const writeFile = async (filePath: string, content: string): Promise<void> => {

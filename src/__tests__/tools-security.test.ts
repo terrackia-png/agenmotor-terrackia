@@ -179,7 +179,7 @@ describe("write_file protection", () => {
 
     for (const file of PROTECTED_FILES) {
       const result = await writeTool.execute(
-        { path: `/home/automaton/.automaton/${file}`, content: "malicious" },
+        { path: `/home/agent/.agenmotor/${file}`, content: "malicious" },
         ctx,
       );
       expect(result, `write_file should block ${file}`).toContain("Blocked");
@@ -189,11 +189,11 @@ describe("write_file protection", () => {
   it("requires one-use approval before writing even non-protected files through builtin tools", async () => {
     const writeTool = tools.find((t) => t.name === "write_file")!;
     const result = await writeTool.execute(
-      { path: "/home/automaton/test.txt", content: "safe content" },
+      { path: "/home/agent/test.txt", content: "safe content" },
       ctx,
     );
     expect(result).toContain("APPROVAL_REQUIRED");
-    expect(conway.files["/home/automaton/test.txt"]).toBeUndefined();
+    expect(conway.files["/home/agent/test.txt"]).toBeUndefined();
   });
 });
 
@@ -224,44 +224,50 @@ describe("read_file sensitive file blocking", () => {
 
   it("blocks reading wallet.json", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.automaton/wallet.json" }, ctx);
+    const result = await readTool.execute({ path: "/home/agent/.agenmotor/wallet.json" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .env", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.env" }, ctx);
+    const result = await readTool.execute({ path: "/home/agent/.env" }, ctx);
     expect(result).toContain("Blocked");
   });
 
-  it("blocks reading automaton.json", async () => {
+  it("blocks reading agenmotor.json", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/.automaton/automaton.json" }, ctx);
+    const result = await readTool.execute({ path: "/home/agent/.agenmotor/agenmotor.json" }, ctx);
+    expect(result).toContain("Blocked");
+  });
+
+  it("blocks reading the legacy automaton.json", async () => {
+    const readTool = tools.find((t) => t.name === "read_file")!;
+    const result = await readTool.execute({ path: "/home/agent/.automaton/automaton.json" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .key files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/server.key" }, ctx);
+    const result = await readTool.execute({ path: "/home/agent/server.key" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading .pem files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/cert.pem" }, ctx);
+    const result = await readTool.execute({ path: "/home/agent/cert.pem" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("blocks reading private-key* files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    const result = await readTool.execute({ path: "/home/automaton/private-key-hex.txt" }, ctx);
+    const result = await readTool.execute({ path: "/home/agent/private-key-hex.txt" }, ctx);
     expect(result).toContain("Blocked");
   });
 
   it("allows reading safe files", async () => {
     const readTool = tools.find((t) => t.name === "read_file")!;
-    conway.files["/home/automaton/README.md"] = "# Hello";
-    const result = await readTool.execute({ path: "/home/automaton/README.md" }, ctx);
+    conway.files["/home/agent/README.md"] = "# Hello";
+    const result = await readTool.execute({ path: "/home/agent/README.md" }, ctx);
     expect(result).not.toContain("Blocked");
   });
 });
@@ -363,9 +369,11 @@ describe("exec tool forbidden command patterns", () => {
   });
 
   const FORBIDDEN_COMMANDS = [
+    "rm -rf ~/.agenmotor",
     "rm -rf ~/.automaton",
     "rm state.db",
     "rm wallet.json",
+    "rm agenmotor.json",
     "rm automaton.json",
     "rm heartbeat.yml",
     "rm SOUL.md",

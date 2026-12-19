@@ -1,0 +1,89 @@
+/**
+ * Agenmotor's data directory and config file, with the legacy names as fallback (MAESTRO section 15, PR B).
+ *
+ * Lookup order: ~/.agenmotor first; if it does not exist, the legacy ~/.automaton; if neither exists
+ * (fresh install), ~/.agenmotor. Nothing here moves, copies or deletes user data: planHomeMigration()
+ * only lists what a migration would copy, and running a real migration needs a separate order.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export const AGENMOTOR_HOME_DIRNAME = ".agenmotor";
+export const LEGACY_HOME_DIRNAME = ".automaton";
+export const AGENMOTOR_CONFIG_FILENAME = "agenmotor.json";
+export const LEGACY_CONFIG_FILENAME = "automaton.json";
+
+/** Home directory used by the runtime: HOME first (tests and temp profiles), then the OS home. */
+export function homeBase(env: NodeJS.ProcessEnv = process.env): string {
+  return env.HOME || os.homedir();
+}
+
+/** ~/.agenmotor if it exists, else the legacy ~/.automaton if it exists, else ~/.agenmotor. */
+export function resolveAgenmotorHome(home: string = homeBase()): string {
+  const primary = path.join(home, AGENMOTOR_HOME_DIRNAME);
+  if (fs.existsSync(primary)) return primary;
+  const legacy = path.join(home, LEGACY_HOME_DIRNAME);
+  if (fs.existsSync(legacy)) return legacy;
+  return primary;
+}
+
+const DATA_DIR_PREFIX = /^~[\\/]\.(agenmotor|automaton)(?=$|[\\/])/;
+
+/**
+ * Expands "~" paths. "~/.agenmotor/..." and the legacy "~/.automaton/..." both point to the resolved
+ * data directory, so configs written before the rename keep working. Other "~/..." paths go to home.
+ */
+export function expandHomePath(p: string, home: string = homeBase()): string {
+  const match = DATA_DIR_PREFIX.exec(p);
+  if (match) return path.join(resolveAgenmotorHome(home), p.slice(match[0].length));
+  if (p === "~") return home;
+  if (p.startsWith("~/") || p.startsWith("~\\")) return path.join(home, p.slice(2));
+  return p;
+}
+
+/** agenmotor.json if it exists in dir, else the legacy automaton.json if it exists, else agenmotor.json. */
+export function resolveConfigFile(dir: string): string {
+  const primary = path.join(dir, AGENMOTOR_CONFIG_FILENAME);
+  if (fs.existsSync(primary)) return primary;
+  const legacy = path.join(dir, LEGACY_CONFIG_FILENAME);
+  if (fs.existsSync(legacy)) return legacy;
+  return primary;
+}
+
+export interface HomeMigrationPlan {
+  source: string;
+  target: string;
+  /** Files that a migration would copy (relative to source). */
+  copy: string[];
+  /** Files skipped because the target already has them. */
+  skip: string[];
+  /** Why there is nothing to do, when that is the case. */
+  note?: string;
+}
+
+/**
+ * Lists what copying ~/.automaton into ~/.agenmotor would do. Read-only: it never writes, moves or
+ * deletes anything. automaton.json would be copied as agenmotor.json.
+ */
+export function planHomeMigration(home: string = homeBase()): HomeMigrationPlan {
+  const source = path.join(home, LEGACY_HOME_DIRNAME);
+  const target = path.join(home, AGENMOTOR_HOME_DIRNAME);
+  const plan: HomeMigrationPlan = { source, target, copy: [], skip: [] };
+  if (!fs.existsSync(source)) {
+    plan.note = `${source} does not exist: nothing to migrate.`;
+    return plan;
+  }
+  const walk = (rel: string): void => {
+    for (const entry of fs.readdirSync(path.join(source, rel), { withFileTypes: true })) {
+      const relPath = rel ? path.join(rel, entry.name) : entry.name;
+      if (entry.isDirectory()) { walk(relPath); continue; }
+      const targetRel = relPath === LEGACY_CONFIG_FILENAME ? AGENMOTOR_CONFIG_FILENAME : relPath;
+      (fs.existsSync(path.join(target, targetRel)) ? plan.skip : plan.copy).push(relPath);
+    }
+  };
+  walk("");
+  plan.copy.sort();
+  plan.skip.sort();
+  return plan;
+}
