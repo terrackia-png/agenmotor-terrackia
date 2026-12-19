@@ -16,7 +16,7 @@ import path from "path";
 import os from "os";
 import fs from "fs";
 import type {
-  AutomatonTool,
+  AgenmotorTool,
   PolicyRule,
   PolicyRequest,
   PolicyRuleResult,
@@ -96,7 +96,7 @@ function createMockSpendTracker(overrides: Partial<SpendTrackerInterface> = {}):
   };
 }
 
-function createMockTool(overrides: Partial<AutomatonTool> = {}): AutomatonTool {
+function createMockTool(overrides: Partial<AgenmotorTool> = {}): AgenmotorTool {
   return {
     name: "test_tool",
     description: "A test tool",
@@ -119,7 +119,7 @@ function createMockContext(rawDb?: Database.Database): ToolContext {
 }
 
 function createRequest(
-  tool: AutomatonTool,
+  tool: AgenmotorTool,
   args: Record<string, unknown>,
   inputSource: InputSource | undefined,
   rawDb?: Database.Database,

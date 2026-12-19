@@ -15,7 +15,7 @@ import {
   createTestDb,
   createTestIdentity,
 } from "./mocks.js";
-import type { AutomatonTool, ToolContext } from "../types.js";
+import type { AgenmotorTool, ToolContext } from "../types.js";
 
 vi.mock("../registry/erc8004.js", () => ({
   queryAgent: vi.fn(),
@@ -43,7 +43,7 @@ async function rawPredict(data: unknown): Promise<{ status: number; body: unknow
 }
 
 describe.skipIf(!REAL)("E-17 contra el servicio AutoML real (AUTOML_REAL=1)", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
   let ctx: ToolContext;
 
   beforeEach(() => {

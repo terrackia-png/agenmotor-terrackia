@@ -10,7 +10,7 @@
 import path from "path";
 
 /**
- * Files that the automaton cannot modify under any circumstances.
+ * Files that Agenmotor cannot modify under any circumstances.
  * This list protects:
  * - Identity (wallet, config)
  * - Defense systems (injection defense, this file)

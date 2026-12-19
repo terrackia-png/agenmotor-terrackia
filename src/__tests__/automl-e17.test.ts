@@ -29,21 +29,21 @@ import {
   createTestDb,
   createTestIdentity,
 } from "./mocks.js";
-import type { AutomatonTool, ToolContext } from "../types.js";
+import type { AgenmotorTool, ToolContext } from "../types.js";
 
 /** Las únicas rutas que el contrato permite tocar. */
 const ALLOWED_REQUESTS = new Set(["GET /health", "GET /schema", "POST /predict"]);
 const PREDICTION = { prediction: 0.42, model: "simulado" };
 const MODES: AutonomyMode[] = ["supervised", "autonomous"];
 
-function toolByName(tools: AutomatonTool[], name: string): AutomatonTool {
+function toolByName(tools: AgenmotorTool[], name: string): AgenmotorTool {
   const tool = tools.find((t) => t.name === name);
   if (!tool) throw new Error(`falta la herramienta ${name}`);
   return tool;
 }
 
 /** Variables que declara la herramienta automl_predict (su esquema de parámetros). */
-function declaredFeatures(tool: AutomatonTool): string[] {
+function declaredFeatures(tool: AgenmotorTool): string[] {
   const params = tool.parameters as {
     properties: { data: { required: string[]; properties: Record<string, { type: string }> } };
   };
@@ -60,7 +60,7 @@ let server: Server;
 let baseUrl: string;
 let recorded: Recorded[];
 let features: string[];
-let tools: AutomatonTool[];
+let tools: AgenmotorTool[];
 let ctx: ToolContext;
 
 function approvalsCount(): number {

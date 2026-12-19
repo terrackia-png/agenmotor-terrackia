@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantGateway } from "../assistant/gateway.js";
-import type { AutomatonDatabase } from "../types.js";
+import type { AgenmotorDatabase } from "../types.js";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 
 describe("AssistantGateway HTTP integration", () => {
@@ -18,7 +18,7 @@ describe("AssistantGateway HTTP integration", () => {
     const db = {
       raw: {},
       getAgentState: () => "idle",
-    } as unknown as AutomatonDatabase;
+    } as unknown as AgenmotorDatabase;
 
     gateway = new AssistantGateway({
       inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
@@ -127,7 +127,7 @@ describe("AssistantGateway HTTP integration", () => {
       db: {
         raw: {},
         getAgentState: () => "idle",
-      } as unknown as AutomatonDatabase,
+      } as unknown as AgenmotorDatabase,
       host: "127.0.0.1",
       port: 0,
       token,
@@ -181,7 +181,7 @@ describe("AssistantGateway HTTP integration", () => {
     await gateway.stop();
     gateway = new AssistantGateway({
       inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
-      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      db: { raw, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
       host: "127.0.0.1", port: 0, token,
       terryBridge: new (await import("../orchestration/terry-bridge.js")).TerryBridge({ db: raw }),
     });
@@ -233,7 +233,7 @@ describe("AssistantGateway HTTP integration", () => {
     await gateway.stop();
     gateway = new AssistantGateway({
       inference: { chat: inferenceChat } as unknown as UnifiedInferenceClient,
-      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      db: { raw, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
       host: "127.0.0.1", port: 0, token,
       terryBridge: new (await import("../orchestration/terry-bridge.js")).TerryBridge({ db: raw }),
     });
@@ -295,7 +295,7 @@ describe("Terry → Agenmotor → local worker end-to-end", () => {
         usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
         metadata: { modelId: "qwen-test", providerId: "local" },
       })) } as unknown as UnifiedInferenceClient,
-      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      db: { raw, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
       host: "127.0.0.1",
       port: 0,
       token: apiToken,
@@ -408,7 +408,7 @@ describe("AssistantGateway tool approval wake-up", () => {
     let wakeCount = 0;
     const gateway = new AssistantGateway({
       inference: { chat: vi.fn() } as unknown as UnifiedInferenceClient,
-      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      db: { raw, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
       host: "127.0.0.1",
       port: 0,
       token: "tool-approval-test-token",

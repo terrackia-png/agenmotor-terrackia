@@ -20,14 +20,14 @@ import type {
   PolicyRule,
   PolicyRequest,
   PolicyRuleResult,
-  AutomatonTool,
+  AgenmotorTool,
   RiskLevel,
   ToolContext,
 } from "../types.js";
 
 // ─── Test Helpers ───────────────────────────────────────────────
 
-function makeTool(name: string, category = "vm", riskLevel: RiskLevel = "caution"): AutomatonTool {
+function makeTool(name: string, category = "vm", riskLevel: RiskLevel = "caution"): AgenmotorTool {
   return {
     name,
     description: `Test tool: ${name}`,

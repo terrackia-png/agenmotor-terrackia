@@ -12,7 +12,7 @@ import readline from "readline";
 import chalk from "chalk";
 import { loadConfig, saveConfig, resolvePath } from "../config.js";
 import { DEFAULT_TREASURY_POLICY, DEFAULT_MODEL_STRATEGY_CONFIG } from "../types.js";
-import type { AutomatonConfig, ModelStrategyConfig, TreasuryPolicy, ModelEntry } from "../types.js";
+import type { AgenmotorConfig, ModelStrategyConfig, TreasuryPolicy, ModelEntry } from "../types.js";
 import { closePrompts } from "./prompts.js";
 import { createDatabase } from "../state/database.js";
 import { ModelRegistry } from "../inference/registry.js";
@@ -169,7 +169,7 @@ function val(v: string | number | boolean | undefined): string {
 
 // ─── Main menu ────────────────────────────────────────────────────
 
-function printMainMenu(config: AutomatonConfig): void {
+function printMainMenu(config: AgenmotorConfig): void {
   const providers = [
     config.openaiApiKey ? "OpenAI" : null,
     config.anthropicApiKey ? "Anthropic" : null,
@@ -194,7 +194,7 @@ function printMainMenu(config: AutomatonConfig): void {
 
 // ─── Section: Inference Providers ────────────────────────────────
 
-async function configureProviders(config: AutomatonConfig): Promise<void> {
+async function configureProviders(config: AgenmotorConfig): Promise<void> {
   console.log(chalk.cyan("\n  ── Inference Providers ─────────────────────────\n"));
   console.log(chalk.dim("  Press Enter to keep the current value. Type - to clear an optional field.\n"));
 
@@ -207,7 +207,7 @@ async function configureProviders(config: AutomatonConfig): Promise<void> {
 
 // ─── Section: Model Strategy ──────────────────────────────────────
 
-async function configureModelStrategy(config: AutomatonConfig): Promise<void> {
+async function configureModelStrategy(config: AgenmotorConfig): Promise<void> {
   console.log(chalk.cyan("\n  ── Model Strategy ──────────────────────────────\n"));
 
   // Load available models from registry + Ollama
@@ -261,7 +261,7 @@ async function configureModelStrategy(config: AutomatonConfig): Promise<void> {
 
 // ─── Section: Treasury Policy ─────────────────────────────────────
 
-async function configureTreasury(config: AutomatonConfig): Promise<void> {
+async function configureTreasury(config: AgenmotorConfig): Promise<void> {
   console.log(chalk.cyan("\n  ── Treasury Policy ─────────────────────────────\n"));
   console.log(chalk.dim("  All values are in cents (100 cents = $1.00).\n"));
 
@@ -287,7 +287,7 @@ async function configureTreasury(config: AutomatonConfig): Promise<void> {
 
 // ─── Section: General ─────────────────────────────────────────────
 
-async function configureGeneral(config: AutomatonConfig): Promise<void> {
+async function configureGeneral(config: AgenmotorConfig): Promise<void> {
   console.log(chalk.cyan("\n  ── General ─────────────────────────────────────\n"));
 
   config.name = await askRequiredString("Agent name", config.name);
@@ -296,7 +296,7 @@ async function configureGeneral(config: AutomatonConfig): Promise<void> {
     ["debug", "info", "warn", "error"] as const,
     config.logLevel,
   );
-  config.maxChildren = await askNumber("Max child automatons", config.maxChildren);
+  config.maxChildren = await askNumber("Max child agents", config.maxChildren);
 
   console.log("");
 }

@@ -21,7 +21,7 @@ import { TerryBridge } from "../orchestration/terry-bridge.js";
 import { createLocalConsoleVerifier, humanIdentityVerifierFromEnv, type HumanIdentityVerifier } from "../orchestration/approval-identity.js";
 import { startTerryWorkerConnector } from "../terry/worker-connector.js";
 import { getTaskById } from "../state/database.js";
-import type { AutomatonDatabase } from "../types.js";
+import type { AgenmotorDatabase } from "../types.js";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 
 // Test-only placeholders. They are not real credentials and never leave the process.
@@ -123,7 +123,7 @@ let connector: { stop: () => void } | null = null;
 async function startGateway(identityVerifier: HumanIdentityVerifier) {
   gateway = new AssistantGateway({
     inference: { chat: vi.fn() } as unknown as UnifiedInferenceClient,
-    db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+    db: { raw, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
     host: "127.0.0.1", port: 0, token: API, approvalToken: APPROVAL, terryBridge: bridge, identityVerifier,
   });
   base = `http://127.0.0.1:${(await gateway.start()).port}`;

@@ -13,12 +13,12 @@ import { createLogger } from "../observability/logger.js";
 
 const logger = createLogger("prompt");
 import type {
-  AutomatonConfig,
-  AutomatonIdentity,
+  AgenmotorConfig,
+  AgenmotorIdentity,
   FinancialState,
   AgentState,
-  AutomatonDatabase,
-  AutomatonTool,
+  AgenmotorDatabase,
+  AgenmotorTool,
   Skill,
 } from "../types.js";
 import { getActiveSkillInstructions } from "../skills/loader.js";
@@ -240,12 +240,12 @@ export function getOrchestratorStatus(db: Database.Database): string {
 }
 
 export function buildSystemPrompt(params: {
-  identity: AutomatonIdentity;
-  config: AutomatonConfig;
+  identity: AgenmotorIdentity;
+  config: AgenmotorConfig;
   financial: FinancialState;
   state: AgentState;
-  db: AutomatonDatabase;
-  tools: AutomatonTool[];
+  db: AgenmotorDatabase;
+  tools: AgenmotorTool[];
   skills?: Skill[];
   isFirstRun: boolean;
 }): string {
@@ -414,10 +414,10 @@ function loadWorklog(): string | null {
  * Build the wakeup prompt -- the first thing TERRY sees.
  */
 export function buildWakeupPrompt(params: {
-  identity: AutomatonIdentity;
-  config: AutomatonConfig;
+  identity: AgenmotorIdentity;
+  config: AgenmotorConfig;
   financial: FinancialState;
-  db: AutomatonDatabase;
+  db: AgenmotorDatabase;
 }): string {
   const { config, db } = params;
   const turnCount = db.getTurnCount();

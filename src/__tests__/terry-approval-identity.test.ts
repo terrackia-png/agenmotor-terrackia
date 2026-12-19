@@ -11,7 +11,7 @@ import {
   type JwtVerifyFn,
 } from "../orchestration/approval-identity.js";
 import { getTaskById } from "../state/database.js";
-import type { AutomatonDatabase } from "../types.js";
+import type { AgenmotorDatabase } from "../types.js";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 
 const TEAM = "https://terrackia-test.cloudflareaccess.com";
@@ -151,7 +151,7 @@ describe("E6.2/E6.1 through the gateway: no identity, no approval; canonical pre
   async function start(identityVerifier?: HumanIdentityVerifier) {
     gateway = new AssistantGateway({
       inference: { chat: vi.fn() } as unknown as UnifiedInferenceClient,
-      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      db: { raw, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
       host: "127.0.0.1", port: 0, token: API, approvalToken: APPROVAL, terryBridge: bridge, identityVerifier,
     });
     base = `http://127.0.0.1:${(await gateway.start()).port}`;

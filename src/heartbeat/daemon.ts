@@ -12,10 +12,10 @@
  */
 
 import type {
-  AutomatonConfig,
-  AutomatonDatabase,
+  AgenmotorConfig,
+  AgenmotorDatabase,
   LocalExecClient,
-  AutomatonIdentity,
+  AgenmotorIdentity,
   HeartbeatConfig,
   HeartbeatTaskFn,
   HeartbeatLegacyContext,
@@ -31,10 +31,10 @@ const logger = createLogger("heartbeat");
 type DatabaseType = BetterSqlite3.Database;
 
 export interface HeartbeatDaemonOptions {
-  identity: AutomatonIdentity;
-  config: AutomatonConfig;
+  identity: AgenmotorIdentity;
+  config: AgenmotorConfig;
   heartbeatConfig: HeartbeatConfig;
-  db: AutomatonDatabase;
+  db: AgenmotorDatabase;
   rawDb: DatabaseType;
   conway: LocalExecClient;
   onWakeRequest?: (reason: string) => void;

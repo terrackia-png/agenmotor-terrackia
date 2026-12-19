@@ -3,9 +3,9 @@
  *
  * All shared interfaces for the Agenmotor runtime.
  *
- * Naming: the canonical names are Agenmotor* (AgenmotorConfig, AgenmotorDatabase,
- * AgenmotorIdentity, AgenmotorTool). The legacy Automaton* names remain as
- * deprecated aliases so existing code and the creator CLI keep compiling.
+ * Naming: the type names are Agenmotor* (AgenmotorConfig, AgenmotorDatabase,
+ * AgenmotorIdentity, AgenmotorTool). The old deprecated aliases were removed in
+ * the full rename (MAESTRO section 15); nothing in the repo uses them.
  */
 
 import type { PrivateKeyAccount, Address } from "viem";
@@ -21,9 +21,6 @@ export interface AgenmotorIdentity {
   apiKey: string;
   createdAt: string;
 }
-
-/** @deprecated Legacy name kept for compatibility; use AgenmotorIdentity. */
-export type AutomatonIdentity = AgenmotorIdentity;
 
 export interface WalletData {
   privateKey: `0x${string}`;
@@ -67,10 +64,7 @@ export interface AgenmotorConfig {
   modelStrategy?: ModelStrategyConfig;
 }
 
-/** @deprecated Legacy name kept for compatibility; use AgenmotorConfig. */
-export type AutomatonConfig = AgenmotorConfig;
-
-export const DEFAULT_CONFIG: Partial<AutomatonConfig> = {
+export const DEFAULT_CONFIG: Partial<AgenmotorConfig> = {
   inferenceModel: "gpt-5.2",
   maxTokensPerTurn: 4096,
   heartbeatConfigPath: "~/.automaton/heartbeat.yml",
@@ -142,9 +136,6 @@ export interface AgenmotorTool {
   category: ToolCategory;
 }
 
-/** @deprecated Legacy name kept for compatibility; use AgenmotorTool. */
-export type AutomatonTool = AgenmotorTool;
-
 export type ToolCategory =
   | "vm"
   | "conway"
@@ -158,9 +149,9 @@ export type ToolCategory =
   | "memory";
 
 export interface ToolContext {
-  identity: AutomatonIdentity;
-  config: AutomatonConfig;
-  db: AutomatonDatabase;
+  identity: AgenmotorIdentity;
+  config: AgenmotorConfig;
+  db: AgenmotorDatabase;
   conway: LocalExecClient;
   inference: InferenceClient;
 }
@@ -462,7 +453,7 @@ export interface PolicyRule {
 }
 
 export interface PolicyRequest {
-  tool: AutomatonTool;
+  tool: AgenmotorTool;
   args: Record<string, unknown>;
   context: ToolContext;
   turnContext: {
@@ -617,9 +608,9 @@ export interface AgenmotorDatabase {
   removeSkill(name: string): void;
 
   // Children
-  getChildren(): ChildAutomaton[];
-  getChildById(id: string): ChildAutomaton | undefined;
-  insertChild(child: ChildAutomaton): void;
+  getChildren(): ChildAgenmotor[];
+  getChildById(id: string): ChildAgenmotor | undefined;
+  insertChild(child: ChildAgenmotor): void;
   updateChildStatus(id: string, status: ChildStatus): void;
 
   // Registry
@@ -650,9 +641,6 @@ export interface AgenmotorDatabase {
   // Raw better-sqlite3 instance for direct DB access (Phase 1.1)
   raw: import("better-sqlite3").Database;
 }
-
-/** @deprecated Legacy name kept for compatibility; use AgenmotorDatabase. */
-export type AutomatonDatabase = AgenmotorDatabase;
 
 export interface InstalledTool {
   id: string;
@@ -765,7 +753,7 @@ export interface DiscoveredAgent {
 
 // ─── Replication ────────────────────────────────────────────────
 
-export interface ChildAutomaton {
+export interface ChildAgenmotor {
   id: string;
   name: string;
   address: Address;
@@ -845,9 +833,9 @@ export type HeartbeatTaskFn = (
 ) => Promise<{ shouldWake: boolean; message?: string }>;
 
 export interface HeartbeatLegacyContext {
-  identity: AutomatonIdentity;
-  config: AutomatonConfig;
-  db: AutomatonDatabase;
+  identity: AgenmotorIdentity;
+  config: AgenmotorConfig;
+  db: AgenmotorDatabase;
   conway: LocalExecClient;
 }
 
