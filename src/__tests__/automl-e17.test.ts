@@ -31,14 +31,6 @@ import {
 } from "./mocks.js";
 import type { AutomatonTool, ToolContext } from "../types.js";
 
-// Igual que local-blocked-tools.test.ts: evita cargar el ABI de erc8004.
-vi.mock("../registry/erc8004.js", () => ({
-  queryAgent: vi.fn(),
-  getTotalAgents: vi.fn().mockResolvedValue(0),
-  registerAgent: vi.fn(),
-  leaveFeedback: vi.fn(),
-}));
-
 /** Las únicas rutas que el contrato permite tocar. */
 const ALLOWED_REQUESTS = new Set(["GET /health", "GET /schema", "POST /predict"]);
 const PREDICTION = { prediction: 0.42, model: "simulado" };

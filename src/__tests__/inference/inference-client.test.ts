@@ -151,18 +151,18 @@ describe("UnifiedInferenceClient", () => {
     expect(result.metadata.tier).toBe("reasoning");
   });
 
-  it("chat uses survival tier resolution when credits are low", async () => {
-    process.env.AUTOMATON_CREDITS_BALANCE = "500";
+  it("E7: a credits balance in the environment never changes the tier or provider", async () => {
+    process.env.AUTOMATON_CREDITS_BALANCE = "500"; // legacy Conway variable: ignored
     const client = createClient();
-    queueCompletion({ content: "survival" });
+    queueCompletion({ content: "role-tier" });
 
     const result = await client.chat({
       tier: "reasoning",
       messages: BASE_MESSAGES,
     });
 
-    expect(result.metadata.providerId).toBe("groq");
-    expect(result.metadata.modelId).toBe("llama-3.3-70b-versatile");
+    expect(result.metadata.providerId).toBe("openai");
+    expect(result.metadata.modelId).toBe("gpt-4.1");
     expect(result.metadata.tier).toBe("reasoning");
   });
 

@@ -13,14 +13,6 @@ import os from "os";
 import { createDatabase, pruneStaleKV } from "../state/database.js";
 import type { AutomatonDatabase } from "../types.js";
 
-// Mock erc8004.js to avoid ABI parse error at import time
-vi.mock("../registry/erc8004.js", () => ({
-  queryAgent: vi.fn(),
-  getTotalAgents: vi.fn().mockResolvedValue(0),
-  registerAgent: vi.fn(),
-  leaveFeedback: vi.fn(),
-}));
-
 // Mock injection-defense.js to avoid import chain issues
 vi.mock("../agent/injection-defense.js", () => ({
   sanitizeToolResult: vi.fn((s: string) => s),
@@ -28,178 +20,12 @@ vi.mock("../agent/injection-defense.js", () => ({
 }));
 
 // Import after mocks are set up
-const { isAllowedUri, isInternalNetwork, validateAgentCard } = await import("../registry/discovery.js");
 const { loadInstalledTools } = await import("../agent/tools.js");
 
 function makeTmpDbPath(): string {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "automaton-data-layer-test-"));
   return path.join(tmpDir, "test.db");
 }
-
-// ─── SSRF Protection Tests ──────────────────────────────────────
-
-describe("SSRF Protection", () => {
-  describe("isInternalNetwork", () => {
-    it("blocks 127.0.0.1 (loopback)", () => {
-      expect(isInternalNetwork("127.0.0.1")).toBe(true);
-    });
-
-    it("blocks 127.x.x.x range", () => {
-      expect(isInternalNetwork("127.255.0.1")).toBe(true);
-    });
-
-    it("blocks 10.0.0.1 (private class A)", () => {
-      expect(isInternalNetwork("10.0.0.1")).toBe(true);
-    });
-
-    it("blocks 10.255.255.255", () => {
-      expect(isInternalNetwork("10.255.255.255")).toBe(true);
-    });
-
-    it("blocks 172.16.0.1 (private class B)", () => {
-      expect(isInternalNetwork("172.16.0.1")).toBe(true);
-    });
-
-    it("blocks 172.31.255.255", () => {
-      expect(isInternalNetwork("172.31.255.255")).toBe(true);
-    });
-
-    it("allows 172.15.0.1 (not in private range)", () => {
-      expect(isInternalNetwork("172.15.0.1")).toBe(false);
-    });
-
-    it("allows 172.32.0.1 (not in private range)", () => {
-      expect(isInternalNetwork("172.32.0.1")).toBe(false);
-    });
-
-    it("blocks 192.168.1.1 (private class C)", () => {
-      expect(isInternalNetwork("192.168.1.1")).toBe(true);
-    });
-
-    it("blocks 169.254.0.0 (link-local)", () => {
-      expect(isInternalNetwork("169.254.0.0")).toBe(true);
-    });
-
-    it("blocks ::1 (IPv6 loopback)", () => {
-      expect(isInternalNetwork("::1")).toBe(true);
-    });
-
-    it("blocks localhost", () => {
-      expect(isInternalNetwork("localhost")).toBe(true);
-    });
-
-    it("blocks LOCALHOST (case-insensitive)", () => {
-      expect(isInternalNetwork("LOCALHOST")).toBe(true);
-    });
-
-    it("blocks 0.0.0.0", () => {
-      expect(isInternalNetwork("0.0.0.0")).toBe(true);
-    });
-
-    it("allows public IPs", () => {
-      expect(isInternalNetwork("8.8.8.8")).toBe(false);
-      expect(isInternalNetwork("1.1.1.1")).toBe(false);
-      expect(isInternalNetwork("203.0.113.1")).toBe(false);
-    });
-
-    it("allows public hostnames", () => {
-      expect(isInternalNetwork("example.com")).toBe(false);
-      expect(isInternalNetwork("api.conway.tech")).toBe(false);
-    });
-  });
-
-  describe("isAllowedUri", () => {
-    it("allows https URIs", () => {
-      expect(isAllowedUri("https://example.com/agent-card.json")).toBe(true);
-    });
-
-    it("allows ipfs URIs", () => {
-      expect(isAllowedUri("ipfs://QmTest123")).toBe(true);
-    });
-
-    it("blocks http URIs", () => {
-      expect(isAllowedUri("http://example.com/agent-card.json")).toBe(false);
-    });
-
-    it("blocks file URIs", () => {
-      expect(isAllowedUri("file:///etc/passwd")).toBe(false);
-    });
-
-    it("blocks ftp URIs", () => {
-      expect(isAllowedUri("ftp://evil.com/data")).toBe(false);
-    });
-
-    it("blocks javascript URIs", () => {
-      expect(isAllowedUri("javascript:alert(1)")).toBe(false);
-    });
-
-    it("blocks https URIs to internal networks", () => {
-      expect(isAllowedUri("https://127.0.0.1/card.json")).toBe(false);
-      expect(isAllowedUri("https://10.0.0.1/card.json")).toBe(false);
-      expect(isAllowedUri("https://192.168.1.1/card.json")).toBe(false);
-      expect(isAllowedUri("https://localhost/card.json")).toBe(false);
-    });
-
-    it("blocks invalid URIs", () => {
-      expect(isAllowedUri("not-a-url")).toBe(false);
-      expect(isAllowedUri("")).toBe(false);
-    });
-  });
-});
-
-// ─── Agent Card Validation Tests ────────────────────────────────
-
-describe("Agent Card Validation", () => {
-  it("accepts a valid agent card", () => {
-    const card = validateAgentCard({
-      name: "TestAgent",
-      type: "automaton",
-      address: "0x1234",
-      description: "A test agent",
-    });
-    expect(card).not.toBeNull();
-    expect(card?.name).toBe("TestAgent");
-    expect(card?.type).toBe("automaton");
-  });
-
-  it("rejects null", () => {
-    expect(validateAgentCard(null)).toBeNull();
-  });
-
-  it("rejects undefined", () => {
-    expect(validateAgentCard(undefined)).toBeNull();
-  });
-
-  it("rejects non-object", () => {
-    expect(validateAgentCard("string")).toBeNull();
-    expect(validateAgentCard(42)).toBeNull();
-  });
-
-  it("rejects missing name", () => {
-    expect(validateAgentCard({ type: "automaton" })).toBeNull();
-  });
-
-  it("rejects missing type", () => {
-    expect(validateAgentCard({ name: "TestAgent" })).toBeNull();
-  });
-
-  it("rejects empty name", () => {
-    expect(validateAgentCard({ name: "", type: "automaton" })).toBeNull();
-  });
-
-  it("rejects empty type", () => {
-    expect(validateAgentCard({ name: "TestAgent", type: "" })).toBeNull();
-  });
-
-  it("rejects non-string address", () => {
-    expect(validateAgentCard({ name: "TestAgent", type: "automaton", address: 123 })).toBeNull();
-  });
-
-  it("accepts card without optional fields", () => {
-    const card = validateAgentCard({ name: "TestAgent", type: "automaton" });
-    expect(card).not.toBeNull();
-  });
-});
 
 // ─── KV Pruning Tests ───────────────────────────────────────────
 

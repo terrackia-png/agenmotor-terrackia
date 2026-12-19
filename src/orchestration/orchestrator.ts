@@ -968,7 +968,6 @@ export class Orchestrator {
     const activeGoals = getActiveGoals(this.params.db);
     const idleAgents = this.params.agentTracker.getIdle().length;
     const agentsActive = this.getActiveAgentCount();
-    const creditsCents = await this.params.funding.getBalance(this.params.identity.address);
 
     const recentOutcomes = this.params.db.prepare(
       `SELECT type, goal_id AS goalId, task_id AS taskId, content, created_at AS createdAt
@@ -985,9 +984,10 @@ export class Orchestrator {
     }>;
 
     return {
-      creditsCents,
-      usdcBalance: Number(this.params.config?.usdcBalance ?? 0),
-      survivalTier: creditsCents <= 0 ? "critical" : creditsCents < 100 ? "low" : "stable",
+      // E7: no credits balance exists in Terrackia; the tier never depends on money.
+      creditsCents: 0,
+      usdcBalance: 0,
+      survivalTier: "stable",
       availableRoles: ["generalist"],
       customRoles: [],
       activeGoals: activeGoals.map((goal) => ({

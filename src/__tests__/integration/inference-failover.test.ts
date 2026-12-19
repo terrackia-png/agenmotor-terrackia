@@ -403,126 +403,25 @@ describe("integration/inference-failover", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 4. Survival mode tier downgrade
+  // 4. E7: no survival downgrade and no emergency stop by credits
   // -------------------------------------------------------------------------
 
-  describe("survival mode tier downgrade", () => {
-    it("downgrades reasoning to fast tier when credits are in survival range (100-999)", async () => {
-      process.env.AUTOMATON_CREDITS_BALANCE = "500";
+  describe("E7: the tier never depends on a credits balance", () => {
+    for (const credits of ["50", "300", "500", "1000"]) {
+      it(`serves the requested tier with AUTOMATON_CREDITS_BALANCE=${credits} (ignored)`, async () => {
+        process.env.AUTOMATON_CREDITS_BALANCE = credits;
+        process.env.AUTOMATON_INFERENCE_TASK_TYPE = "agent_turn";
 
-      const alpha = makeProvider("alpha", 1);
-      const registry = makeRegistry([alpha]);
-      const client = makeClient(registry);
+        const alpha = makeProvider("alpha", 1);
+        const registry = makeRegistry([alpha]);
+        const client = makeClient(registry);
 
-      queueCompletion("survival-fast");
+        queueCompletion("role-tier");
 
-      const result = await client.chat({ tier: "reasoning", messages: BASE_MESSAGES });
-
-      // Survival mode maps reasoning -> fast, so the actual model served is fast
-      expect(result.metadata.modelId).toBe("alpha-fast");
-      // But the requested tier is preserved in metadata
-      expect(result.metadata.tier).toBe("reasoning");
-    });
-
-    it("downgrades fast to cheap tier when credits are in survival range", async () => {
-      process.env.AUTOMATON_CREDITS_BALANCE = "200";
-
-      const alpha = makeProvider("alpha", 1);
-      const registry = makeRegistry([alpha]);
-      const client = makeClient(registry);
-
-      queueCompletion("survival-cheap");
-
-      const result = await client.chat({ tier: "fast", messages: BASE_MESSAGES });
-
-      expect(result.metadata.modelId).toBe("alpha-cheap");
-      expect(result.metadata.tier).toBe("fast");
-    });
-
-    it("does not downgrade when credits are above survival threshold (>=1000)", async () => {
-      process.env.AUTOMATON_CREDITS_BALANCE = "1000";
-
-      const alpha = makeProvider("alpha", 1);
-      const registry = makeRegistry([alpha]);
-      const client = makeClient(registry);
-
-      queueCompletion("full-reasoning");
-
-      const result = await client.chat({ tier: "reasoning", messages: BASE_MESSAGES });
-
-      expect(result.metadata.modelId).toBe("alpha-reasoning");
-    });
-
-    it("does not downgrade when AUTOMATON_CREDITS_BALANCE is not set", async () => {
-      delete process.env.AUTOMATON_CREDITS_BALANCE;
-
-      const alpha = makeProvider("alpha", 1);
-      const registry = makeRegistry([alpha]);
-      const client = makeClient(registry);
-
-      queueCompletion("normal-reasoning");
-
-      const result = await client.chat({ tier: "reasoning", messages: BASE_MESSAGES });
-
-      expect(result.metadata.modelId).toBe("alpha-reasoning");
-    });
-
-    it("populates failedProviders in metadata when failover occurs during survival mode", async () => {
-      process.env.AUTOMATON_CREDITS_BALANCE = "300";
-
-      const alpha = makeProvider("alpha", 1);
-      const beta = makeProvider("beta", 2);
-      const registry = makeRegistry([alpha, beta], "alpha");
-      const client = makeClient(registry);
-
-      // In survival mode, reasoning -> fast; alpha-fast fails, beta-fast succeeds
-      queueError(429);
-      queueError(429);
-      queueError(429);
-      queueError(429);
-      queueCompletion("beta-survival");
-
-      vi.useFakeTimers();
-      const pending = client.chat({ tier: "reasoning", messages: BASE_MESSAGES });
-      await vi.runAllTimersAsync();
-      const result = await pending;
-      vi.useRealTimers();
-
-      expect(result.metadata.failedProviders).toContain("alpha");
-      expect(result.metadata.providerId).toBe("beta");
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 5. Emergency stop policy
-  // -------------------------------------------------------------------------
-
-  describe("emergency stop policy", () => {
-    it("throws when credits are below emergency threshold for non-planner tasks", async () => {
-      process.env.AUTOMATON_CREDITS_BALANCE = "50";
-      process.env.AUTOMATON_INFERENCE_TASK_TYPE = "agent_turn";
-
-      const alpha = makeProvider("alpha", 1);
-      const registry = makeRegistry([alpha]);
-      const client = makeClient(registry);
-
-      await expect(
-        client.chat({ tier: "reasoning", messages: BASE_MESSAGES }),
-      ).rejects.toThrow(/Emergency stop active/);
-    });
-
-    it("allows planner calls through even below emergency threshold", async () => {
-      process.env.AUTOMATON_CREDITS_BALANCE = "50";
-      process.env.AUTOMATON_INFERENCE_TASK_TYPE = "planner_step";
-
-      const alpha = makeProvider("alpha", 1);
-      const registry = makeRegistry([alpha]);
-      const client = makeClient(registry);
-
-      queueCompletion("planner-allowed");
-
-      const result = await client.chat({ tier: "reasoning", messages: BASE_MESSAGES });
-      expect(result.content).toBe("planner-allowed");
-    });
+        const result = await client.chat({ tier: "reasoning", messages: BASE_MESSAGES });
+        expect(result.metadata.modelId).toBe("alpha-reasoning");
+        expect(result.metadata.tier).toBe("reasoning");
+      });
+    }
   });
 });

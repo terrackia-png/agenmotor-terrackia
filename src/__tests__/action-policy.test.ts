@@ -53,7 +53,7 @@ const builtin = createBuiltinTools("sbx");
 
 describe("action policy registry", () => {
   it("classifies every built-in tool explicitly", () => {
-    expect(builtin.length).toBeGreaterThanOrEqual(79);
+    expect(builtin.length).toBeGreaterThanOrEqual(40); // E7: 79 - 8 (g3) - 10 (g4) - 4 (g6) - 4 (g7) - 1 (g8) - 5 (g9) - 7 (g10)
     const unclassified = builtin.map((t) => t.name).filter((name) => !classifyTool(name).classified);
     expect(unclassified).toEqual([]);
   });
@@ -126,7 +126,7 @@ describe("supervised decisions are identical to the legacy logic", () => {
       else expect(requiresHumanApproval(name) === false || dangerousBuiltins.has(name), name).toBe(true);
     }
     expect(builtin.filter((t) => requiresHumanApproval(t.name) !== legacyRequiresHumanApproval(t.name)).map((t) => t.name).sort())
-      .toEqual(["create_skill", "distress_signal"]);
+      .toEqual(["create_skill"]); // E7: distress_signal retired
     expect([...LOCAL_MODE_TOOL_ALLOWLIST].sort()).toEqual([...LEGACY_LOCAL_ALLOW].sort());
   });
 });

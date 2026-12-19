@@ -9,7 +9,6 @@ import { runAgentLoop as runAgentLoopCore } from "../agent/loop.js";
 import {
   MockInferenceClient,
   MockConwayClient,
-  MockSocialClient,
   createTestDb,
   createTestIdentity,
   createTestConfig,
@@ -18,25 +17,6 @@ import {
 } from "./mocks.js";
 import type { AutomatonDatabase, AgentTurn, AgentState } from "../types.js";
 
-// Keep these tests deterministic and offline: discover_agents would otherwise
-// query the real ERC-8004 registry over mainnet RPC (60s internal timeout).
-// Only the network-facing functions are replaced; validators stay real.
-vi.mock("../registry/discovery.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../registry/discovery.js")>();
-  const fakeAgents = [{
-    agentId: "1",
-    owner: "0x0000000000000000000000000000000000000001",
-    agentURI: "https://example.invalid/agent.json",
-    name: "mock-agent",
-    description: "offline test fixture",
-  }];
-  return {
-    ...actual,
-    discoverAgents: vi.fn(async () => fakeAgents),
-    searchAgents: vi.fn(async () => fakeAgents),
-  };
-});
- 
 // Adapt the legacy deterministic mock to the shared Qwen inference contract.
 async function runAgentLoop(options: any): Promise<void> {
   const { inference, ...loopOptions } = options;
@@ -158,24 +138,28 @@ describe("Agent Loop", () => {
     expect(approval?.status).toBe("pending");
   });
 
-  it("low credits move the agent into the critical state", async () => {
-    conway.creditsCents = 0; // Zero balance is critical; positive cents are low_compute.
+  it("E7: any credits balance leaves the agent running (never critical/low_compute by money)", async () => {
+    for (const cents of [0, 50, 10_000_000]) {
+      conway.creditsCents = cents;
+      const inference = new MockInferenceClient([
+        noToolResponse("Working."),
+      ]);
 
-    const inference = new MockInferenceClient([
-      noToolResponse("Low on credits."),
-    ]);
+      const observedStates: AgentState[] = [];
+      await runAgentLoop({
+        identity,
+        config,
+        db,
+        conway,
+        inference,
+        onStateChange: (state: AgentState) => observedStates.push(state),
+      });
 
-    const observedStates: AgentState[] = [];
-    await runAgentLoop({
-      identity,
-      config,
-      db,
-      conway,
-      inference,
-      onStateChange: (state: AgentState) => observedStates.push(state),
-    });
-
-    expect(observedStates).toContain("critical");
+      expect(observedStates).toContain("running");
+      expect(observedStates).not.toContain("critical");
+      expect(observedStates).not.toContain("low_compute");
+      expect(observedStates).not.toContain("dead");
+    }
   });
 
   it("sleep tool transitions state", async () => {
@@ -477,30 +461,6 @@ describe("Agent Loop", () => {
     expect(db.getAgentState()).toBe("sleeping");
   });
 
-  it("zero credits enters critical tier, not dead", async () => {
-    conway.creditsCents = 0; // $0 -> critical tier (agent stays alive)
-
-    const inference = new MockInferenceClient([
-      noToolResponse("I have no credits but I'm still alive."),
-    ]);
-
-    const stateChanges: AgentState[] = [];
-
-    await runAgentLoop({
-      identity,
-      config,
-      db,
-      conway,
-      inference,
-      onStateChange: (state) => stateChanges.push(state),
-    });
-
-    // Zero credits = critical, not dead. Agent should stay alive.
-    expect(stateChanges).toContain("critical");
-    expect(stateChanges).not.toContain("dead");
-    expect(db.getAgentState()).not.toBe("dead");
-  });
-
   it("maintenance loop detected after 3 consecutive idle-only turns", async () => {
     // Simulate: wakeup turn with check_credits, then 2 more idle-only turns,
     // triggering maintenance loop detection on the 3rd idle-only turn.
@@ -734,7 +694,7 @@ describe("Agent Loop", () => {
       execResponse("r3"), // Warning fires, loopWarningPattern = "exec"
       // Turn 4: different tool — resets loopWarningPattern
       toolCallResponse([
-        { name: "send_message", arguments: { to: "0x123", content: "hello" } },
+        { name: "list_skills", arguments: {} },
       ]),
       execResponse("r5"),
       execResponse("r6"),
@@ -767,60 +727,4 @@ describe("Agent Loop", () => {
     expect(enforcementTurn).toBeUndefined();
   });
 
-  it("discover_agents turns are retained in context (not classified as idle)", async () => {
-    // A turn with only discover_agents should NOT trigger maintenance loop detection
-    // because discover_agents is no longer in IDLE_ONLY_TOOLS
-    function discoverResponse(uid: string): ReturnType<typeof toolCallResponse> {
-      return {
-        id: `resp_${uid}`,
-        model: "mock-model",
-        message: {
-          role: "assistant",
-          content: "",
-          tool_calls: [{
-            id: `call_${uid}`,
-            type: "function" as const,
-            function: { name: "discover_agents", arguments: JSON.stringify({ limit: 15 }) },
-          }],
-        },
-        toolCalls: [{
-          id: `call_${uid}`,
-          type: "function" as const,
-          function: { name: "discover_agents", arguments: JSON.stringify({ limit: 15 }) },
-        }],
-        usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
-        finishReason: "tool_calls",
-      };
-    }
-
-    const inference = new MockInferenceClient([
-      discoverResponse("d1"),
-      discoverResponse("d2"),
-      discoverResponse("d3"), // Would trigger maintenance loop if discover_agents were idle
-      noToolResponse("Processing discovery results."),
-    ]);
-
-    const turns: AgentTurn[] = [];
-
-    await runAgentLoop({
-      identity,
-      config,
-      db,
-      conway,
-      inference,
-      onTurnComplete: (turn) => turns.push(turn),
-    });
-
-    // No maintenance loop detection should fire since discover_agents is NOT idle
-    const maintenanceTurn = turns.find(
-      (t) => t.input?.includes("MAINTENANCE LOOP DETECTED"),
-    );
-    expect(maintenanceTurn).toBeUndefined();
-
-    // But the repetitive pattern detector SHOULD fire (3 identical patterns)
-    const loopWarning = turns.find(
-      (t) => t.input?.includes("LOOP DETECTED"),
-    );
-    expect(loopWarning).toBeDefined();
-  });
 });
