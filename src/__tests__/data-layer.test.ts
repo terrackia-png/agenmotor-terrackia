@@ -11,7 +11,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { createDatabase, pruneStaleKV } from "../state/database.js";
-import type { AutomatonDatabase } from "../types.js";
+import type { AgenmotorDatabase } from "../types.js";
 
 // Mock injection-defense.js to avoid import chain issues
 vi.mock("../agent/injection-defense.js", () => ({
@@ -23,7 +23,7 @@ vi.mock("../agent/injection-defense.js", () => ({
 const { loadInstalledTools } = await import("../agent/tools.js");
 
 function makeTmpDbPath(): string {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "automaton-data-layer-test-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agenmotor-data-layer-test-"));
   return path.join(tmpDir, "test.db");
 }
 
@@ -31,7 +31,7 @@ function makeTmpDbPath(): string {
 
 describe("KV Pruning", () => {
   let dbPath: string;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
 
   beforeEach(() => {
     dbPath = makeTmpDbPath();
@@ -83,7 +83,7 @@ describe("KV Pruning", () => {
 
 describe("Agent State Validation", () => {
   let dbPath: string;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
 
   beforeEach(() => {
     dbPath = makeTmpDbPath();
@@ -123,7 +123,7 @@ describe("Agent State Validation", () => {
 
 describe("Installed Tools Loading", () => {
   let dbPath: string;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
 
   beforeEach(() => {
     dbPath = makeTmpDbPath();
@@ -175,7 +175,7 @@ describe("Installed Tools Loading", () => {
 
 describe("createdAt Persistence", () => {
   let dbPath: string;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
 
   beforeEach(() => {
     dbPath = makeTmpDbPath();
@@ -207,7 +207,7 @@ describe("createdAt Persistence", () => {
 
 describe("safeJsonParse in deserializers", () => {
   let dbPath: string;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
 
   beforeEach(() => {
     dbPath = makeTmpDbPath();
@@ -269,7 +269,7 @@ describe("safeJsonParse in deserializers", () => {
 
 describe("Inbox Message Deserialization", () => {
   let dbPath: string;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
 
   beforeEach(() => {
     dbPath = makeTmpDbPath();
@@ -395,7 +395,7 @@ describe("Schema Migrations", () => {
 
 describe("Core Table CRUD", () => {
   let dbPath: string;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
 
   beforeEach(() => {
     dbPath = makeTmpDbPath();

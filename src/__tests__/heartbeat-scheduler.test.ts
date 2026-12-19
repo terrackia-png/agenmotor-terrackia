@@ -30,7 +30,7 @@ import {
   isDeduplicated,
 } from "../state/database.js";
 import type {
-  AutomatonDatabase,
+  AgenmotorDatabase,
   HeartbeatConfig,
   HeartbeatTaskFn,
   HeartbeatLegacyContext,
@@ -48,7 +48,7 @@ const DEFAULT_HB_CONFIG: HeartbeatConfig = {
 };
 
 function createLegacyContext(
-  db: AutomatonDatabase,
+  db: AgenmotorDatabase,
   conway: MockConwayClient,
 ): HeartbeatLegacyContext {
   return {
@@ -86,7 +86,7 @@ function seedScheduleRow(
 }
 
 describe("DurableScheduler", () => {
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
   let rawDb: DatabaseType;
   let conway: MockConwayClient;
 

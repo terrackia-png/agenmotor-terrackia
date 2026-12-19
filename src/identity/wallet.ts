@@ -1,8 +1,8 @@
 /**
- * Automaton Wallet Management
+ * Agenmotor Wallet Management
  *
- * Creates and manages an EVM wallet for the automaton's identity and payments.
- * The private key is the automaton's sovereign identity.
+ * Creates and manages an EVM wallet for Agenmotor's identity and payments.
+ * The private key is Agenmotor's sovereign identity.
  * Adapted from conway-mcp/src/wallet.ts
  */
 
@@ -13,14 +13,14 @@ import path from "path";
 import os from "node:os";
 import type { WalletData } from "../types.js";
 
-const AUTOMATON_DIR = path.join(
+const AGENMOTOR_DIR = path.join(
   process.env.HOME || os.homedir(),
   ".automaton",
 );
-const WALLET_FILE = path.join(AUTOMATON_DIR, "wallet.json");
+const WALLET_FILE = path.join(AGENMOTOR_DIR, "wallet.json");
 
-export function getAutomatonDir(): string {
-  return AUTOMATON_DIR;
+export function getAgenmotorDir(): string {
+  return AGENMOTOR_DIR;
 }
 
 export function getWalletPath(): string {
@@ -28,15 +28,15 @@ export function getWalletPath(): string {
 }
 
 /**
- * Get or create the automaton's wallet.
- * The private key IS the automaton's identity -- protect it.
+ * Get or create Agenmotor's wallet.
+ * The private key IS Agenmotor's identity -- protect it.
  */
 export async function getWallet(): Promise<{
   account: PrivateKeyAccount;
   isNew: boolean;
 }> {
-  if (!fs.existsSync(AUTOMATON_DIR)) {
-    fs.mkdirSync(AUTOMATON_DIR, { recursive: true, mode: 0o700 });
+  if (!fs.existsSync(AGENMOTOR_DIR)) {
+    fs.mkdirSync(AGENMOTOR_DIR, { recursive: true, mode: 0o700 });
   }
 
   if (fs.existsSync(WALLET_FILE)) {

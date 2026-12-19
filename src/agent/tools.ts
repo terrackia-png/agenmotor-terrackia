@@ -8,7 +8,7 @@
 import { createHash } from "crypto";
 import { ulid } from "ulid";
 import type {
-  AutomatonTool,
+  AgenmotorTool,
   ToolContext,
   ToolCategory,
   InferenceToolDefinition,
@@ -28,14 +28,14 @@ import { authorizeToolAction, validateToolActionInput } from "./tool-authorizati
 import { decideToolAction, getAutonomyMode } from "./action-policy.js";
 
 const logger = createLogger("tools");
-const ORIGINAL_TOOL_EXECUTORS = new WeakMap<AutomatonTool, AutomatonTool["execute"]>();
+const ORIGINAL_TOOL_EXECUTORS = new WeakMap<AgenmotorTool, AgenmotorTool["execute"]>();
 
-function executeRawTool(tool: AutomatonTool, args: Record<string, unknown>, context: ToolContext): Promise<string> {
+function executeRawTool(tool: AgenmotorTool, args: Record<string, unknown>, context: ToolContext): Promise<string> {
   const executor = ORIGINAL_TOOL_EXECUTORS.get(tool) ?? tool.execute;
   return executor(args, context);
 }
 
-function protectDirectToolExecution(tools: AutomatonTool[]): AutomatonTool[] {
+function protectDirectToolExecution(tools: AgenmotorTool[]): AgenmotorTool[] {
   return tools.map((tool) => {
     const original = tool.execute;
     ORIGINAL_TOOL_EXECUTORS.set(tool, original);
@@ -122,8 +122,8 @@ function isForbiddenCommand(command: string, sandboxId: string): string | null {
 
 // ─── Built-in Tools ────────────────────────────────────────────
 
-export function createBuiltinTools(sandboxId: string): AutomatonTool[] {
-  const tools: AutomatonTool[] = [
+export function createBuiltinTools(sandboxId: string): AgenmotorTool[] {
+  const tools: AgenmotorTool[] = [
 
     // OKX_AGENTIC_WALLET_STATUS_V1
     {
@@ -1752,7 +1752,7 @@ Model: ${ctx.inference.getDefaultModel()}
 }
 
 /**
- * Load installed tools from the database and return as AutomatonTool[].
+ * Load installed tools from the database and return as AgenmotorTool[].
  * Installed tools are dynamically added from the installed_tools table.
  */
 export function loadInstalledTools(db: {
@@ -1764,7 +1764,7 @@ export function loadInstalledTools(db: {
     installedAt: string;
     enabled: boolean;
   }[];
-}): AutomatonTool[] {
+}): AgenmotorTool[] {
   try {
     const installed = db.getInstalledTools();
     const tools = installed.map((tool) => ({
@@ -1792,7 +1792,7 @@ function createInstalledToolExecutor(tool: {
   name: string;
   type: string;
   config?: Record<string, unknown>;
-}): AutomatonTool["execute"] {
+}): AgenmotorTool["execute"] {
   return async (args, ctx) => {
     if (tool.type === "mcp") {
       // MCP tools would be executed via MCP protocol
@@ -1812,10 +1812,10 @@ function createInstalledToolExecutor(tool: {
 }
 
 /**
- * Convert AutomatonTool list to OpenAI-compatible tool definitions.
+ * Convert AgenmotorTool list to OpenAI-compatible tool definitions.
  */
 export function toolsToInferenceFormat(
-  tools: AutomatonTool[],
+  tools: AgenmotorTool[],
 ): InferenceToolDefinition[] {
   return tools.map((t) => ({
     type: "function" as const,
@@ -1834,7 +1834,7 @@ export function toolsToInferenceFormat(
 export async function executeTool(
   toolName: string,
   args: Record<string, unknown>,
-  tools: AutomatonTool[],
+  tools: AgenmotorTool[],
   context: ToolContext,
   policyEngine?: PolicyEngine,
   turnContext?: {

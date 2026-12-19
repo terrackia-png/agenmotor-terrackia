@@ -1,5 +1,5 @@
 declare module "@conway/automaton/config.js" {
-  export interface AutomatonCliConfig {
+  export interface AgenmotorCliConfig {
     name: string;
     walletAddress: string;
     creatorAddress: string;
@@ -10,7 +10,7 @@ declare module "@conway/automaton/config.js" {
     anthropicApiKey?: string;
   }
 
-  export function loadConfig(): AutomatonCliConfig | null;
+  export function loadConfig(): AgenmotorCliConfig | null;
   export function resolvePath(p: string): string;
 }
 
@@ -42,7 +42,7 @@ declare module "@conway/automaton/state/database.js" {
     name: string;
   }
 
-  export interface AutomatonCliDatabase {
+  export interface AgenmotorCliDatabase {
     getAgentState(): string;
     getTurnCount(): number;
     getInstalledTools(): CliInstalledTool[];
@@ -51,5 +51,5 @@ declare module "@conway/automaton/state/database.js" {
     close(): void;
   }
 
-  export function createDatabase(path: string): AutomatonCliDatabase;
+  export function createDatabase(path: string): AgenmotorCliDatabase;
 }

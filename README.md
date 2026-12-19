@@ -124,7 +124,6 @@ El runtime se llamaba "Conway Automaton"; hoy se llama **Agenmotor**. Los textos
 - los comandos `automaton`, `conway-automaton` y `automaton-cli` (alias de `agenmotor` y `agenmotor-cli`);
 - el directorio `~/.automaton`, el archivo `automaton.json` y las tablas y claves de SQLite;
 - los nombres de paquete `@conway/automaton` y `@conway/automaton-cli`;
-- los tipos `Automaton*`, como alias obsoletos de los `Agenmotor*`.
 
 Cambiar esos nombres necesita una migración propia y aprobación.
 

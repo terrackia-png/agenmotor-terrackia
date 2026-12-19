@@ -26,7 +26,7 @@ import {
   E7_RETIRED_TOOLS,
 } from "./mocks.js";
 import type {
-  AutomatonTool,
+  AgenmotorTool,
   PolicyRule,
   PolicyRequest,
   PolicyRuleResult,
@@ -34,7 +34,7 @@ import type {
   ToolContext,
   InputSource,
   RiskLevel,
-  AutomatonDatabase,
+  AgenmotorDatabase,
   SpendTrackerInterface,
   SpendCategory,
   SpendEntry,
@@ -107,7 +107,7 @@ function createMockSpendTracker(): SpendTrackerInterface {
   };
 }
 
-function createMockTool(overrides: Partial<AutomatonTool> = {}): AutomatonTool {
+function createMockTool(overrides: Partial<AgenmotorTool> = {}): AgenmotorTool {
   return {
     name: "test_tool",
     description: "A test tool",
@@ -633,7 +633,7 @@ describe("Tool call IDs", () => {
 
 describe("executeTool with PolicyEngine", () => {
   let db: Database.Database;
-  let appDb: AutomatonDatabase;
+  let appDb: AgenmotorDatabase;
 
   beforeEach(() => {
     db = createRawTestDb();

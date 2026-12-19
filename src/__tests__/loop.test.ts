@@ -15,7 +15,7 @@ import {
   toolCallResponse,
   noToolResponse,
 } from "./mocks.js";
-import type { AutomatonDatabase, AgentTurn, AgentState } from "../types.js";
+import type { AgenmotorDatabase, AgentTurn, AgentState } from "../types.js";
 
 // Adapt the legacy deterministic mock to the shared Qwen inference contract.
 async function runAgentLoop(options: any): Promise<void> {
@@ -58,7 +58,7 @@ async function runAgentLoop(options: any): Promise<void> {
 
 
 describe("Agent Loop", () => {
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
   let conway: MockConwayClient;
   let identity: ReturnType<typeof createTestIdentity>;
   let config: ReturnType<typeof createTestConfig>;

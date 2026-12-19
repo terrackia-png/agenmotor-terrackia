@@ -13,11 +13,11 @@ import { describe, it, expect } from "vitest";
 import path from "path";
 import { isProtectedFile } from "../agent/policy-rules/protected-files.js";
 import { createPathProtectionRules } from "../agent/policy-rules/path-protection.js";
-import type { PolicyRequest, AutomatonTool, ToolContext } from "../types.js";
+import type { PolicyRequest, AgenmotorTool, ToolContext } from "../types.js";
 
 // ─── Helpers ──────────────────────────────────────────────────
 
-function makeMockTool(name: string): AutomatonTool {
+function makeMockTool(name: string): AgenmotorTool {
   return {
     name,
     description: `mock ${name}`,

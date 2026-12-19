@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import type { AgentTurn, AutomatonDatabase, ChatMessage } from "../types.js";
+import type { AgentTurn, AgenmotorDatabase, ChatMessage } from "../types.js";
 import { DEFAULT_MEMORY_BUDGET } from "../types.js";
 import { MemoryRetriever } from "../memory/retrieval.js";
 import { MemoryIngestionPipeline } from "../memory/ingestion.js";
@@ -46,7 +46,7 @@ function isApprovalRoute(method: string, pathname: string): boolean {
 
 export interface AssistantGatewayOptions {
   inference: UnifiedInferenceClient;
-  db: AutomatonDatabase;
+  db: AgenmotorDatabase;
   host?: string;
   port?: number;
   token?: string;
@@ -158,7 +158,7 @@ function withPath(base: URL, path: string): URL {
 
 export class AssistantGateway {
   private readonly inference: UnifiedInferenceClient;
-  private readonly db: AutomatonDatabase;
+  private readonly db: AgenmotorDatabase;
   private readonly host: string;
   private readonly port: number;
   private readonly token?: string;

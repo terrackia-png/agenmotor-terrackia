@@ -30,7 +30,7 @@ import { authorizeWorkerAction, type DeterministicExecutor } from "./protected-a
 import { insertWakeEvent } from "../state/database.js";
 import type { PolicyEngine } from "../agent/policy-engine.js";
 import { SpendTracker } from "../agent/spend-tracker.js";
-import type { AutomatonTool, SpendTrackerInterface } from "../types.js";
+import type { AgenmotorTool, SpendTrackerInterface } from "../types.js";
 import { hashToolAction } from "../agent/tool-authorization.js";
 import {
   RepeatDetector,
@@ -412,7 +412,7 @@ interface LocalWorkerConfig {
 export const BRAIN_COOLDOWN_MS = 30_000;
 
 /** PolicyEngine descriptors for the worker tools (same category/risk as the main agent's tools). */
-const WORKER_TOOL_POLICY: Record<string, Pick<AutomatonTool, "category" | "riskLevel">> = {
+const WORKER_TOOL_POLICY: Record<string, Pick<AgenmotorTool, "category" | "riskLevel">> = {
   exec: { category: "vm", riskLevel: "caution" },
   write_file: { category: "vm", riskLevel: "caution" },
   read_file: { category: "vm", riskLevel: "safe" },
@@ -526,7 +526,7 @@ export class LocalWorkerPool {
     const descriptor = WORKER_TOOL_POLICY[name] ?? { category: "vm", riskLevel: "safe" };
     this.spendTracker ??= this.config.spendTracker ?? new SpendTracker(this.config.db);
     const decision = this.config.policyEngine.evaluate({
-      tool: { name, description: name, parameters: {}, execute: async () => "", ...descriptor } as AutomatonTool,
+      tool: { name, description: name, parameters: {}, execute: async () => "", ...descriptor } as AgenmotorTool,
       args,
       context: { db: { raw: this.config.db }, conway: this.config.conway } as any,
       turnContext: { inputSource: "agent", turnToolCallCount, sessionSpend: this.spendTracker },

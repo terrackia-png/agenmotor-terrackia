@@ -6,9 +6,9 @@
  */
 
 import type {
-  AutomatonIdentity,
-  AutomatonConfig,
-  AutomatonDatabase,
+  AgenmotorIdentity,
+  AgenmotorConfig,
+  AgenmotorDatabase,
   LocalExecClient,
   InferenceClient,
   AgentState,
@@ -16,7 +16,7 @@ import type {
   ToolCallResult,
   FinancialState,
   ToolContext,
-  AutomatonTool,
+  AgenmotorTool,
   Skill,
   SpendTrackerInterface,
   InputSource,
@@ -75,9 +75,9 @@ export interface AgentLoopOptions {
   leaseFence?: { assertHeld(): void };
   /** TERRACKIA_LOCAL_ONLY: goal-derived tasks wait in awaiting_approval for a human. */
   requireApprovalForDerivedTasks?: boolean;
-  identity: AutomatonIdentity;
-  config: AutomatonConfig;
-  db: AutomatonDatabase;
+  identity: AgenmotorIdentity;
+  config: AgenmotorConfig;
+  db: AgenmotorDatabase;
   conway: LocalExecClient;
   unifiedInference: UnifiedInferenceClient;
   skills?: Skill[];
@@ -862,11 +862,11 @@ function localFinancialState(): FinancialState {
   return { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() };
 }
 
-function log(_config: AutomatonConfig, message: string): void {
+function log(_config: AgenmotorConfig, message: string): void {
   logger.info(message);
 }
 
-function hasTable(db: AutomatonDatabase["raw"], tableName: string): boolean {
+function hasTable(db: AgenmotorDatabase["raw"], tableName: string): boolean {
   try {
     const row = db
       .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?")

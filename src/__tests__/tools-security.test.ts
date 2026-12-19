@@ -16,12 +16,12 @@ import {
   createTestIdentity,
   createTestConfig,
 } from "./mocks.js";
-import type { AutomatonDatabase, ToolContext, AutomatonTool, RiskLevel } from "../types.js";
+import type { AgenmotorDatabase, ToolContext, AgenmotorTool, RiskLevel } from "../types.js";
 
 // ─── Risk Level Classification ──────────────────────────────────
 
 describe("Tool Risk Level Classification", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
 
   beforeEach(() => {
     tools = createBuiltinTools("test-sandbox-id");
@@ -139,9 +139,9 @@ describe("Tool Risk Level Classification", () => {
 // ─── write_file protection (edit_own_file retired in E7) ─────────
 
 describe("write_file protection", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
   let ctx: ToolContext;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
   let conway: MockConwayClient;
 
   beforeEach(() => {
@@ -200,9 +200,9 @@ describe("write_file protection", () => {
 // ─── read_file Sensitive File Blocking ──────────────────────────
 
 describe("read_file sensitive file blocking", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
   let ctx: ToolContext;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
   let conway: MockConwayClient;
 
   beforeEach(() => {
@@ -269,9 +269,9 @@ describe("read_file sensitive file blocking", () => {
 // ─── read_file Fallback Shell Injection Prevention ───────────────
 
 describe("read_file fallback shell escaping", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
   let ctx: ToolContext;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
   let conway: MockConwayClient;
 
   beforeEach(() => {
@@ -340,9 +340,9 @@ describe("read_file fallback shell escaping", () => {
 // ─── exec Tool Self-Harm Patterns ───────────────────────────────
 
 describe("exec tool forbidden command patterns", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
   let ctx: ToolContext;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
   let conway: MockConwayClient;
 
   beforeEach(() => {
@@ -418,7 +418,7 @@ describe("exec tool forbidden command patterns", () => {
 // ─── Tool Category Checks ───────────────────────────────────────
 
 describe("Tool category assignments", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
 
   beforeEach(() => {
     tools = createBuiltinTools("test-sandbox-id");
@@ -450,9 +450,9 @@ describe("Tool category assignments", () => {
 // ─── install_mcp_server Inline Validation (install_npm_package retired in E7) ──
 
 describe("package install inline validation", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
   let ctx: ToolContext;
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
   let conway: MockConwayClient;
 
   beforeEach(() => {

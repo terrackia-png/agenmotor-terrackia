@@ -27,7 +27,7 @@ import {
   createTestDb,
   createTestIdentity,
 } from "./mocks.js";
-import type { AutomatonTool, ToolContext } from "../types.js";
+import type { AgenmotorTool, ToolContext } from "../types.js";
 
 vi.mock("../registry/erc8004.js", () => ({
   queryAgent: vi.fn(),
@@ -248,7 +248,7 @@ const E7_RETIRED_TOOLS = [
 ];
 
 describe("herramienta automl_predict con TERRACKIA_LOCAL_ONLY=true", () => {
-  let tools: AutomatonTool[];
+  let tools: AgenmotorTool[];
   let ctx: ToolContext;
 
   beforeEach(() => {

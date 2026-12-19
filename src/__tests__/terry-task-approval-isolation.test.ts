@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AssistantGateway } from "../assistant/gateway.js";
 import { TerryBridge } from "../orchestration/terry-bridge.js";
-import type { AutomatonDatabase } from "../types.js";
+import type { AgenmotorDatabase } from "../types.js";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { sanitizeForBrowser } from "../../base44/shared/browser-sanitize.js";
 import worker from "../../cloudflare/terry-bridge/src/index.ts";
@@ -49,7 +49,7 @@ describe("TERRY task approval isolation with temporary SQLite", () => {
 
     gateway = new AssistantGateway({
       inference: { chat: vi.fn() } as unknown as UnifiedInferenceClient,
-      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      db: { raw, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
       host: "127.0.0.1", port: 0, token: apiToken,
       terryBridge: new TerryBridge({ db: raw }),
       onWake: () => { throw new Error("No wake is allowed before human approval"); },

@@ -17,7 +17,7 @@ import * as yaml from "yaml";
 import type {
   Skill,
   SkillSource,
-  AutomatonDatabase,
+  AgenmotorDatabase,
   LocalExecClient,
 } from "../types.js";
 import { parseSkillMd } from "./format.js";
@@ -51,7 +51,7 @@ export async function installSkillFromGit(
   repoUrl: string,
   name: string,
   skillsDir: string,
-  db: AutomatonDatabase,
+  db: AgenmotorDatabase,
   _conway: LocalExecClient,
 ): Promise<Skill | null> {
   // Validate inputs to prevent injection
@@ -99,7 +99,7 @@ export async function installSkillFromUrl(
   url: string,
   name: string,
   skillsDir: string,
-  db: AutomatonDatabase,
+  db: AgenmotorDatabase,
   _conway: LocalExecClient,
 ): Promise<Skill | null> {
   // Validate inputs to prevent injection
@@ -147,7 +147,7 @@ export async function createSkill(
   description: string,
   instructions: string,
   skillsDir: string,
-  db: AutomatonDatabase,
+  db: AgenmotorDatabase,
   conway: LocalExecClient,
 ): Promise<Skill> {
   // Validate name to prevent path traversal/injection
@@ -197,7 +197,7 @@ export async function createSkill(
  */
 export async function removeSkill(
   name: string,
-  db: AutomatonDatabase,
+  db: AgenmotorDatabase,
   _conway: LocalExecClient,
   skillsDir: string,
   deleteFiles: boolean = false,
@@ -219,7 +219,7 @@ export async function removeSkill(
 /**
  * List all installed skills.
  */
-export function listSkills(db: AutomatonDatabase): Skill[] {
+export function listSkills(db: AgenmotorDatabase): Skill[] {
   return db.getSkills();
 }
 

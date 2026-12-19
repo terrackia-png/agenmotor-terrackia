@@ -5,7 +5,7 @@ import { recoverOrphanedTasks } from "../orchestration/task-graph.js";
 import { getTaskById } from "../state/database.js";
 import { isRelayAllowedRoute, stripApprovalTokens, remoteBridgeApprovalSeparationError } from "../terry/worker-connector.js";
 import { isAuthorizedOperator } from "../../base44/shared/terryValidation.js";
-import type { AutomatonDatabase } from "../types.js";
+import type { AgenmotorDatabase } from "../types.js";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 
 const TOKEN = "t".repeat(24), APPROVAL = "a".repeat(24), SECURE = "s".repeat(24);
@@ -55,7 +55,7 @@ describe("security: gateway token scopes and Host validation", () => {
     vi.stubEnv("TERRY_SECURE_TOKEN", SECURE);
     gateway = new AssistantGateway({
       inference: { chat: vi.fn() } as unknown as UnifiedInferenceClient,
-      db: { raw, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      db: { raw, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
       host: "127.0.0.1", port: 0, token: TOKEN, approvalToken: APPROVAL, terryBridge: new TerryBridge({ db: raw }),
     });
     base = `http://127.0.0.1:${(await gateway.start()).port}`;

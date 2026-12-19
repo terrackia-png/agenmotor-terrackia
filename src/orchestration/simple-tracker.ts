@@ -1,6 +1,6 @@
 import { ulid } from "ulid";
 import type {
-  AutomatonDatabase,
+  AgenmotorDatabase,
   ChildStatus,
 } from "../types.js";
 import type { AgentTracker, FundingProtocol } from "./types.js";
@@ -8,7 +8,7 @@ import type { AgentTracker, FundingProtocol } from "./types.js";
 const IDLE_STATUSES = new Set<ChildStatus>(["running", "healthy"]);
 
 export class SimpleAgentTracker implements AgentTracker {
-  constructor(private readonly db: AutomatonDatabase) {}
+  constructor(private readonly db: AgenmotorDatabase) {}
 
   getIdle(): { address: string; name: string; role: string; status: string }[] {
     const assignedRows = this.db.raw.prepare(
@@ -81,7 +81,7 @@ export class SimpleAgentTracker implements AgentTracker {
  * recalling are refused locally (no transfer is attempted and no balance changes).
  */
 export class SimpleFundingProtocol implements FundingProtocol {
-  constructor(private readonly db: AutomatonDatabase) {}
+  constructor(private readonly db: AgenmotorDatabase) {}
 
   async fundChild(_childAddress: string, amountCents: number): Promise<{ success: boolean }> {
     const transferAmount = Math.max(0, Math.floor(amountCents));

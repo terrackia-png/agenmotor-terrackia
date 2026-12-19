@@ -13,7 +13,7 @@ import {
   parseTaskContract,
 } from "../orchestration/task-contract.js";
 import { MIGRATION_V9 } from "../state/schema.js";
-import type { AutomatonDatabase } from "../types.js";
+import type { AgenmotorDatabase } from "../types.js";
 import type { UnifiedInferenceClient } from "../inference/inference-client.js";
 
 const TOKEN = "contract-test-secure-token";
@@ -133,7 +133,7 @@ describe("POST /v1/tasks with C1+ fields (gateway)", () => {
     vi.stubEnv("TERRY_SECURE_TOKEN", TOKEN);
     gateway = new AssistantGateway({
       inference: { chat: vi.fn() } as unknown as UnifiedInferenceClient,
-      db: { raw: db, getAgentState: () => "idle" } as unknown as AutomatonDatabase,
+      db: { raw: db, getAgentState: () => "idle" } as unknown as AgenmotorDatabase,
       host: "127.0.0.1", port: 0, token: "api-token",
       terryBridge: new TerryBridge({ db, autonomyMode: "autonomous" }),
     });

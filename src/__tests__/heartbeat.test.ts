@@ -13,9 +13,9 @@ import {
   createTestIdentity,
   createTestConfig,
 } from "./mocks.js";
-import type { AutomatonDatabase, InboxMessage, TickContext, HeartbeatLegacyContext } from "../types.js";
+import type { AgenmotorDatabase, InboxMessage, TickContext, HeartbeatLegacyContext } from "../types.js";
 
-function createMockTickContext(db: AutomatonDatabase, overrides?: Partial<TickContext>): TickContext {
+function createMockTickContext(db: AgenmotorDatabase, overrides?: Partial<TickContext>): TickContext {
   return {
     tickId: "test-tick-1",
     startedAt: new Date(),
@@ -34,7 +34,7 @@ function createMockTickContext(db: AutomatonDatabase, overrides?: Partial<TickCo
 }
 
 describe("Heartbeat Tasks", () => {
-  let db: AutomatonDatabase;
+  let db: AgenmotorDatabase;
   let conway: MockConwayClient;
 
   beforeEach(() => {

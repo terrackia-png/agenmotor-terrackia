@@ -1,4 +1,4 @@
-import type { AutomatonDatabase } from "../types.js";
+import type { AgenmotorDatabase } from "../types.js";
 import { insertWakeEvent } from "../state/database.js";
 
 export type PerceptionSource = "audio" | "vision";
@@ -21,7 +21,7 @@ const PERCEPTION_WAKE_SOURCE = "terry_perception";
  * The latest-summary slot intentionally coalesces bursts to avoid queueing stale frames.
  */
 export function queuePerception(
-  db: AutomatonDatabase,
+  db: AgenmotorDatabase,
   source: PerceptionSource,
   text: string,
   metadata: Record<string, string> = {},
@@ -58,7 +58,7 @@ export function queuePerception(
 }
 
 /** Consume the latest coalesced sensory context exactly once. */
-export function consumePerceptionContext(db: AutomatonDatabase): PerceptionContext | undefined {
+export function consumePerceptionContext(db: AgenmotorDatabase): PerceptionContext | undefined {
   const raw = db.deleteKVReturning(LATEST_CONTEXT_KEY) ?? db.deleteKVReturning(LEGACY_CONTEXT_KEY);
   if (!raw) return undefined;
   db.raw.prepare(

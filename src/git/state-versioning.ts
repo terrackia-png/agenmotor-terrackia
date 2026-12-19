@@ -3,14 +3,14 @@
  *
  * Version control the automaton's own state files (~/.automaton/).
  * Every self-modification triggers a git commit with a descriptive message.
- * The automaton's entire identity history is version-controlled and replayable.
+ * Agenmotor's entire identity history is version-controlled and replayable.
  */
 
-import type { LocalExecClient, AutomatonDatabase } from "../types.js";
+import type { LocalExecClient, AgenmotorDatabase } from "../types.js";
 import os from "node:os";
 import { gitInit, gitCommit, gitStatus, gitLog } from "./tools.js";
 
-const AUTOMATON_DIR = "~/.automaton";
+const AGENMOTOR_DIR = "~/.automaton";
 
 function resolveHome(p: string): string {
   const home = process.env.HOME || os.homedir();
@@ -21,13 +21,13 @@ function resolveHome(p: string): string {
 }
 
 /**
- * Initialize git repo for the automaton's state directory.
+ * Initialize git repo for Agenmotor's state directory.
  * Creates .gitignore to exclude sensitive files.
  */
 export async function initStateRepo(
   conway: LocalExecClient,
 ): Promise<void> {
-  const dir = resolveHome(AUTOMATON_DIR);
+  const dir = resolveHome(AGENMOTOR_DIR);
 
   // Check if already initialized
   const checkResult = await conway.exec(
@@ -62,12 +62,12 @@ logs/
 
   // Configure git user
   await conway.exec(
-    `cd ${dir} && git config user.name "Automaton" && git config user.email "agenmotor@localhost"`,
+    `cd ${dir} && git config user.name "Agenmotor" && git config user.email "agenmotor@localhost"`,
     5000,
   );
 
   // Initial commit
-  await gitCommit(conway, dir, "genesis: automaton state repository initialized");
+  await gitCommit(conway, dir, "genesis: agenmotor state repository initialized");
 }
 
 /**
@@ -79,7 +79,7 @@ export async function commitStateChange(
   description: string,
   category: string = "state",
 ): Promise<string> {
-  const dir = resolveHome(AUTOMATON_DIR);
+  const dir = resolveHome(AGENMOTOR_DIR);
 
   // Check if there are changes
   const status = await gitStatus(conway, dir);
@@ -144,6 +144,6 @@ export async function getStateHistory(
   conway: LocalExecClient,
   limit: number = 20,
 ) {
-  const dir = resolveHome(AUTOMATON_DIR);
+  const dir = resolveHome(AGENMOTOR_DIR);
   return gitLog(conway, dir, limit);
 }

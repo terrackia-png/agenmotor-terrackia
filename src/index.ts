@@ -12,7 +12,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
-import { getWallet, getAutomatonDir } from "./identity/wallet.js";
+import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { loadConfig, resolvePath, createConfig, saveConfig } from "./config.js";
 import { createDatabase } from "./state/database.js";
 import { createLocalExecClient } from "./runtime/local-exec-client.js";
@@ -36,7 +36,7 @@ import { initStateRepo } from "./git/state-versioning.js";
 import { PolicyEngine } from "./agent/policy-engine.js";
 import { SpendTracker } from "./agent/spend-tracker.js";
 import { createDefaultRules } from "./agent/policy-rules/index.js";
-import type { AutomatonIdentity, AgentState, Skill } from "./types.js";
+import type { AgenmotorIdentity, AgentState, Skill } from "./types.js";
 import { DEFAULT_TREASURY_POLICY } from "./types.js";
 import { createLogger, setGlobalLogLevel } from "./observability/logger.js";
 import { randomUUID } from "crypto";
@@ -91,7 +91,7 @@ Environment:
       JSON.stringify({
         address: account.address,
         isNew,
-        configDir: getAutomatonDir(),
+        configDir: getAgenmotorDir(),
       }),
     );
     process.exit(0);
@@ -230,7 +230,7 @@ async function run(): Promise<void> {
 
   // E3.5: zero spend. Refuse to start (before touching the database) when a paid provider is
   // configured in inference-providers.json or a paid API key is stored in automaton.json.
-  const providerConfigPath = path.join(getAutomatonDir(), "inference-providers.json");
+  const providerConfigPath = path.join(getAgenmotorDir(), "inference-providers.json");
   try {
     assertNoPaidProvidersConfigured(ProviderRegistry.fromConfig(providerConfigPath).getProviders(), config);
   } catch (error) {
@@ -302,8 +302,8 @@ async function run(): Promise<void> {
 
   // Preserve existing local secrets while migrating their canonical Terry name.
   if (localOnly) {
-    const secretPath = path.join(getAutomatonDir(), "terry-secure-token");
-    const legacySecretPath = path.join(getAutomatonDir(), "jarvis-secure-token");
+    const secretPath = path.join(getAgenmotorDir(), "terry-secure-token");
+    const legacySecretPath = path.join(getAgenmotorDir(), "jarvis-secure-token");
     fs.mkdirSync(path.dirname(secretPath), { recursive: true, mode: 0o700 });
     let secureToken = getTerrySecureToken() || "";
     if (!secureToken && fs.existsSync(secretPath)) secureToken = fs.readFileSync(secretPath, "utf8").trim();
@@ -365,7 +365,7 @@ async function run(): Promise<void> {
   }
 
   // Build identity
-  const identity: AutomatonIdentity = {
+  const identity: AgenmotorIdentity = {
     name: config.name,
     address: account.address,
     account,
@@ -380,10 +380,10 @@ async function run(): Promise<void> {
   db.setIdentity("address", account.address);
   db.setIdentity("creator", config.creatorAddress);
   db.setIdentity("sandbox", config.sandboxId);
-  const storedAutomatonId = db.getIdentity("automatonId");
-  const automatonId = storedAutomatonId || config.sandboxId || randomUUID();
-  if (!storedAutomatonId) {
-    db.setIdentity("automatonId", automatonId);
+  const storedAgenmotorId = db.getIdentity("automatonId");
+  const agenmotorId = storedAgenmotorId || config.sandboxId || randomUUID();
+  if (!storedAgenmotorId) {
+    db.setIdentity("automatonId", agenmotorId);
   }
 
   // E7: local execution client (no Conway API, no remote registration).

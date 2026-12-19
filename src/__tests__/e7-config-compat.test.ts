@@ -19,9 +19,9 @@ afterEach(() => {
 async function loadWithConfig(config: Record<string, unknown>) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "e7-config-compat-"));
   dirs.push(home);
-  const automatonDir = path.join(home, ".automaton");
-  fs.mkdirSync(automatonDir);
-  const file = path.join(automatonDir, "automaton.json");
+  const agenmotorDir = path.join(home, ".automaton");
+  fs.mkdirSync(agenmotorDir);
+  const file = path.join(agenmotorDir, "automaton.json");
   const text = JSON.stringify(config, null, 2);
   fs.writeFileSync(file, text);
   vi.stubEnv("HOME", home);
