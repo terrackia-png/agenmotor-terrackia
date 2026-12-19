@@ -384,6 +384,12 @@
       "patron": "\\./data/automaton\\.db",
       "categoria": "d",
       "motivo": "Ruta por defecto de la base de la prueba de resistencia, dentro de data/: data/ no se toca (sección 2) y cambiarla apuntaría a otro archivo."
+    },
+    {
+      "archivo": "src/__tests__/status-read-only.test.ts",
+      "patron": "\\.automaton|automaton\\.json|\\(agenmotor\\|automaton\\)",
+      "categoria": "d",
+      "motivo": "Prueba de --status --read-only sobre un perfil viejo (~/.automaton con state.db y automaton.json), como el perfil real de la responsable."
     }
   ]
 }

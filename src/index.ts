@@ -4,7 +4,7 @@
  *
  * The entry point of Agenmotor, the runtime that executes TERRY's work.
  * New names first, legacy names as fallback (MAESTRO section 15): the data directory is
- * ~/.agenmotor when it holds data (or the legacy ~/.automaton when only that one does), the config file is
+ * the one that holds state.db (~/.agenmotor, or the legacy ~/.automaton), the config file is
  * agenmotor.json (or the legacy automaton.json), and the old bins still work as aliases.
  * Handles CLI args, bootstrapping, and orchestrating
  * the heartbeat daemon + agent loop.
@@ -17,6 +17,7 @@ import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
 import { loadConfig, resolvePath, createConfig, saveConfig, getConfigPath } from "./config.js";
 import { planHomeMigration } from "./runtime/home-dir.js";
 import { createDatabase } from "./state/database.js";
+import { readStatusReadOnly } from "./state/read-only-status.js";
 import { createLocalExecClient } from "./runtime/local-exec-client.js";
 import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
 import {
@@ -75,14 +76,18 @@ Usage:
   agenmotor --configure    Edit configuration (providers, model, treasury, general)
   agenmotor --pick-model   Interactively pick the active inference model
   agenmotor --init         Initialize wallet and config directory
-  agenmotor --status       Show current Agenmotor status
+  agenmotor --status       Show current Agenmotor status (opens the database normally)
+  agenmotor --status --read-only
+                           Same status without writing anything: reads an in-memory copy of
+                           state.db; no migrations, no new files, no WAL
   agenmotor --migrate-home --dry-run
                            List what copying ~/.automaton into ~/.agenmotor would do (read-only)
   agenmotor --version      Show version
   agenmotor --help         Show this help
 
   The legacy command name "automaton" still works as an alias. Data directory: ~/.agenmotor,
-  or the legacy ~/.automaton when only that one holds data. Config: agenmotor.json, or automaton.json.
+  or the legacy ~/.automaton when that one holds state.db (the directory with state.db always wins).
+  Config: agenmotor.json, or automaton.json.
 
 Environment:
   OLLAMA_BASE_URL          Ollama base URL (overrides config, e.g. http://localhost:11434)
@@ -119,7 +124,8 @@ Environment:
   }
 
   if (args.includes("--status")) {
-    await showStatus();
+    if (args.includes("--read-only")) showStatusReadOnly();
+    else await showStatus();
     process.exit(0);
   }
 
@@ -196,6 +202,43 @@ Version:    ${config.version}
 `);
 
   db.close();
+}
+
+/**
+ * --status --read-only: nothing is written, created or migrated (src/state/read-only-status.ts).
+ * loadConfig() only reads the config file.
+ */
+function showStatusReadOnly(): void {
+  const dataDir = getAgenmotorDir();
+  const configPath = getConfigPath();
+  const config = loadConfig();
+  if (!config) {
+    logger.info(`Agenmotor is not configured (no config in ${dataDir}). Read-only: nothing was created.`);
+    return;
+  }
+  const status = readStatusReadOnly(resolvePath(config.dbPath));
+  const show = (value: number | string | boolean | undefined): string =>
+    value === undefined ? "n/a (table missing)" : String(value);
+  logger.info(`
+=== AGENMOTOR STATUS (READ-ONLY) ===
+Data dir:   ${dataDir}
+Config:     ${configPath}
+Database:   ${status.dbPath}${status.dbExists ? "" : " (does not exist; not created)"}
+Name:       ${config.name}
+Address:    ${config.walletAddress}
+Creator:    ${config.creatorAddress}
+State:      ${show(status.agentState)}
+Turns:      ${show(status.turns)}
+Tools:      ${show(status.toolsEnabled)} installed
+Skills:     ${show(status.skillsEnabled)} active
+Heartbeats: ${show(status.heartbeatsActive)} active
+Children:   ${show(status.childrenAlive)} alive / ${show(status.childrenTotal)} total
+Registered: ${show(status.registered)}
+Model:      ${config.inferenceModel}
+Version:    ${config.version}
+Mode:       read-only in-memory copy; nothing written, created or migrated${status.walPending ? "\nWarning:    a -wal file exists; changes not yet checkpointed are not shown" : ""}
+====================================
+`);
 }
 
 // ─── Main Run ──────────────────────────────────────────────────

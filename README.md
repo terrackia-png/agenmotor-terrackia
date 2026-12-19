@@ -123,7 +123,7 @@ El runtime se llamaba "Conway Automaton"; hoy se llama **Agenmotor**, y el asist
 
 - comandos: `agenmotor` y `agenmotor-cli`; los viejos `automaton`, `conway-automaton` y `automaton-cli` siguen andando;
 - paquetes: `@terrackia/agenmotor` y `@terrackia/agenmotor-cli`;
-- carpeta de datos: `~/.agenmotor` solo si tiene datos (`state.db` o la configuración); si no, se usa la vieja `~/.automaton` cuando es la que tiene datos, así una `~/.agenmotor` vacía nunca tapa un perfil existente ni genera una billetera nueva. No se mueve ni se copia nada solo: `agenmotor --migrate-home --dry-run` lista qué se copiaría, y la copia real necesita una orden aparte;
+- carpeta de datos: gana la que tiene `state.db` (`~/.agenmotor` si las dos lo tienen). Si ninguna lo tiene, `~/.agenmotor` solo si tiene la configuración; si no, la vieja `~/.automaton`. Así una `~/.agenmotor` vacía o con restos (una config sin base) nunca tapa un perfil existente ni genera una billetera nueva. `agenmotor --status --read-only` muestra el estado sin escribir nada. No se mueve ni se copia nada solo: `agenmotor --migrate-home --dry-run` lista qué se copiaría, y la copia real necesita una orden aparte;
 - configuración: `agenmotor.json`; si no existe, se lee el viejo `automaton.json` sin reescribirlo;
 - variables: `TERRY_SECURE_TOKEN`; la vieja `JARVIS_SECURE_TOKEN` se acepta con un aviso, y si están las dos gana la nueva y se avisa.
 
