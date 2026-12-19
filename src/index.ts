@@ -4,7 +4,7 @@
  *
  * The entry point of Agenmotor, the runtime that executes TERRY's work.
  * New names first, legacy names as fallback (MAESTRO section 15): the data directory is
- * ~/.agenmotor (or the legacy ~/.automaton if only that one exists), the config file is
+ * ~/.agenmotor when it holds data (or the legacy ~/.automaton when only that one does), the config file is
  * agenmotor.json (or the legacy automaton.json), and the old bins still work as aliases.
  * Handles CLI args, bootstrapping, and orchestrating
  * the heartbeat daemon + agent loop.
@@ -82,7 +82,7 @@ Usage:
   agenmotor --help         Show this help
 
   The legacy command name "automaton" still works as an alias. Data directory: ~/.agenmotor,
-  or the legacy ~/.automaton if only that one exists. Config: agenmotor.json, or automaton.json.
+  or the legacy ~/.automaton when only that one holds data. Config: agenmotor.json, or automaton.json.
 
 Environment:
   OLLAMA_BASE_URL          Ollama base URL (overrides config, e.g. http://localhost:11434)

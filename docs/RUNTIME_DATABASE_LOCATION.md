@@ -5,7 +5,7 @@ This note distinguishes the persistent Agenmotor runtime database from databases
 ## What chooses the persistent database
 
 1. The process starts through `node dist/index.js --run` or `--run-local`. The PowerShell helper `scripts/run-local.ps1` starts the local Qwen server check, builds the project, and invokes `node .\\dist\\index.js --run-local`.
-2. `src/identity/wallet.ts` defines the Agenmotor data directory as `$HOME/.agenmotor`, or the legacy `$HOME/.automaton` when only that one exists (`src/runtime/home-dir.ts`), falling back to the operating system home directory when `HOME` is unset. `src/config.ts:getConfigPath()` reads `agenmotor.json` from that directory, or the legacy `automaton.json` when only that one exists.
+2. `src/identity/wallet.ts` defines the Agenmotor data directory as `$HOME/.agenmotor`, or the legacy `$HOME/.automaton` when only that one holds data (`state.db` or a config file; `src/runtime/home-dir.ts`), falling back to the operating system home directory when `HOME` is unset. `src/config.ts:getConfigPath()` reads `agenmotor.json` from that directory, or the legacy `automaton.json` when only that one exists.
 3. `loadConfig()` merges the JSON configuration over `DEFAULT_CONFIG`. The default `dbPath` in `src/types.ts` is `~/.agenmotor/state.db`; a legacy `~/.automaton/...` value in an existing config resolves to the same data directory. There is no `DB_PATH` or equivalent environment-variable override in this configuration path.
 4. `src/index.ts` resolves `config.dbPath` with `resolvePath()` and passes the result to `createDatabase()`. `resolvePath()` expands a leading `~`; a relative path remains relative to the process working directory.
 5. `createDatabase(dbPath)` creates the parent directory if needed, opens that exact SQLite path with better-sqlite3, enables WAL, and initializes/migrates the schema.
@@ -14,7 +14,7 @@ Therefore the runtime's persistent SQLite is on the filesystem of the machine/co
 
 ## Local, notebook, and remote environments
 
-- **Windows local:** when Agenmotor is launched by `scripts/run-local.ps1`, the default resolves under the Windows account's home directory (typically `%USERPROFILE%\\.agenmotor\\state.db`, or the legacy `.automaton` directory when only that one exists), unless that runtime's config file specifies another `dbPath`.
+- **Windows local:** when Agenmotor is launched by `scripts/run-local.ps1`, the default resolves under the Windows account's home directory (typically `%USERPROFILE%\\.agenmotor\\state.db`, or the legacy `.automaton` directory when only that one holds data), unless that runtime's config file specifies another `dbPath`.
 - **Notebook / VM / hosted server:** if Agenmotor itself is launched there, the default resolves under that process user's home directory there, not on the Windows PC. Actual durability depends on whether that environment's home/filesystem survives restarts or is backed by a persistent volume. The repository does not configure such a volume.
 - **Qwen host:** hosting the inference endpoint on another machine does not put the SQLite database there. The database belongs to the process running Agenmotor, not the process serving Qwen.
 - **Tunnel / proxy:** a tunnel forwards requests to the gateway listener. It does not define `dbPath` and is not a database backup or persistence mechanism.

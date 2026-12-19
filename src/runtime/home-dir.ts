@@ -1,8 +1,9 @@
 /**
  * Agenmotor's data directory and config file, with the legacy names as fallback (MAESTRO section 15, PR B).
  *
- * Lookup order: ~/.agenmotor first; if it does not exist, the legacy ~/.automaton; if neither exists
- * (fresh install), ~/.agenmotor. Nothing here moves, copies or deletes user data: planHomeMigration()
+ * Lookup order: ~/.agenmotor only when it holds data (state.db or a config file); otherwise the legacy
+ * ~/.automaton when that one holds data; see resolveAgenmotorHome() for the case where neither does.
+ * An empty ~/.agenmotor never hides an existing profile. Nothing here moves, copies or deletes user data: planHomeMigration()
  * only lists what a migration would copy, and running a real migration needs a separate order.
  */
 import fs from "node:fs";
@@ -19,11 +20,27 @@ export function homeBase(env: NodeJS.ProcessEnv = process.env): string {
   return env.HOME || os.homedir();
 }
 
-/** ~/.agenmotor if it exists, else the legacy ~/.automaton if it exists, else ~/.agenmotor. */
+const DATA_FILES = ["state.db", AGENMOTOR_CONFIG_FILENAME, LEGACY_CONFIG_FILENAME];
+
+/** A data directory holds data when it has state.db or a config file (agenmotor.json or automaton.json). */
+export function hasAgenmotorData(dir: string): boolean {
+  return DATA_FILES.some((file) => fs.existsSync(path.join(dir, file)));
+}
+
+/**
+ * Data directory to use:
+ * 1. ~/.agenmotor if it holds data (state.db or config);
+ * 2. else the legacy ~/.automaton if it holds data;
+ * 3. neither holds data: the directory that already has wallet.json, so no new wallet is generated
+ *    (~/.agenmotor if both have one);
+ * 4. else the legacy ~/.automaton if it exists; else ~/.agenmotor (fresh install).
+ */
 export function resolveAgenmotorHome(home: string = homeBase()): string {
   const primary = path.join(home, AGENMOTOR_HOME_DIRNAME);
-  if (fs.existsSync(primary)) return primary;
   const legacy = path.join(home, LEGACY_HOME_DIRNAME);
+  if (hasAgenmotorData(primary)) return primary;
+  if (hasAgenmotorData(legacy)) return legacy;
+  if (fs.existsSync(path.join(primary, "wallet.json"))) return primary;
   if (fs.existsSync(legacy)) return legacy;
   return primary;
 }

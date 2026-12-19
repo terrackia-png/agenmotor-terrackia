@@ -15,7 +15,7 @@ import type { WalletData } from "../types.js";
 import { resolveAgenmotorHome } from "../runtime/home-dir.js";
 
 /**
- * Agenmotor's data directory: ~/.agenmotor, or the legacy ~/.automaton if only that one exists
+ * Agenmotor's data directory: ~/.agenmotor when it holds data, else the legacy ~/.automaton when that one does
  * (src/runtime/home-dir.ts). Resolved on every call so HOME changes (temp profiles, tests) apply.
  */
 export function getAgenmotorDir(): string {

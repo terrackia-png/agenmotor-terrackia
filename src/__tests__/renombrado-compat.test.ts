@@ -1,7 +1,7 @@
 /**
  * MAESTRO-paralelo sección 15, PR B: el nombre nuevo va primero y el viejo sigue funcionando.
  * - Variables: TERRY_* primero; JARVIS_* se acepta con aviso; si están las dos, gana la nueva y se avisa.
- * - Carpeta de datos: ~/.agenmotor primero; si no existe, la vieja ~/.automaton.
+ * - Carpeta de datos: ~/.agenmotor solo si tiene datos (state.db o config); si no, la vieja ~/.automaton si tiene datos.
  * - Configuración: agenmotor.json primero; si no existe, el viejo automaton.json, sin reescribirlo.
  * - migrate-home --dry-run solo lista qué copiaría: no escribe nada.
  * Todas las pruebas usan un HOME temporal: nunca la carpeta real de la responsable.
@@ -93,12 +93,66 @@ describe("carpeta de datos: ~/.agenmotor primero, ~/.automaton como respaldo", (
     expect(expandHomePath("~/.agenmotor/state.db", home)).toBe(path.join(home, ".automaton", "state.db"));
   });
 
-  it("existen las dos: se prefiere ~/.agenmotor, también para rutas viejas de una config", () => {
+  it("las dos con datos: se prefiere ~/.agenmotor, también para rutas viejas de una config", () => {
     const home = tempHome();
     fs.mkdirSync(path.join(home, ".automaton"));
     fs.mkdirSync(path.join(home, ".agenmotor"));
+    fs.writeFileSync(path.join(home, ".automaton", "state.db"), "db-vieja");
+    fs.writeFileSync(path.join(home, ".agenmotor", "state.db"), "db-nueva");
     expect(resolveAgenmotorHome(home)).toBe(path.join(home, ".agenmotor"));
     expect(expandHomePath("~/.automaton/state.db", home)).toBe(path.join(home, ".agenmotor", "state.db"));
+  });
+
+  it("~/.agenmotor con solo la config nueva también cuenta como datos", () => {
+    const home = tempHome();
+    fs.mkdirSync(path.join(home, ".automaton"));
+    fs.mkdirSync(path.join(home, ".agenmotor"));
+    fs.writeFileSync(path.join(home, ".automaton", "state.db"), "db-vieja");
+    fs.writeFileSync(path.join(home, ".agenmotor", "agenmotor.json"), "{}");
+    expect(resolveAgenmotorHome(home)).toBe(path.join(home, ".agenmotor"));
+  });
+
+  it("~/.agenmotor vacía con ~/.automaton con datos usa la vieja y no genera billetera nueva", async () => {
+    const home = tempHome();
+    const vieja = path.join(home, ".automaton");
+    const nueva = path.join(home, ".agenmotor");
+    fs.mkdirSync(vieja);
+    fs.mkdirSync(nueva);
+    fs.writeFileSync(path.join(vieja, "state.db"), "db-vieja");
+    fs.writeFileSync(path.join(vieja, "automaton.json"), JSON.stringify({ name: "perfil-viejo" }));
+    const { generatePrivateKey, privateKeyToAccount } = await import("viem/accounts");
+    const privateKey = generatePrivateKey();
+    const walletText = JSON.stringify({ privateKey, createdAt: "2026-01-01T00:00:00.000Z" }, null, 2);
+    fs.writeFileSync(path.join(vieja, "wallet.json"), walletText);
+    const before = snapshot(home);
+
+    expect(resolveAgenmotorHome(home)).toBe(vieja);
+    vi.stubEnv("HOME", home);
+    vi.resetModules();
+    const { getWallet, getWalletPath, getAgenmotorDir } = await import("../identity/wallet.js");
+    expect(getAgenmotorDir()).toBe(vieja);
+    expect(getWalletPath()).toBe(path.join(vieja, "wallet.json"));
+    const { account, isNew } = await getWallet();
+    expect(isNew).toBe(false);
+    expect(account.address).toBe(privateKeyToAccount(privateKey).address);
+    expect(fs.readdirSync(nueva)).toEqual([]);
+    expect(snapshot(home)).toEqual(before);
+  });
+
+  it("ninguna con datos: se queda donde ya está la billetera", () => {
+    const home = tempHome();
+    fs.mkdirSync(path.join(home, ".automaton"));
+    fs.mkdirSync(path.join(home, ".agenmotor"));
+    fs.writeFileSync(path.join(home, ".automaton", "wallet.json"), "{}");
+    expect(resolveAgenmotorHome(home)).toBe(path.join(home, ".automaton"));
+    fs.writeFileSync(path.join(home, ".agenmotor", "wallet.json"), "{}");
+    expect(resolveAgenmotorHome(home)).toBe(path.join(home, ".agenmotor"));
+  });
+
+  it("solo existe ~/.agenmotor vacía: se usa la nueva", () => {
+    const home = tempHome();
+    fs.mkdirSync(path.join(home, ".agenmotor"));
+    expect(resolveAgenmotorHome(home)).toBe(path.join(home, ".agenmotor"));
   });
 
   it("otras rutas con ~ van al HOME y las absolutas no cambian", () => {
