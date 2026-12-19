@@ -1,4 +1,4 @@
-declare module "@conway/automaton/config.js" {
+declare module "@terrackia/agenmotor/config.js" {
   export interface AgenmotorCliConfig {
     name: string;
     walletAddress: string;
@@ -14,7 +14,7 @@ declare module "@conway/automaton/config.js" {
   export function resolvePath(p: string): string;
 }
 
-declare module "@conway/automaton/state/database.js" {
+declare module "@terrackia/agenmotor/state/database.js" {
   export interface CliToolCall {
     name: string;
     result: string;

@@ -132,7 +132,7 @@ $W = "https://terry-agenmotor-bridge.<subdominio>.workers.dev"
 
 ## 3. Conectar Agenmotor al Worker (ventana nueva, perfil temporal)
 
-Igual que en E-6: ventana aparte con perfil temporal, para no tocar `~/.automaton`.
+Igual que en E-6: ventana aparte con perfil temporal, para no tocar la carpeta de datos real (`~/.agenmotor` o la vieja `~/.automaton`).
 
 ```powershell
 cd <repo>

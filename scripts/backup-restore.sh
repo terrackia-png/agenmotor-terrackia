@@ -16,10 +16,10 @@ Commands:
   verify  <db_path>                 Verify database integrity
 
 Examples:
-  $(basename "$0") backup ./data/automaton.db
-  $(basename "$0") backup ./data/automaton.db ./backups/automaton-2024.db
-  $(basename "$0") restore ./backups/automaton-2024.db ./data/automaton.db
-  $(basename "$0") verify ./data/automaton.db
+  $(basename "$0") backup ./data/agenmotor.db
+  $(basename "$0") backup ./data/agenmotor.db ./backups/agenmotor-2024.db
+  $(basename "$0") restore ./backups/agenmotor-2024.db ./data/agenmotor.db
+  $(basename "$0") verify ./data/agenmotor.db
 EOF
   exit 1
 }

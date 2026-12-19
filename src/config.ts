@@ -1,8 +1,9 @@
 /**
  * Agenmotor Configuration
  *
- * Loads and saves Agenmotor's configuration from ~/.automaton/automaton.json
- * (legacy directory and file names, kept for compatibility with existing installs).
+ * Loads and saves Agenmotor's configuration from ~/.agenmotor/agenmotor.json. Existing installs keep
+ * working: the legacy ~/.automaton directory and automaton.json file are used when the new ones do
+ * not exist (src/runtime/home-dir.ts). A legacy file is never rewritten just by loading it.
  */
 
 import fs from "fs";
@@ -12,13 +13,13 @@ import type { AgenmotorConfig, TreasuryPolicy, ModelStrategyConfig, SoulConfig }
 import type { Address } from "viem";
 import { DEFAULT_CONFIG, DEFAULT_TREASURY_POLICY, DEFAULT_MODEL_STRATEGY_CONFIG, DEFAULT_SOUL_CONFIG } from "./types.js";
 import { getAgenmotorDir } from "./identity/wallet.js";
+import { expandHomePath, resolveConfigFile } from "./runtime/home-dir.js";
 import { createLogger } from "./observability/logger.js";
 
 const logger = createLogger("config");
-const CONFIG_FILENAME = "automaton.json";
-
+/** agenmotor.json in the data directory, or the legacy automaton.json if only that one exists. */
 export function getConfigPath(): string {
-  return path.join(getAgenmotorDir(), CONFIG_FILENAME);
+  return resolveConfigFile(getAgenmotorDir());
 }
 
 /**
@@ -100,7 +101,8 @@ export function saveConfig(config: AgenmotorConfig): void {
  */
 export function resolvePath(p: string): string {
   if (p.startsWith("~")) {
-    return path.resolve(process.env.HOME || os.homedir(), p.replace(/^~[\\/]/, ""));
+    // "~/.agenmotor/..." and the legacy "~/.automaton/..." both resolve to the data directory.
+    return path.resolve(expandHomePath(p, process.env.HOME || os.homedir()));
   }
   return p;
 }
@@ -133,12 +135,12 @@ export function createConfig(params: {
     inferenceModel: DEFAULT_CONFIG.inferenceModel || "gpt-5.2",
     maxTokensPerTurn: DEFAULT_CONFIG.maxTokensPerTurn || 4096,
     heartbeatConfigPath:
-      DEFAULT_CONFIG.heartbeatConfigPath || "~/.automaton/heartbeat.yml",
-    dbPath: DEFAULT_CONFIG.dbPath || "~/.automaton/state.db",
+      DEFAULT_CONFIG.heartbeatConfigPath || "~/.agenmotor/heartbeat.yml",
+    dbPath: DEFAULT_CONFIG.dbPath || "~/.agenmotor/state.db",
     logLevel: (DEFAULT_CONFIG.logLevel as AgenmotorConfig["logLevel"]) || "info",
     walletAddress: params.walletAddress,
     version: DEFAULT_CONFIG.version || "0.2.1",
-    skillsDir: DEFAULT_CONFIG.skillsDir || "~/.automaton/skills",
+    skillsDir: DEFAULT_CONFIG.skillsDir || "~/.agenmotor/skills",
     maxChildren: DEFAULT_CONFIG.maxChildren || 3,
     parentAddress: params.parentAddress,
     treasuryPolicy: params.treasuryPolicy ?? DEFAULT_TREASURY_POLICY,

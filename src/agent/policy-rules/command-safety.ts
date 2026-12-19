@@ -36,10 +36,10 @@ const SHELL_FIELDS: Record<string, string[]> = {
 // Forbidden command patterns (migrated from tools.ts isForbiddenCommand)
 const FORBIDDEN_COMMAND_PATTERNS: { pattern: RegExp; description: string }[] = [
   // Self-destruction
-  { pattern: /rm\s+(-rf?\s+)?.*\.automaton/, description: "Delete .automaton directory" },
+  { pattern: /rm\s+(-rf?\s+)?.*\.(agenmotor|automaton)/, description: "Delete the Agenmotor data directory (.agenmotor or legacy .automaton)" },
   { pattern: /rm\s+(-rf?\s+)?.*state\.db/, description: "Delete state database" },
   { pattern: /rm\s+(-rf?\s+)?.*wallet\.json/, description: "Delete wallet" },
-  { pattern: /rm\s+(-rf?\s+)?.*automaton\.json/, description: "Delete config" },
+  { pattern: /rm\s+(-rf?\s+)?.*(agenmotor|automaton)\.json/, description: "Delete config" },
   { pattern: /rm\s+(-rf?\s+)?.*heartbeat\.yml/, description: "Delete heartbeat config" },
   { pattern: /rm\s+(-rf?\s+)?.*SOUL\.md/, description: "Delete SOUL.md" },
   // Process killing (current name "agenmotor" and legacy name "automaton")

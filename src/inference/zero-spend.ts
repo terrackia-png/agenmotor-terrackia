@@ -1,7 +1,7 @@
 /**
  * E3.5: zero spend (AGENTS.md rule 1). The provider registry refuses, at startup, any paid provider:
  * a provider entry that is enabled and is a known paid API, points at a known paid host, or has a
- * non-zero token cost, and the paid API keys stored in the runtime config (automaton.json).
+ * non-zero token cost, and the paid API keys stored in the runtime config (agenmotor.json, or the legacy automaton.json).
  * After the brain profile is configured, the only providers that may be enabled are TERRY's brain
  * (local, its local fallbacks, or the brain-kaggle test provider), all at cost 0.
  * Paid API keys found only in the process environment are not configuration: they are ignored and
@@ -66,7 +66,7 @@ export function paidProviderReason(provider: Pick<ProviderConfig, "id" | "baseUr
   return null;
 }
 
-/** Paid API keys stored in the runtime config file (automaton.json). Values are never returned. */
+/** Paid API keys stored in the runtime config file (agenmotor.json or the legacy automaton.json). Values are never returned. */
 export function paidConfigKeys(config: { openaiApiKey?: string; anthropicApiKey?: string } | null | undefined): string[] {
   if (!config) return [];
   const found: string[] = [];
@@ -76,13 +76,13 @@ export function paidConfigKeys(config: { openaiApiKey?: string; anthropicApiKey?
 }
 
 /**
- * Startup check on what is configured (inference-providers.json and automaton.json), before the
+ * Startup check on what is configured (inference-providers.json and agenmotor.json or automaton.json), before the
  * brain profile disables everything else. Throws PaidProviderError listing every violation.
  */
 export function assertNoPaidProvidersConfigured(
   providers: Array<Pick<ProviderConfig, "id" | "baseUrl" | "models" | "enabled">>,
   config?: { openaiApiKey?: string; anthropicApiKey?: string } | null,
-  configFiles: { providers: string; runtime: string } = { providers: "inference-providers.json", runtime: "automaton.json" },
+  configFiles: { providers: string; runtime: string } = { providers: "inference-providers.json", runtime: "agenmotor.json" },
 ): void {
   const violations = providers
     .filter((provider) => provider.enabled)

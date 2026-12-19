@@ -52,7 +52,7 @@ Con `AUTONOMY_MODE=autonomous` la aprobación humana deja de estar delante del t
 
 ### 5.1 Escrituras en `AUTONOMY_MODE=autonomous`
 - [implementado] Una escritura dentro del workspace que pasa el pre-chequeo es trabajo interno: se escribe sin aprobación (mismas protecciones de symlink/junction/hard-link de `writeWorkspaceFileSafely`).
-- [implementado] Rutas inmutables (clase `prohibida`): `data/`, `.git/` (en cualquier nivel), `.github/`, `.automaton/`, `src/identity/`, `src/terrackia-gateway/`, `src/agent/policy-rules/`, `apps/qwen-constructor/`, `apps/terrackia-base44/`, `.env*`, y los archivos de política/seguridad/configuración (`action-policy.ts`, `protected-actions.ts`, `autonomy-controls.ts`, `tool-authorization.ts`, `policy-engine.ts`, `lease.ts`, `wallet.ts`, `package.json`, `tsconfig.json`, …). Se rechazan con `ACTION_FORBIDDEN`, no se ofrecen para aprobación y el ejecutor de acciones aprobadas también las rechaza.
+- [implementado] Rutas inmutables (clase `prohibida`): `data/`, `.git/` (en cualquier nivel), `.github/`, `.agenmotor/` y la vieja `.automaton/`, `src/identity/`, `src/terrackia-gateway/`, `src/agent/policy-rules/`, `apps/qwen-constructor/`, `apps/terrackia-base44/`, `.env*`, y los archivos de política/seguridad/configuración (`action-policy.ts`, `protected-actions.ts`, `autonomy-controls.ts`, `tool-authorization.ts`, `policy-engine.ts`, `lease.ts`, `wallet.ts`, `package.json`, `tsconfig.json`, …). Se rechazan con `ACTION_FORBIDDEN`, no se ofrecen para aprobación y el ejecutor de acciones aprobadas también las rechaza.
 - En `supervised` nada de esto cambia: toda `write_file` sigue exigiendo aprobación de un solo uso.
 
 ## 6. Qué NO se mezcla en este paso (PR #23 / #27)

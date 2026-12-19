@@ -2,7 +2,7 @@
  * Skills Registry
  *
  * Install skills from remote sources:
- * - Git repos: git clone <url> ~/.automaton/skills/<name>
+ * - Git repos: git clone <url> ~/.agenmotor/skills/<name>
  * - URLs: fetch a SKILL.md from any URL
  * - Self-created: Agenmotor writes its own SKILL.md files
  *
@@ -21,6 +21,7 @@ import type {
   LocalExecClient,
 } from "../types.js";
 import { parseSkillMd } from "./format.js";
+import { expandHomePath } from "../runtime/home-dir.js";
 
 // Validation patterns to prevent injection via path/URL arguments
 const SKILL_NAME_RE = /^[a-zA-Z0-9-]+$/;
@@ -44,7 +45,7 @@ function validateSkillPath(skillsDir: string, name: string): string {
 
 /**
  * Install a skill from a git repository.
- * Clones the repo into ~/.automaton/skills/<name>/
+ * Clones the repo into ~/.agenmotor/skills/<name>/
  * Uses execFileSync with argument arrays to prevent shell injection.
  */
 export async function installSkillFromGit(
@@ -224,8 +225,5 @@ export function listSkills(db: AgenmotorDatabase): Skill[] {
 }
 
 function resolveHome(p: string): string {
-  if (p.startsWith("~")) {
-    return path.join(process.env.HOME || "/root", p.slice(1));
-  }
-  return p;
+  return expandHomePath(p, process.env.HOME || "/root");
 }

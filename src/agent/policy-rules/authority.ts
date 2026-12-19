@@ -16,6 +16,7 @@ import type {
 const PROTECTED_PATHS = [
   "constitution.md",
   "SOUL.md",
+  "agenmotor.json",
   "automaton.json",
   "heartbeat.yml",
   "wallet.json",

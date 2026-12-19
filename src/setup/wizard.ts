@@ -5,7 +5,7 @@ import type { AgenmotorConfig, TreasuryPolicy } from "../types.js";
 import { DEFAULT_TREASURY_POLICY } from "../types.js";
 import type { Address } from "viem";
 import { getWallet, getAgenmotorDir } from "../identity/wallet.js";
-import { createConfig, saveConfig } from "../config.js";
+import { createConfig, saveConfig, getConfigPath } from "../config.js";
 import { writeDefaultHeartbeatConfig } from "../heartbeat/config.js";
 import { showBanner } from "./banner.js";
 import {
@@ -123,7 +123,7 @@ export async function runSetupWizard(): Promise<AgenmotorConfig> {
   });
 
   saveConfig(config);
-  console.log(chalk.green("  automaton.json written"));
+  console.log(chalk.green(`  ${path.basename(getConfigPath())} written`));
 
   writeDefaultHeartbeatConfig();
   console.log(chalk.green("  heartbeat.yml written"));

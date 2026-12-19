@@ -75,7 +75,7 @@ describe("assertNoPaidProvidersConfigured (startup)", () => {
     expect(() => assertNoPaidProvidersConfigured(registry.getProviders(), null)).not.toThrow();
   });
 
-  it("refuses paid API keys stored in automaton.json, without printing their values", () => {
+  it("refuses paid API keys stored in the runtime config (agenmotor.json), without printing their values", () => {
     const secret = "sk-test-not-real-123456";
     let message = "";
     try {

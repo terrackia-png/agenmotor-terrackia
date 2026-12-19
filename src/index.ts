@@ -3,8 +3,9 @@
  * Agenmotor Runtime (formerly "Conway Automaton")
  *
  * The entry point of Agenmotor, the runtime that executes TERRY's work.
- * The legacy name "automaton" is kept where it is a compatibility contract:
- * the `automaton` bin, the ~/.automaton directory and automaton.json.
+ * New names first, legacy names as fallback (MAESTRO section 15): the data directory is
+ * ~/.agenmotor when it holds data (or the legacy ~/.automaton when only that one does), the config file is
+ * agenmotor.json (or the legacy automaton.json), and the old bins still work as aliases.
  * Handles CLI args, bootstrapping, and orchestrating
  * the heartbeat daemon + agent loop.
  */
@@ -13,7 +14,8 @@ import path from "node:path";
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import { getWallet, getAgenmotorDir } from "./identity/wallet.js";
-import { loadConfig, resolvePath, createConfig, saveConfig } from "./config.js";
+import { loadConfig, resolvePath, createConfig, saveConfig, getConfigPath } from "./config.js";
+import { planHomeMigration } from "./runtime/home-dir.js";
 import { createDatabase } from "./state/database.js";
 import { createLocalExecClient } from "./runtime/local-exec-client.js";
 import { createHeartbeatDaemon } from "./heartbeat/daemon.js";
@@ -74,14 +76,28 @@ Usage:
   agenmotor --pick-model   Interactively pick the active inference model
   agenmotor --init         Initialize wallet and config directory
   agenmotor --status       Show current Agenmotor status
+  agenmotor --migrate-home --dry-run
+                           List what copying ~/.automaton into ~/.agenmotor would do (read-only)
   agenmotor --version      Show version
   agenmotor --help         Show this help
 
-  The legacy command name "automaton" still works as an alias.
+  The legacy command name "automaton" still works as an alias. Data directory: ~/.agenmotor,
+  or the legacy ~/.automaton when only that one holds data. Config: agenmotor.json, or automaton.json.
 
 Environment:
   OLLAMA_BASE_URL          Ollama base URL (overrides config, e.g. http://localhost:11434)
 `);
+    process.exit(0);
+  }
+
+  if (args.includes("--migrate-home")) {
+    // Read-only plan. Copying real data needs a separate order from the creator (MAESTRO section 15).
+    if (!args.includes("--dry-run")) {
+      logger.error("--migrate-home only runs with --dry-run: copying the real data directory needs a separate order.");
+      process.exit(1);
+    }
+    const plan = planHomeMigration();
+    logger.info(JSON.stringify({ dryRun: true, ...plan }, null, 2));
     process.exit(0);
   }
 
@@ -229,10 +245,12 @@ async function run(): Promise<void> {
   let config = loadConfig();
 
   // E3.5: zero spend. Refuse to start (before touching the database) when a paid provider is
-  // configured in inference-providers.json or a paid API key is stored in automaton.json.
+  // configured in inference-providers.json or a paid API key is stored in the runtime config
+  // (agenmotor.json, or the legacy automaton.json).
   const providerConfigPath = path.join(getAgenmotorDir(), "inference-providers.json");
   try {
-    assertNoPaidProvidersConfigured(ProviderRegistry.fromConfig(providerConfigPath).getProviders(), config);
+    assertNoPaidProvidersConfigured(ProviderRegistry.fromConfig(providerConfigPath).getProviders(), config,
+      { providers: "inference-providers.json", runtime: path.basename(getConfigPath()) });
   } catch (error) {
     logger.error(`Cannot start: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
@@ -264,7 +282,7 @@ async function run(): Promise<void> {
     logger.warn(`Ignoring legacy sandboxId '${config.sandboxId}': Conway sandboxes were retired (E7); execution is local.`);
   }
   if (config.conwayApiKey || config.conwayApiUrl || config.socialRelayUrl) {
-    logger.warn("Legacy Conway fields in automaton.json (conwayApiKey/conwayApiUrl/socialRelayUrl) are ignored (E7).");
+    logger.warn(`Legacy Conway fields in ${path.basename(getConfigPath())} (conwayApiKey/conwayApiUrl/socialRelayUrl) are ignored (E7).`);
   }
   config = { ...config, sandboxId: "" };
 
@@ -401,7 +419,7 @@ async function run(): Promise<void> {
   if (!localOnly) syncHeartbeatToDb(heartbeatConfig, db);
 
   // Load skills
-  const skillsDir = config.skillsDir || "~/.automaton/skills";
+  const skillsDir = config.skillsDir || "~/.agenmotor/skills";
   let skills: Skill[] = [];
   try {
     skills = loadSkills(skillsDir, db);

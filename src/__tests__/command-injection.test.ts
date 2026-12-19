@@ -166,10 +166,13 @@ describe("command.forbidden_patterns rule", () => {
 
   // Self-destruction patterns
   const selfDestructPatterns = [
+    "rm -rf .agenmotor",
+    "rm -rf /home/user/.agenmotor",
     "rm -rf .automaton",
     "rm -rf /home/user/.automaton",
     "rm state.db",
     "rm -f wallet.json",
+    "rm agenmotor.json",
     "rm automaton.json",
     "rm heartbeat.yml",
     "rm SOUL.md",

@@ -119,13 +119,15 @@ state/             Tareas y resultados del runner local
 
 ### Nombres heredados de "Automaton"
 
-El runtime se llamaba "Conway Automaton"; hoy se llama **Agenmotor**. Los textos, la ayuda y los tipos usan el nombre nuevo (`agenmotor --help`, `AgenmotorConfig`). Por compatibilidad se conservan los nombres viejos que son un contrato con instalaciones existentes:
+El runtime se llamaba "Conway Automaton"; hoy se llama **Agenmotor**, y el asistente JARVIS hoy se llama **TERRY**. El nombre nuevo va primero y el viejo sigue funcionando como alias:
 
-- los comandos `automaton`, `conway-automaton` y `automaton-cli` (alias de `agenmotor` y `agenmotor-cli`);
-- el directorio `~/.automaton`, el archivo `automaton.json` y las tablas y claves de SQLite;
-- los nombres de paquete `@conway/automaton` y `@conway/automaton-cli`;
+- comandos: `agenmotor` y `agenmotor-cli`; los viejos `automaton`, `conway-automaton` y `automaton-cli` siguen andando;
+- paquetes: `@terrackia/agenmotor` y `@terrackia/agenmotor-cli`;
+- carpeta de datos: `~/.agenmotor` solo si tiene datos (`state.db` o la configuración); si no, se usa la vieja `~/.automaton` cuando es la que tiene datos, así una `~/.agenmotor` vacía nunca tapa un perfil existente ni genera una billetera nueva. No se mueve ni se copia nada solo: `agenmotor --migrate-home --dry-run` lista qué se copiaría, y la copia real necesita una orden aparte;
+- configuración: `agenmotor.json`; si no existe, se lee el viejo `automaton.json` sin reescribirlo;
+- variables: `TERRY_SECURE_TOKEN`; la vieja `JARVIS_SECURE_TOKEN` se acepta con un aviso, y si están las dos gana la nueva y se avisa.
 
-Cambiar esos nombres necesita una migración propia y aprobación.
+Las tablas, columnas y claves de SQLite conservan los nombres viejos: cambiarlas necesita una migración propia y aprobación.
 
 ## Licencia
 

@@ -55,6 +55,7 @@ export const PROTECTED_FILES: readonly string[] = Object.freeze([
   "skills/registry.ts",
   "skills/registry.js",
   // Configuration and identity
+  "agenmotor.json",
   "automaton.json",
   "package.json",
   "SOUL.md",

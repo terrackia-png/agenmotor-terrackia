@@ -1,7 +1,7 @@
 /**
  * State Versioning
  *
- * Version control the automaton's own state files (~/.automaton/).
+ * Version control Agenmotor's own state files (~/.agenmotor/, or the legacy ~/.automaton/).
  * Every self-modification triggers a git commit with a descriptive message.
  * Agenmotor's entire identity history is version-controlled and replayable.
  */
@@ -9,15 +9,13 @@
 import type { LocalExecClient, AgenmotorDatabase } from "../types.js";
 import os from "node:os";
 import { gitInit, gitCommit, gitStatus, gitLog } from "./tools.js";
+import { expandHomePath } from "../runtime/home-dir.js";
 
-const AGENMOTOR_DIR = "~/.automaton";
+const AGENMOTOR_DIR = "~/.agenmotor";
 
 function resolveHome(p: string): string {
-  const home = process.env.HOME || os.homedir();
-  if (p.startsWith("~")) {
-    return `${home}${p.slice(1)}`;
-  }
-  return p;
+  // "~/.agenmotor" falls back to the legacy ~/.automaton when only that one holds data.
+  return expandHomePath(p, process.env.HOME || os.homedir());
 }
 
 /**

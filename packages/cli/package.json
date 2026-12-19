@@ -1,5 +1,5 @@
 {
-  "name": "@conway/automaton-cli",
+  "name": "@terrackia/agenmotor-cli",
   "version": "0.2.0",
   "description": "Agenmotor - Creator CLI (formerly Conway Automaton CLI)",
   "type": "module",
@@ -15,7 +15,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@conway/automaton": "workspace:*",
+    "@terrackia/agenmotor": "workspace:*",
     "chalk": "^5.3.0",
     "viem": "^2.44.2"
   },

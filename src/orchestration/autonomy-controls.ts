@@ -275,11 +275,11 @@ export function sanitizedExecEnv(source: NodeJS.ProcessEnv = process.env): NodeJ
 
 // ─── immutable paths ──────────────────────────────────────────────────────────────────────────────
 
-const IMMUTABLE_DIRS = ["data", ".git", ".github", ".automaton", "src/identity", "src/terrackia-gateway", "src/agent/policy-rules", "apps/qwen-constructor", "apps/terrackia-base44"];
+const IMMUTABLE_DIRS = ["data", ".git", ".github", ".agenmotor", ".automaton", "src/identity", "src/terrackia-gateway", "src/agent/policy-rules", "apps/qwen-constructor", "apps/terrackia-base44"];
 const IMMUTABLE_FILES = new Set([
   "action-policy.ts", "protected-actions.ts", "autonomy-controls.ts", "tool-authorization.ts", "policy-engine.ts",
   "spend-tracker.ts", "lease.ts", "lease-bootstrap.ts", "terry-bridge.ts", "gateway.ts", "worker-connector.ts",
-  "local-mode.ts", "injection-defense.ts", "audit-log.ts", "wallet.ts", "wallet.json", "automaton.json",
+  "local-mode.ts", "injection-defense.ts", "audit-log.ts", "wallet.ts", "wallet.json", "agenmotor.json", "automaton.json",
   "config.json", "config.ts", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json",
   "vitest.config.ts", "constitution.md", "soul.md", "state.db",
 ]);
@@ -294,6 +294,6 @@ export function isImmutablePath(candidate: string, root = process.cwd()): boolea
   const base = lower.split("/").pop() ?? "";
   if (base === ".env" || base.startsWith(".env.")) return true;
   if (IMMUTABLE_FILES.has(base)) return true;
-  if (lower.split("/").some((seg) => seg === ".git" || seg === ".automaton")) return true;
+  if (lower.split("/").some((seg) => seg === ".git" || seg === ".agenmotor" || seg === ".automaton")) return true;
   return IMMUTABLE_DIRS.some((dir) => lower === dir || lower.startsWith(dir + "/"));
 }

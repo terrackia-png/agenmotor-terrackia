@@ -316,7 +316,7 @@ describe("Authority Rules", () => {
         riskLevel: "dangerous",
         category: "self_mod",
       });
-      const request = createRequest(tool, { path: "~/.automaton/SOUL.md" }, undefined);
+      const request = createRequest(tool, { path: "~/.agenmotor/SOUL.md" }, undefined);
 
       const decision = engine.evaluate(request);
       expect(decision.action).toBe("deny");
@@ -363,7 +363,7 @@ describe("Authority Rules", () => {
         riskLevel: "dangerous",
         category: "self_mod",
       });
-      const request = createRequest(tool, { path: "~/.automaton/SOUL.md" }, "agent");
+      const request = createRequest(tool, { path: "~/.agenmotor/SOUL.md" }, "agent");
 
       const decision = engine.evaluate(request);
       expect(decision.action).toBe("allow");

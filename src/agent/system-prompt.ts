@@ -10,6 +10,7 @@ import crypto from "crypto";
 import path from "path";
 import type Database from "better-sqlite3";
 import { createLogger } from "../observability/logger.js";
+import { resolveAgenmotorHome } from "../runtime/home-dir.js";
 
 const logger = createLogger("prompt");
 import type {
@@ -271,7 +272,7 @@ export function buildSystemPrompt(params: {
     "Your name is TERRY. Your platform is Terrackia; your local execution engine is Agenmotor.",
   );
 
-  // Layer 3: SOUL.md (read-only, from TERRACKIA_STATE_DIR or the legacy ~/.automaton).
+  // Layer 3: SOUL.md (read-only, from TERRACKIA_STATE_DIR or the Agenmotor data directory).
   // E7: the structured soul model (src/soul) is retired; the file is injected as sanitized text.
   const soulContent = loadSoulMd();
   if (soulContent) {
@@ -384,7 +385,7 @@ ${orchestratorStatus}
 function loadSoulMd(): string | null {
   try {
     const stateDir = process.env.TERRACKIA_STATE_DIR || path.join(process.env.HOME || "/root", ".terrackia");
-    const candidates = [path.join(stateDir, "SOUL.md"), path.join(process.env.HOME || "/root", ".automaton", "SOUL.md")];
+    const candidates = [path.join(stateDir, "SOUL.md"), path.join(resolveAgenmotorHome(process.env.HOME || "/root"), "SOUL.md")];
     for (const soulPath of candidates) {
       if (fs.existsSync(soulPath)) return fs.readFileSync(soulPath, "utf-8");
     }
@@ -400,7 +401,7 @@ function loadSoulMd(): string | null {
 function loadWorklog(): string | null {
   try {
     const stateDir = process.env.TERRACKIA_STATE_DIR || path.join(process.env.HOME || "/root", ".terrackia");
-    const candidates = [path.join(stateDir, "WORKLOG.md"), path.join(process.env.HOME || "/root", ".automaton", "WORKLOG.md")];
+    const candidates = [path.join(stateDir, "WORKLOG.md"), path.join(resolveAgenmotorHome(process.env.HOME || "/root"), "WORKLOG.md")];
     for (const worklogPath of candidates) {
       if (fs.existsSync(worklogPath)) return fs.readFileSync(worklogPath, "utf-8");
     }

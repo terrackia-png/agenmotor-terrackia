@@ -5,7 +5,7 @@
  * (first-run) and --pick-model (model selection only) by letting
  * users update individual settings without re-running the full wizard.
  *
- * Usage: agenmotor --configure  (legacy alias: automaton --configure)
+ * Usage: agenmotor --configure  (the old bin name still works as an alias)
  */
 
 import readline from "readline";

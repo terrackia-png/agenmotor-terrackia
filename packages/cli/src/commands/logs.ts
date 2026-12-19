@@ -1,11 +1,11 @@
 /**
- * agenmotor-cli logs (legacy alias: automaton-cli logs)
+ * agenmotor-cli logs (the old CLI name still works as an alias)
  *
  * View the Agenmotor turn log.
  */
 
-import { loadConfig, resolvePath } from "@conway/automaton/config.js";
-import { createDatabase } from "@conway/automaton/state/database.js";
+import { loadConfig, resolvePath } from "@terrackia/agenmotor/config.js";
+import { createDatabase } from "@terrackia/agenmotor/state/database.js";
 
 const args = process.argv.slice(3);
 let limit = 20;
@@ -16,7 +16,7 @@ if (tailIdx !== -1 && args[tailIdx + 1]) {
 
 const config = loadConfig();
 if (!config) {
-  console.log("No Agenmotor configuration found (automaton.json).");
+  console.log("No Agenmotor configuration found (agenmotor.json or the legacy automaton.json).");
   process.exit(1);
 }
 

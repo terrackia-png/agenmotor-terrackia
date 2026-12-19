@@ -12,19 +12,18 @@ import fs from "fs";
 import path from "path";
 import os from "node:os";
 import type { WalletData } from "../types.js";
+import { resolveAgenmotorHome } from "../runtime/home-dir.js";
 
-const AGENMOTOR_DIR = path.join(
-  process.env.HOME || os.homedir(),
-  ".automaton",
-);
-const WALLET_FILE = path.join(AGENMOTOR_DIR, "wallet.json");
-
+/**
+ * Agenmotor's data directory: ~/.agenmotor when it holds data, else the legacy ~/.automaton when that one does
+ * (src/runtime/home-dir.ts). Resolved on every call so HOME changes (temp profiles, tests) apply.
+ */
 export function getAgenmotorDir(): string {
-  return AGENMOTOR_DIR;
+  return resolveAgenmotorHome(process.env.HOME || os.homedir());
 }
 
 export function getWalletPath(): string {
-  return WALLET_FILE;
+  return path.join(getAgenmotorDir(), "wallet.json");
 }
 
 /**
@@ -35,13 +34,15 @@ export async function getWallet(): Promise<{
   account: PrivateKeyAccount;
   isNew: boolean;
 }> {
-  if (!fs.existsSync(AGENMOTOR_DIR)) {
-    fs.mkdirSync(AGENMOTOR_DIR, { recursive: true, mode: 0o700 });
+  const agenmotorDir = getAgenmotorDir();
+  const walletFile = getWalletPath();
+  if (!fs.existsSync(agenmotorDir)) {
+    fs.mkdirSync(agenmotorDir, { recursive: true, mode: 0o700 });
   }
 
-  if (fs.existsSync(WALLET_FILE)) {
+  if (fs.existsSync(walletFile)) {
     const walletData: WalletData = JSON.parse(
-      fs.readFileSync(WALLET_FILE, "utf-8"),
+      fs.readFileSync(walletFile, "utf-8"),
     );
     const account = privateKeyToAccount(walletData.privateKey);
     return { account, isNew: false };
@@ -54,7 +55,7 @@ export async function getWallet(): Promise<{
       createdAt: new Date().toISOString(),
     };
 
-    fs.writeFileSync(WALLET_FILE, JSON.stringify(walletData, null, 2), {
+    fs.writeFileSync(walletFile, JSON.stringify(walletData, null, 2), {
       mode: 0o600,
     });
 
@@ -66,12 +67,13 @@ export async function getWallet(): Promise<{
  * Get the wallet address without loading the full account.
  */
 export function getWalletAddress(): string | null {
-  if (!fs.existsSync(WALLET_FILE)) {
+  const walletFile = getWalletPath();
+  if (!fs.existsSync(walletFile)) {
     return null;
   }
 
   const walletData: WalletData = JSON.parse(
-    fs.readFileSync(WALLET_FILE, "utf-8"),
+    fs.readFileSync(walletFile, "utf-8"),
   );
   const account = privateKeyToAccount(walletData.privateKey);
   return account.address;
@@ -81,16 +83,18 @@ export function getWalletAddress(): string | null {
  * Load the full wallet account (needed for signing).
  */
 export function loadWalletAccount(): PrivateKeyAccount | null {
-  if (!fs.existsSync(WALLET_FILE)) {
+  const walletFile = getWalletPath();
+  if (!fs.existsSync(walletFile)) {
     return null;
   }
 
   const walletData: WalletData = JSON.parse(
-    fs.readFileSync(WALLET_FILE, "utf-8"),
+    fs.readFileSync(walletFile, "utf-8"),
   );
   return privateKeyToAccount(walletData.privateKey);
 }
 
 export function walletExists(): boolean {
-  return fs.existsSync(WALLET_FILE);
+  const walletFile = getWalletPath();
+  return fs.existsSync(walletFile);
 }

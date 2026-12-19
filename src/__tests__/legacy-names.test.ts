@@ -14,8 +14,13 @@ afterEach(() => resetDeprecationWarningsForTests());
 
 describe("getTerrySecureToken", () => {
   it("uses TERRY_SECURE_TOKEN without any deprecation warning", () => {
-    expect(getTerrySecureToken({ TERRY_SECURE_TOKEN: "new", JARVIS_SECURE_TOKEN: "old" })).toBe("new");
+    expect(getTerrySecureToken({ TERRY_SECURE_TOKEN: "new" })).toBe("new");
     expect(deprecatedNamesUsed()).toEqual([]);
+  });
+
+  it("section 15: with both names set, the new one wins and a warning is recorded", () => {
+    expect(getTerrySecureToken({ TERRY_SECURE_TOKEN: "new", JARVIS_SECURE_TOKEN: "old" })).toBe("new");
+    expect(deprecatedNamesUsed()).toEqual(["JARVIS_SECURE_TOKEN+TERRY_SECURE_TOKEN"]);
   });
 
   it("falls back to JARVIS_SECURE_TOKEN and records the deprecation", () => {

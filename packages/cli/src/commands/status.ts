@@ -1,15 +1,15 @@
 /**
- * agenmotor-cli status (legacy alias: automaton-cli status)
+ * agenmotor-cli status (the old CLI name still works as an alias)
  *
  * Show the current status of the local Agenmotor runtime.
  */
 
-import { loadConfig, resolvePath } from "@conway/automaton/config.js";
-import { createDatabase } from "@conway/automaton/state/database.js";
+import { loadConfig, resolvePath } from "@terrackia/agenmotor/config.js";
+import { createDatabase } from "@terrackia/agenmotor/state/database.js";
 
 const config = loadConfig();
 if (!config) {
-  console.log("No Agenmotor configuration found (automaton.json).");
+  console.log("No Agenmotor configuration found (agenmotor.json or the legacy automaton.json).");
   process.exit(1);
 }
 
