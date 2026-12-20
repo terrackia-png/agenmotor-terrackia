@@ -14,6 +14,40 @@ const CIRCUIT_BREAKER_FAILURE_THRESHOLD = 5;
 const CIRCUIT_BREAKER_DISABLE_MS = 5 * 60_000;
 /** Provider id of the local brain (llama.cpp on loopback), see provider-registry. */
 const LOCAL_PROVIDER_ID = "local";
+/**
+ * Total wall-clock limit for one streamed request to the local brain (send to last chunk).
+ * With streaming the SDK timeout (QWEN_REQUEST_TIMEOUT_MS) only covers the wait for the response
+ * headers, which llama-server sends at once; without this limit a runaway generation is bounded
+ * only by the slot context. Env TERRY_BRAIN_MAX_GENERATION_MS, 1 s .. 60 min, default 15 min.
+ */
+export const DEFAULT_BRAIN_MAX_GENERATION_MS = 15 * 60_000;
+const MAX_BRAIN_MAX_GENERATION_MS = 60 * 60_000;
+
+export function resolveBrainMaxGenerationMs(env: NodeJS.ProcessEnv = process.env): number {
+  const configured = Number(env.TERRY_BRAIN_MAX_GENERATION_MS);
+  if (!Number.isFinite(configured) || configured < 1_000) return DEFAULT_BRAIN_MAX_GENERATION_MS;
+  return Math.min(Math.floor(configured), MAX_BRAIN_MAX_GENERATION_MS);
+}
+
+/** The local brain kept generating past TERRY_BRAIN_MAX_GENERATION_MS; the request was cut. */
+export class BrainGenerationTimeoutError extends Error {
+  readonly code = "TERRY_BRAIN_GENERATION_TIMEOUT";
+  constructor(readonly limitMs: number) {
+    super(`TERRY brain generation exceeded ${Math.round(limitMs / 1000)} s (TERRY_BRAIN_MAX_GENERATION_MS); request cut`);
+    this.name = "BrainGenerationTimeoutError";
+  }
+}
+
+/**
+ * The caller aborted the request. The openai SDK ends an aborted stream quietly (its iterator
+ * returns on AbortError), so without this the partial text would come back as a normal answer.
+ */
+export class InferenceAbortedError extends Error {
+  constructor() {
+    super("Inference request aborted");
+    this.name = "AbortError";
+  }
+}
 
 export interface UnifiedInferenceResult {
   content: string;
@@ -37,6 +71,8 @@ export interface UnifiedInferenceResult {
     failedProviders: string[];
     /** E3.2: characters of <think> reasoning removed from content (never the text). Absent when 0. */
     thinkingChars?: number;
+    /** finish_reason of the choice when the provider sent one ("stop", "length", "tool_calls"...). */
+    finishReason?: string;
   };
 }
 
@@ -199,7 +235,7 @@ export class UnifiedInferenceClient {
 
     while (true) {
       if (params.signal?.aborted) {
-        throw new Error("Inference request aborted");
+        throw new InferenceAbortedError();
       }
       try {
         const result = await this.executeSingleRequest(
@@ -253,21 +289,48 @@ export class UnifiedInferenceClient {
     // the whole answer is ready. So the local provider streams unless the caller sets stream: false.
     const isLocal = providerId === LOCAL_PROVIDER_ID;
     if (params.stream ?? isLocal) {
-      const stream = await client.chat.completions.create({
-        ...payload,
-        stream: true,
-        ...(isLocal ? { stream_options: { include_usage: true } } : {}),
-      } as any, params.signal ? { signal: params.signal } : undefined);
-      const streamed = await this.consumeStreamResponse(stream as any);
-      return this.buildUnifiedResult({
-        providerId,
-        model,
-        requestedTier,
-        latencyMs: Date.now() - startedAt,
-        content: streamed.content,
-        toolCalls: streamed.toolCalls,
-        usage: streamed.usage,
-      });
+      // One controller per request: aborted by the caller's signal or, for the local brain, by the
+      // total generation limit. Either way the request ends in an error, never in partial text.
+      const controller = new AbortController();
+      const onCallerAbort = () => controller.abort();
+      if (params.signal?.aborted) controller.abort();
+      else params.signal?.addEventListener("abort", onCallerAbort, { once: true });
+      const limitMs = isLocal ? resolveBrainMaxGenerationMs() : undefined;
+      let deadlineHit = false;
+      const deadline = limitMs === undefined ? undefined : setTimeout(() => {
+        deadlineHit = true;
+        controller.abort();
+      }, limitMs);
+      deadline?.unref?.();
+      const raiseIfCut = () => {
+        if (deadlineHit) throw new BrainGenerationTimeoutError(limitMs!);
+        if (params.signal?.aborted) throw new InferenceAbortedError();
+      };
+      try {
+        const stream = await client.chat.completions.create({
+          ...payload,
+          stream: true,
+          ...(isLocal ? { stream_options: { include_usage: true } } : {}),
+        } as any, { signal: controller.signal });
+        const streamed = await this.consumeStreamResponse(stream as any);
+        raiseIfCut();
+        return this.buildUnifiedResult({
+          providerId,
+          model,
+          requestedTier,
+          latencyMs: Date.now() - startedAt,
+          content: streamed.content,
+          toolCalls: streamed.toolCalls,
+          usage: streamed.usage,
+          finishReason: streamed.finishReason,
+        });
+      } catch (error) {
+        raiseIfCut();
+        throw error;
+      } finally {
+        if (deadline) clearTimeout(deadline);
+        params.signal?.removeEventListener("abort", onCallerAbort);
+      }
     }
 
     const completion = await client.chat.completions.create({
@@ -287,6 +350,7 @@ export class UnifiedInferenceClient {
       latencyMs: Date.now() - startedAt,
       content: extractText(choice.message.content),
       toolCalls: normalizeToolCalls(choice.message.tool_calls),
+      finishReason: typeof choice.finish_reason === "string" ? choice.finish_reason : undefined,
       usage: {
         inputTokens: (completion as any).usage?.prompt_tokens ?? 0,
         outputTokens: (completion as any).usage?.completion_tokens ?? 0,
@@ -333,6 +397,7 @@ export class UnifiedInferenceClient {
   private async consumeStreamResponse(stream: AsyncIterable<any>): Promise<{
     content: string;
     toolCalls?: unknown[];
+    finishReason?: string;
     usage: {
       inputTokens: number;
       outputTokens: number;
@@ -346,10 +411,12 @@ export class UnifiedInferenceClient {
       totalTokens: 0,
     };
     const toolCallsByIndex = new Map<number, any>();
+    let finishReason: string | undefined;
 
     for await (const chunk of stream) {
       const choice = chunk?.choices?.[0];
       const delta = choice?.delta;
+      if (typeof choice?.finish_reason === "string") finishReason = choice.finish_reason;
 
       if (typeof delta?.content === "string") {
         content += delta.content;
@@ -393,6 +460,7 @@ export class UnifiedInferenceClient {
     return {
       content,
       toolCalls: normalizeToolCalls(Array.from(toolCallsByIndex.values())),
+      finishReason,
       usage,
     };
   }
@@ -404,6 +472,7 @@ export class UnifiedInferenceClient {
     latencyMs: number;
     content: string;
     toolCalls?: unknown[];
+    finishReason?: string;
     usage: {
       inputTokens: number;
       outputTokens: number;
@@ -434,6 +503,7 @@ export class UnifiedInferenceClient {
         retries: 0,
         failedProviders: [],
         ...(thinkingChars > 0 ? { thinkingChars } : {}),
+        ...(params.finishReason ? { finishReason: params.finishReason } : {}),
       },
     };
   }

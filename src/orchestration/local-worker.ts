@@ -351,6 +351,25 @@ const logger = createLogger("orchestration.local-worker");
 
 const MAX_TURNS = 25;
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
+/** Output tokens per worker turn (max_tokens) unless TERRY_WORKER_MAX_TOKENS sets 256..32768. */
+export const DEFAULT_WORKER_MAX_TOKENS = 4096;
+
+export function resolveWorkerMaxTokens(env: NodeJS.ProcessEnv = process.env): number {
+  const configured = Number(env.TERRY_WORKER_MAX_TOKENS);
+  if (!Number.isFinite(configured) || configured < 256) return DEFAULT_WORKER_MAX_TOKENS;
+  return Math.min(Math.floor(configured), 32_768);
+}
+
+/**
+ * Abort reason used by the task watchdog: the task reached its total time limit (budget.maxMinutes,
+ * or the legacy timeout) while a turn was still running. The worker turns it into a failed task.
+ */
+export class WorkerDeadlineError extends Error {
+  constructor(readonly limitMs: number, readonly contractBudget: boolean) {
+    super(`Worker timed out after ${limitMs}ms`);
+    this.name = "WorkerDeadlineError";
+  }
+}
 
 // Minimal inference interface — works with both UnifiedInferenceClient and
 // an adapter around the main agent's InferenceClient.
@@ -364,7 +383,7 @@ interface WorkerInferenceClient {
     temperature?: number;
     responseFormat?: { type: string };
     signal?: AbortSignal;
-  }): Promise<{ content: string; toolCalls?: unknown[]; usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number } }>;
+  }): Promise<{ content: string; toolCalls?: unknown[]; usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number }; finishReason?: string; metadata?: { finishReason?: string } }>;
 }
 
 /**
@@ -468,6 +487,8 @@ interface ActiveLocalWorker {
   taskId: string;
   abortController: AbortController;
   startedAt: number;
+  /** Task watchdog: aborts the worker when the task's total time limit passes, even mid-turn. */
+  watchdog?: ReturnType<typeof setTimeout>;
 }
 
 export class LocalWorkerPool {
@@ -596,6 +617,8 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
         } catch { /* task may already be in terminal state */ }
       })
       .finally(() => {
+        const watchdog = this.activeWorkers.get(workerId)?.watchdog;
+        if (watchdog) clearTimeout(watchdog);
         this.activeWorkers.delete(workerId);
         this.messageQueues.delete(workerId);
       });
@@ -638,6 +661,23 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
       startedAt: new Date(worker.startedAt).toISOString(),
       elapsedMs: Math.max(0, now - worker.startedAt),
     }));
+  }
+
+  /**
+   * Start the task watchdog. When the limit passes the worker is aborted with a WorkerDeadlineError,
+   * which also cuts an in-flight brain request: the task ends failed, never stuck in 'running'.
+   */
+  private armWatchdog(workerId: string, limitMs: number, contractBudget: boolean): void {
+    const worker = this.activeWorkers.get(workerId);
+    if (!worker) return;
+    const timer = setTimeout(() => {
+      if (!worker.abortController.signal.aborted) {
+        logger.warn(`[WORKER ${workerId}] watchdog: task ${worker.taskId} reached its ${limitMs} ms limit; aborting`);
+        worker.abortController.abort(new WorkerDeadlineError(limitMs, contractBudget));
+      }
+    }, limitMs);
+    timer.unref?.();
+    worker.watchdog = timer;
   }
 
   cancelWorker(addressOrId: string): boolean {
@@ -785,6 +825,21 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
       .filter((t) => !allowedTools || allowedTools.includes(t.name));
     const fail = (error: string, shouldRetry: boolean, failureReason: TaskFailureReason) =>
       this.markTaskFailed(task.id, error, shouldRetry, { failureReason, evidence });
+    // An abort is either the watchdog (time limit, same outcome as the between-turn checks) or a
+    // cancellation (shutdown, cancelTask): both end the task, neither leaves it in 'running'.
+    const failAborted = (where: string) => {
+      const reason = signal.reason;
+      if (reason instanceof WorkerDeadlineError) {
+        if (reason.contractBudget) {
+          fail(`budget_exceeded: ${Math.round(reason.limitMs / 1000)} s elapsed > budget.maxMinutes ${contract?.budget.maxMinutes} (watchdog, ${where})`, false, "budget_exceeded");
+        } else {
+          fail(`Worker timed out after ${reason.limitMs}ms (watchdog, ${where})`, true, "timeout");
+        }
+        return;
+      }
+      fail(`Worker aborted ${where}`, false, "aborted");
+    };
+    const workerMaxTokens = resolveWorkerMaxTokens();
     // E4.1: the budget is a hard limit. Exceeding it fails the task with no retry; nothing is sent to
     // another provider or model (there is no fallback path here).
     const budgetExceeded = (): string | null => {
@@ -840,11 +895,16 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     }
 
     logger.info(`[WORKER ${workerId}] Starting task "${task.title}" (${task.id}), role: ${task.agentRole ?? "generalist"}`);
+    this.armWatchdog(
+      workerId,
+      contract ? contract.budget.maxMinutes * 60_000 : (task.metadata.timeoutMs || DEFAULT_TIMEOUT_MS),
+      contract !== null,
+    );
 
     for (let turn = 0; turn < maxTurns; turn++) {
       if (signal.aborted) {
         logger.info(`[WORKER ${workerId}] Aborted on turn ${turn}`);
-        fail("Worker aborted", false, "aborted");
+        failAborted(`on turn ${turn}`);
         return;
       }
 
@@ -876,13 +936,17 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
           messages: messages as any,
           tools: toolDefs,
           toolChoice: "auto",
+          // Per-turn output cap; a C1+ contract also caps it at the tokens left in budget.maxTokens.
+          maxTokens: contract
+            ? Math.max(1, Math.min(workerMaxTokens, contract.budget.maxTokens - evidence.tokens.total))
+            : workerMaxTokens,
           ...(this.config.temperature !== undefined ? { temperature: this.config.temperature } : {}),
           signal,
         });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         if (signal.aborted) {
-          fail("Worker aborted during inference", false, "aborted");
+          failAborted("during inference");
           return;
         }
         // E3.3: an unavailable brain is not a task failure: the task waits, no retry is consumed.
@@ -907,7 +971,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
       }
 
       if (signal.aborted) {
-        fail("Worker aborted after inference", false, "aborted");
+        failAborted("after inference");
         return;
       }
       // The answer that crossed the budget is not used: the task fails here.
@@ -915,6 +979,12 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
       if (overBudgetAfterCall) {
         logger.warn(`[WORKER ${workerId}] ${overBudgetAfterCall} (task ${task.id}); failing without retry or provider change`);
         fail(overBudgetAfterCall, false, "budget_exceeded");
+        return;
+      }
+      // An answer cut by max_tokens is incomplete (text or tool arguments): never used as a result.
+      if ((response.finishReason ?? response.metadata?.finishReason) === "length") {
+        logger.warn(`[WORKER ${workerId}] Turn ${turn + 1} answer cut at max_tokens (task ${task.id})`);
+        fail(`Inference answer cut by max_tokens on turn ${turn + 1}`, true, "inference_error");
         return;
       }
 
@@ -933,7 +1003,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
         // Execute each tool call
         for (const rawToolCall of response.toolCalls) {
           if (signal.aborted) {
-            fail("Worker aborted before tool execution", false, "aborted");
+            failAborted("before tool execution");
             return;
           }
           const toolCall = rawToolCall as { id: string; function: { name: string; arguments: string | Record<string, unknown> } };
@@ -1024,7 +1094,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     }
 
     if (signal.aborted) {
-      fail("Worker aborted before completion", false, "aborted");
+      failAborted("before completion");
       return;
     }
     if (!completed) {

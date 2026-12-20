@@ -4,6 +4,7 @@
  * Only these count as unavailable (the task waits instead of burning a retry):
  *   - connection refused (llama-server not started)          ECONNREFUSED / openai "Connection error."
  *   - connection or request timeout                          ETIMEDOUT, UND_ERR_*_TIMEOUT / "Request timed out."
+ *   - streamed answer stalled (no chunk for 300 s)            UND_ERR_BODY_TIMEOUT (undici "terminated")
  *   - fetch failed                                           undici TypeError "fetch failed"
  *   - no provider available (circuit breaker opened)         "No provider(s)/model available for tier"
  *   - HTTP 503 while llama-server is loading the model       {"code":503,"message":"Loading model"}
@@ -12,7 +13,7 @@
  */
 
 const REFUSED_CODES = new Set(["ECONNREFUSED"]);
-const TIMEOUT_CODES = new Set(["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT"]);
+const TIMEOUT_CODES = new Set(["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 
 export class InferenceUnavailableError extends Error {
   constructor(message: string) {

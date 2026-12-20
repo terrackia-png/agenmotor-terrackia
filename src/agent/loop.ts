@@ -191,6 +191,8 @@ export async function runAgentLoop(
             toolCalls: response.toolCalls,
             // E4.1: token usage feeds the task budget (budget.maxTokens).
             usage: response.usage,
+            // "length" tells the worker the answer was cut by max_tokens.
+            finishReason: response.metadata?.finishReason,
           };
         },
       };
