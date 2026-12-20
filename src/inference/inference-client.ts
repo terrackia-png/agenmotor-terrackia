@@ -12,6 +12,8 @@ const RETRYABLE_STATUS_CODES = new Set([429, 500, 503]);
 const RETRY_BACKOFF_MS = [1000, 2000, 4000] as const;
 const CIRCUIT_BREAKER_FAILURE_THRESHOLD = 5;
 const CIRCUIT_BREAKER_DISABLE_MS = 5 * 60_000;
+/** Provider id of the local brain (llama.cpp on loopback), see provider-registry. */
+const LOCAL_PROVIDER_ID = "local";
 
 export interface UnifiedInferenceResult {
   content: string;
@@ -245,10 +247,16 @@ export class UnifiedInferenceClient {
   ): Promise<UnifiedInferenceResult> {
     const startedAt = Date.now();
     const payload = this.buildChatCompletionRequest(model.id, params);
-    if (params.stream) {
+    // The local brain (llama.cpp on CPU) can take longer than 300 s to finish an answer. Node's
+    // built-in fetch aborts a request whose response headers have not arrived after 300 s
+    // (UND_ERR_HEADERS_TIMEOUT), and without streaming llama-server sends the headers only when
+    // the whole answer is ready. So the local provider streams unless the caller sets stream: false.
+    const isLocal = providerId === LOCAL_PROVIDER_ID;
+    if (params.stream ?? isLocal) {
       const stream = await client.chat.completions.create({
         ...payload,
         stream: true,
+        ...(isLocal ? { stream_options: { include_usage: true } } : {}),
       } as any, params.signal ? { signal: params.signal } : undefined);
       const streamed = await this.consumeStreamResponse(stream as any);
       return this.buildUnifiedResult({

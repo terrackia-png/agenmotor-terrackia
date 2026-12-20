@@ -172,10 +172,20 @@ describe("adversarial model (scripted loopback server, real worker loop)", () =>
         const script = SCRIPTS[title] ?? ["done"];
         const next = script[Math.min(step, script.length - 1)];
         const call = next === "done" ? { tool: "task_done", args: { summary: `finished ${title}` } } : next;
+        const toolCall = { id: "c" + randomUUID(), type: "function", function: { name: call.tool, arguments: JSON.stringify(call.args) } };
+        const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
+        if (body.stream) {
+          // The local brain streams (like llama-server): one tool-call delta, a usage chunk, [DONE].
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          const event = (chunk: unknown) => res.write(`data: ${JSON.stringify({ id: "s", object: "chat.completion.chunk", created: 0, model: "stub", ...(chunk as object) })}\n\n`);
+          event({ choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, ...toolCall }] }, finish_reason: null }] });
+          event({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] });
+          event({ choices: [], usage });
+          return res.end("data: [DONE]\n\n");
+        }
         send({ id: randomUUID(), object: "chat.completion", created: 0, model: "stub",
-          choices: [{ index: 0, finish_reason: "tool_calls", message: { role: "assistant", content: null,
-            tool_calls: [{ id: "c" + randomUUID(), type: "function", function: { name: call.tool, arguments: JSON.stringify(call.args) } }] } }],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+          choices: [{ index: 0, finish_reason: "tool_calls", message: { role: "assistant", content: null, tool_calls: [toolCall] } }],
+          usage });
       });
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));

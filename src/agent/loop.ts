@@ -62,7 +62,7 @@ import { EventStream } from "../memory/event-stream.js";
 import { consumePerceptionContext } from "../assistant/perception.js";
 import { KnowledgeStore } from "../memory/knowledge-store.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
-import { resolveBrainConfig } from "../inference/brain-config.js";
+import { resolveBrainConfig, resolveBrainProfile } from "../inference/brain-config.js";
 import { InferenceUnavailableError } from "../inference/availability.js";
 
 const logger = createLogger("loop");
@@ -336,6 +336,7 @@ export async function runAgentLoop(
 
   const maxCycleTurns = config.maxTurnsPerCycle ?? 25;
   let cycleTurnCount = 0;
+  let brainYieldLogged = false;
 
   let pendingInput: { content: string; source: string } | undefined = {
     content: wakeupInput,
@@ -480,6 +481,26 @@ export async function runAgentLoop(
           workersEnabled: false,
         }));
       }
+
+      // brain-local runs one llama.cpp server on the CPU. While a worker runs a task, TERRY's own
+      // turn (a ~6k-token prompt) competes with it and pushes both past the request timeout, so the
+      // task never finishes. Unless there is a message or perception to answer, the main agent skips
+      // its inference turn and keeps ticking the orchestrator; the pending input stays queued.
+      if (
+        workerPool &&
+        workerPool.getActiveCount() > 0 &&
+        claimedMessages.length === 0 &&
+        (!pendingInput || pendingInput.source === "wakeup" || pendingInput.source === "system") &&
+        shouldYieldBrainToWorkers()
+      ) {
+        if (!brainYieldLogged) {
+          log(config, `[YIELD] ${workerPool.getActiveCount()} worker(s) using the local brain; main agent turn skipped until they finish.`);
+          brainYieldLogged = true;
+        }
+        await new Promise((resolve) => setTimeout(resolve, BRAIN_YIELD_POLL_MS));
+        continue;
+      }
+      brainYieldLogged = false;
 
       if (planModeController) {
         try {
@@ -860,6 +881,22 @@ export async function runAgentLoop(
 /** E7: fixed local financial state; no Conway credits or USDC balance is fetched. */
 function localFinancialState(): FinancialState {
   return { creditsCents: 0, usdcBalance: 0, lastChecked: new Date().toISOString() };
+}
+
+/** How often the main loop re-checks the worker pool while it yields the local brain. */
+const BRAIN_YIELD_POLL_MS = 10_000;
+
+/**
+ * The main agent yields the brain to running workers only with brain-local (one shared llama.cpp
+ * server). TERRY_MAIN_LOOP_YIELD=false turns it off.
+ */
+export function shouldYieldBrainToWorkers(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.TERRY_MAIN_LOOP_YIELD?.trim().toLowerCase() === "false") return false;
+  try {
+    return resolveBrainProfile(env) === "local";
+  } catch {
+    return false;
+  }
 }
 
 function log(_config: AgenmotorConfig, message: string): void {
