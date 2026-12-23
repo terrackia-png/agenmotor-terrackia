@@ -102,7 +102,7 @@ describe("UnifiedInferenceClient strips <think> before returning", () => {
       for (const piece of ["<thi", `nk>${SECRET_REASONING.slice(0, 20)}`, `${SECRET_REASONING.slice(20)}</th`, "ink>Hecho."]) {
         yield { choices: [{ delta: { content: piece } }] };
       }
-      yield { choices: [{ delta: {} }], usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } };
+      yield { choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } };
     }
     mockState.queue.push(() => chunks());
     const result = await client().chat({ tier: "fast", messages: [{ role: "user", content: "hola" }], stream: true } as any);

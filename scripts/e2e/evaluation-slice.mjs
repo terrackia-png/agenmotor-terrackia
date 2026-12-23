@@ -26,6 +26,7 @@
  */
 import { spawn } from "node:child_process";
 import { createServer as createHttpServer } from "node:http";
+import { replyChat } from "./stub-openai.mjs";
 import { mkdtempSync, mkdirSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
@@ -75,6 +76,7 @@ const startStub = async () => {
       if (req.method === "GET" && req.url === "/v1/models") return send(res, 200, { object: "list", data: [{ id: MODEL, object: "model" }] });
       if (req.method !== "POST" || req.url !== "/v1/chat/completions") return send(res, 404, { error: "not found" });
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, { error: "bad json" }); }
+      const reply = (status, payload, opts) => replyChat(res, status, payload, body, opts);
       const prompt = (body.messages || []).map((m) => String(m.content ?? "")).join("\n");
       if (prompt.includes("EVALUATION step (C4)")) {
         // TERRY's evaluation: judge criteria that mention 391 by the output; anything else is unknown.
@@ -83,15 +85,15 @@ const startStub = async () => {
         const criteria = [...prompt.matchAll(/^(\d+)\. (.*)$/gm)].map((m) => ({ index: Number(m[1]), text: m[2] }));
         stub.requests.push({ kind: "evaluation", title });
         const verdicts = criteria.map((c) => ({ index: c.index, met: c.text.includes("391") ? (/\b391\b/.test(output) ? "yes" : "no") : "unknown", note: "stub" }));
-        return send(res, 200, completion({ content: JSON.stringify({ criteria: verdicts, reason: "stub evaluation" }) }, "stop", prompt.length));
+        return reply(200, completion({ content: JSON.stringify({ criteria: verdicts, reason: "stub evaluation" }) }, "stop", prompt.length));
       }
       const title = (prompt.match(/\*\*Title:\*\* (.*)/) || [])[1]?.trim() || "(probe)";
       stub.requests.push({ kind: title === "(probe)" ? "probe" : "worker", title });
-      if (title === "(probe)") return send(res, 200, completion({ content: "pong" }, "stop", prompt.length));
-      if (title.includes("no cumple")) return send(res, 200, done("pending", prompt.length));
-      if (title.includes("cumple") || title.includes("presupuesto") || title.includes("idempotencia")) return send(res, 200, done("17 * 23 = 391", prompt.length));
-      if (title.includes("ambigua")) return send(res, 200, done("report sent", prompt.length));
-      return send(res, 200, done("unexpected task", prompt.length));
+      if (title === "(probe)") return reply(200, completion({ content: "pong" }, "stop", prompt.length));
+      if (title.includes("no cumple")) return reply(200, done("pending", prompt.length));
+      if (title.includes("cumple") || title.includes("presupuesto") || title.includes("idempotencia")) return reply(200, done("17 * 23 = 391", prompt.length));
+      if (title.includes("ambigua")) return reply(200, done("report sent", prompt.length));
+      return reply(200, done("unexpected task", prompt.length));
     });
   });
   await new Promise((r) => stub.server.listen(0, "127.0.0.1", r));

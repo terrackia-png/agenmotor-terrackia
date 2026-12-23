@@ -49,6 +49,19 @@ export class InferenceAbortedError extends Error {
   }
 }
 
+/**
+ * The stream ended without a finish_reason: the server closed it cleanly before the answer was
+ * complete (the openai SDK ends such a stream quietly). The partial text or tool call is never
+ * returned as an answer; E3.3 treats it as the brain being unavailable, so the task waits.
+ */
+export class BrainStreamIncompleteError extends Error {
+  readonly code = "TERRY_BRAIN_STREAM_INCOMPLETE";
+  constructor() {
+    super("TERRY brain stream ended without finish_reason; partial answer discarded");
+    this.name = "BrainStreamIncompleteError";
+  }
+}
+
 export interface UnifiedInferenceResult {
   content: string;
   toolCalls?: unknown[];
@@ -314,6 +327,7 @@ export class UnifiedInferenceClient {
         } as any, { signal: controller.signal });
         const streamed = await this.consumeStreamResponse(stream as any);
         raiseIfCut();
+        if (streamed.finishReason === undefined) throw new BrainStreamIncompleteError();
         return this.buildUnifiedResult({
           providerId,
           model,

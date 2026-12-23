@@ -6,6 +6,8 @@
  *       (the openai SDK ends an aborted stream quietly);
  *   (4) UND_ERR_BODY_TIMEOUT (stream stalled) counts as "brain unavailable";
  *   (5) the task watchdog ends a task stuck in an endless generation: it never stays 'running'.
+ *   (6) a stream cut mid-answer (socket closed, or ended with no finish_reason) is never an answer:
+ *       it is "brain unavailable" and the partial text or tool call is discarded.
  * The real openai SDK talks to a loopback stub (127.0.0.1); nothing leaves the machine.
  */
 import Database from "better-sqlite3";
@@ -17,6 +19,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ProviderRegistry } from "../inference/provider-registry.js";
 import {
   BrainGenerationTimeoutError,
+  BrainStreamIncompleteError,
   DEFAULT_BRAIN_MAX_GENERATION_MS,
   UnifiedInferenceClient,
   resolveBrainMaxGenerationMs,
@@ -26,7 +29,7 @@ import { DEFAULT_WORKER_MAX_TOKENS, LocalWorkerPool, resolveWorkerMaxTokens } fr
 import { ensureTaskContractTables, insertTaskContract, parseTaskContract } from "../orchestration/task-contract.js";
 import { MIGRATION_V9 } from "../state/schema.js";
 
-type Mode = "endless" | "length" | "done";
+type Mode = "endless" | "length" | "done" | "cut-socket" | "cut-end";
 
 let server: Server;
 let baseUrl = "";
@@ -59,6 +62,14 @@ function handle(req: IncomingMessage, res: ServerResponse): void {
       sse(res, delta({ role: "assistant", content: "respuesta cort" }));
       sse(res, delta({}, "length"));
       res.end("data: [DONE]\n\n");
+      return;
+    }
+    if (mode === "cut-socket" || mode === "cut-end") {
+      // Half a tool call, no finish_reason, no [DONE]; then the server crashes or closes early.
+      sse(res, delta({ role: "assistant", content: null }));
+      sse(res, delta({ tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "task_done", arguments: '{"summ' } }] }));
+      if (mode === "cut-socket") setTimeout(() => res.socket?.destroy(), 50);
+      else res.end();
       return;
     }
     // endless: one chunk every 50 ms until the client goes away.
@@ -155,6 +166,23 @@ describe("(4) a stalled stream (UND_ERR_BODY_TIMEOUT) is brain unavailable", () 
     expect(inferenceUnavailableReason(stalled)).toBe("timeout (UND_ERR_BODY_TIMEOUT)");
     const wrapped = new Error("All providers failed for tier 'fast'", { cause: stalled });
     expect(inferenceUnavailableReason(wrapped)).toBe("timeout (UND_ERR_BODY_TIMEOUT)");
+  });
+});
+
+describe("(6) a stream cut mid-answer is brain unavailable, never a partial answer", () => {
+  it("server closes the socket mid tool-call: rejects, classified as stream cut (UND_ERR_SOCKET)", async () => {
+    mode = "cut-socket";
+    const error = await ask(localClient()).then(() => null, (e: unknown) => e);
+    expect(error).not.toBeNull();
+    expect(inferenceUnavailableReason(error)).toBe("stream cut (UND_ERR_SOCKET)");
+  });
+
+  it("stream ends cleanly without finish_reason: rejects with BrainStreamIncompleteError, no partial tool call", async () => {
+    mode = "cut-end";
+    const error = await ask(localClient()).then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(BrainStreamIncompleteError);
+    expect(inferenceUnavailableReason(error)).toBe("stream cut (TERRY_BRAIN_STREAM_INCOMPLETE)");
+    expect(inferenceUnavailableReason(new Error("All providers failed for tier 'fast'", { cause: error }))).toBe("stream cut (TERRY_BRAIN_STREAM_INCOMPLETE)");
   });
 });
 

@@ -39,6 +39,7 @@ describe("local brain streams by default", () => {
       yield { choices: [{ delta: { content: "Listo" } }] };
       yield { choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "task_done", arguments: '{"summ' } }] } }] };
       yield { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'ary":"391"}' } }] } }] };
+      yield { choices: [{ delta: {}, finish_reason: "tool_calls" }] };
       yield { choices: [], usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 } };
     }
     mockState.queue.push(() => chunks());
