@@ -29,7 +29,7 @@ import { DEFAULT_WORKER_MAX_TOKENS, LocalWorkerPool, resolveWorkerMaxTokens } fr
 import { ensureTaskContractTables, insertTaskContract, parseTaskContract } from "../orchestration/task-contract.js";
 import { MIGRATION_V9 } from "../state/schema.js";
 
-type Mode = "endless" | "length" | "done" | "cut-socket" | "cut-end";
+type Mode = "endless" | "length" | "length-tool" | "done" | "cut-socket" | "cut-end";
 
 let server: Server;
 let baseUrl = "";
@@ -60,6 +60,14 @@ function handle(req: IncomingMessage, res: ServerResponse): void {
     }
     if (mode === "length") {
       sse(res, delta({ role: "assistant", content: "respuesta cort" }));
+      sse(res, delta({}, "length"));
+      res.end("data: [DONE]\n\n");
+      return;
+    }
+    if (mode === "length-tool") {
+      // A whole task_done call, but the answer as a whole was cut by max_tokens.
+      sse(res, delta({ role: "assistant", content: null }));
+      sse(res, delta({ tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "task_done", arguments: '{"summary":"391"}' } }] }));
       sse(res, delta({}, "length"));
       res.end("data: [DONE]\n\n");
       return;
@@ -250,6 +258,30 @@ describe("worker: (2) max_tokens, (5) watchdog and cancellation", () => {
     expect(result.success).toBe(false);
     expect(result.failureReason).toBe("inference_error");
     expect(result.output).toMatch(/cut by max_tokens/);
+  });
+
+  it("(2) a cut answer's task_done never runs; each cut spends a retry and, used up, the task ends failed", async () => {
+    mode = "length-tool";
+    const pool = start("cut-retries");
+    await pool.waitForIdle();
+    const maxRetries = (db.prepare("SELECT max_retries AS m FROM task_graph WHERE id = 'cut-retries'").get() as { m: number }).m;
+    const requestsBefore = bodies.length;
+    // Every new attempt the scheduler would make: back to 'assigned' and spawned again.
+    for (let attempt = 1; attempt <= maxRetries && row("cut-retries").status === "pending"; attempt++) {
+      db.prepare("UPDATE task_graph SET status = 'assigned' WHERE id = 'cut-retries'").run();
+      pool.spawn({ id: "cut-retries", title: "cut-retries", description: "d", goalId: "g", agentRole: "generalist", status: "assigned", dependencies: [], metadata: {} } as any);
+      await pool.waitForIdle();
+    }
+    const { status, result } = row("cut-retries");
+    const retryCount = (db.prepare("SELECT retry_count AS r FROM task_graph WHERE id = 'cut-retries'").get() as { r: number }).r;
+    expect(status).toBe("failed");
+    expect(retryCount).toBe(maxRetries);
+    expect(result.success).toBe(false);
+    expect(result.failureReason).toBe("inference_error");
+    expect(result.output).toMatch(/cut by max_tokens/);
+    expect(JSON.stringify(result)).not.toContain("391");
+    // One request per attempt: no loop inside an attempt, nothing after the last one.
+    expect(bodies.length - requestsBefore).toBe(maxRetries);
   });
 
   it("(5) legacy task in an endless generation: the watchdog ends it at its timeout, mid-turn, not left 'running'", async () => {

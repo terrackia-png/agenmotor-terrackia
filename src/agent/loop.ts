@@ -64,11 +64,77 @@ import { KnowledgeStore } from "../memory/knowledge-store.js";
 import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { resolveBrainConfig, resolveBrainProfile } from "../inference/brain-config.js";
 import { InferenceUnavailableError } from "../inference/availability.js";
+import { failTask } from "../orchestration/task-graph.js";
 
 const logger = createLogger("loop");
 const MAX_TOOL_CALLS_PER_TURN = 10;
 const MAX_CONSECUTIVE_ERRORS = 5;
 const MAX_REPETITIVE_TURNS = 3;
+
+/** Tool names whose task_id argument names the task a cut answer was acting on. */
+const TASK_SCOPED_ARG = "task_id";
+
+/**
+ * The brain's answer was cut by max_tokens (finish_reason "length"). None of its tool calls run,
+ * not even complete_task: the turn fails like any other turn error (MAX_CONSECUTIVE_ERRORS, then
+ * sleep), so a model that keeps getting cut never loops.
+ */
+export class TruncatedAnswerError extends Error {
+  constructor(readonly toolNames: string[], readonly taskIds: string[]) {
+    super(
+      `Brain answer cut by max_tokens (finish_reason length); ${toolNames.length} tool call(s) not executed` +
+        (toolNames.length ? ` (${toolNames.join(", ")})` : ""),
+    );
+    this.name = "TruncatedAnswerError";
+  }
+}
+
+/**
+ * Tasks a cut answer was acting on: the task_id argument of its tool calls (also read from cut,
+ * unparseable JSON), resolved by id or, like complete_task, by title.
+ */
+function tasksNamedByToolCalls(db: AgenmotorDatabase, toolCalls: any[] | undefined): string[] {
+  const ids = new Set<string>();
+  for (const tc of toolCalls ?? []) {
+    const raw = String(tc?.function?.arguments ?? "");
+    let ref: unknown;
+    try { ref = (JSON.parse(raw) as Record<string, unknown>)?.[TASK_SCOPED_ARG]; } catch { ref = undefined; }
+    if (typeof ref !== "string") ref = raw.match(/"task_id"\s*:\s*"([^"]+)"/)?.[1];
+    if (typeof ref !== "string" || !ref.trim()) continue;
+    const input = ref.trim();
+    const byId = db.raw.prepare("SELECT id FROM task_graph WHERE id = ?").get(input) as { id: string } | undefined;
+    const row = byId ?? (db.raw
+      .prepare("SELECT id FROM task_graph WHERE LOWER(title) LIKE ? AND status != 'completed' LIMIT 1")
+      .get(`%${input.toLowerCase()}%`) as { id: string } | undefined);
+    if (row) ids.add(row.id);
+  }
+  return [...ids];
+}
+
+/**
+ * Each cut answer spends one retry of every task it named; once the task's retries are used up it
+ * is left 'failed' with the reason, never 'completed'. A task a worker is running is left alone
+ * (its worker owns it), as are tasks already in a terminal state.
+ */
+function chargeRetryForTruncatedAnswer(db: AgenmotorDatabase, taskIds: string[]): string[] {
+  const charged: string[] = [];
+  for (const id of taskIds) {
+    const task = db.raw.prepare("SELECT status, assigned_to AS assignedTo, retry_count AS retryCount, max_retries AS maxRetries FROM task_graph WHERE id = ?")
+      .get(id) as { status: string; assignedTo: string | null; retryCount: number; maxRetries: number } | undefined;
+    if (!task || ["completed", "failed", "cancelled"].includes(task.status)) continue;
+    if (task.assignedTo?.startsWith("local://") && ["assigned", "running"].includes(task.status)) continue;
+    failTask(
+      db.raw,
+      id,
+      `answer_cut_by_max_tokens: TERRY's answer acting on this task was cut by max_tokens (finish_reason length); ` +
+        `no tool ran (attempt ${task.retryCount + 1} of ${task.maxRetries + 1})`,
+      true,
+      { failureReason: "inference_error" },
+    );
+    charged.push(id);
+  }
+  return charged;
+}
 
 export interface AgentLoopOptions {
   /** Fencing: asserted before the orchestrator assigns/spawns work. */
@@ -544,8 +610,28 @@ export async function runAgentLoop(
         costCents: 0,
         latencyMs: qwenResponse.metadata.latencyMs,
         toolCalls: qwenResponse.toolCalls,
-        finishReason: "stop",
+        // The real finish_reason: "length" means the answer was cut by max_tokens (see below).
+        finishReason: qwenResponse.metadata.finishReason ?? "stop",
       };
+
+      // An answer cut by max_tokens is incomplete: none of its tool calls run, not even
+      // complete_task. Each cut spends a retry of the tasks it named (failed once used up) and the
+      // turn ends as an error (consecutive errors -> sleep), so it can never loop.
+      if (routerResult.finishReason === "length") {
+        const toolNames = ((routerResult.toolCalls as any[] | undefined) ?? []).map((tc) => String(tc?.function?.name ?? "?"));
+        const taskIds = tasksNamedByToolCalls(db, routerResult.toolCalls as any[] | undefined);
+        const charged = chargeRetryForTruncatedAnswer(db, taskIds);
+        log(config, `[TRUNCATED] Answer cut by max_tokens: ${toolNames.length} tool call(s) not executed` +
+          `${toolNames.length ? ` (${toolNames.join(", ")})` : ""}; retry charged to ${charged.length} task(s)`);
+        pendingInput = {
+          content: "[SYSTEM] Your previous answer was cut at the token limit (max_tokens) and none of its tools ran. " +
+            "Answer shorter: one tool call per turn and brief arguments." +
+            // Inbox messages go back to the inbox in the error path; any other input is kept here.
+            (currentInput?.content && claimedMessages.length === 0 ? `\n\n${currentInput.content}` : ""),
+          source: "system",
+        };
+        throw new TruncatedAnswerError(toolNames, taskIds);
+      }
 
       // Build a compatible response for the rest of the loop
       const response = {
