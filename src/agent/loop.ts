@@ -65,6 +65,7 @@ import { UnifiedInferenceClient } from "../inference/inference-client.js";
 import { resolveBrainConfig, resolveBrainProfile } from "../inference/brain-config.js";
 import { InferenceUnavailableError } from "../inference/availability.js";
 import { failTask } from "../orchestration/task-graph.js";
+import { parseToolArguments, invalidToolArgumentsMessage } from "./tool-args.js";
 
 const logger = createLogger("loop");
 const MAX_TOOL_CALLS_PER_TURN = 10;
@@ -112,11 +113,23 @@ function tasksNamedByToolCalls(db: AgenmotorDatabase, toolCalls: any[] | undefin
 }
 
 /**
- * Each cut answer spends one retry of every task it named; once the task's retries are used up it
- * is left 'failed' with the reason, never 'completed'. A task a worker is running is left alone
- * (its worker owns it), as are tasks already in a terminal state.
+ * Each cut answer (or call with invalid arguments) spends one retry of every task it named; once
+ * the task's retries are used up it is left 'failed' with the reason, never 'completed'. A task a
+ * worker is running is left alone (its worker owns it), as are tasks already in a terminal state.
  */
 function chargeRetryForTruncatedAnswer(db: AgenmotorDatabase, taskIds: string[]): string[] {
+  return chargeTaskRetry(db, taskIds, (attempt) =>
+    `answer_cut_by_max_tokens: TERRY's answer acting on this task was cut by max_tokens (finish_reason length); ` +
+    `no tool ran (${attempt})`);
+}
+
+function chargeRetryForInvalidArguments(db: AgenmotorDatabase, taskIds: string[], tools: string[]): string[] {
+  return chargeTaskRetry(db, taskIds, (attempt) =>
+    `invalid_tool_arguments: TERRY called ${tools.join(", ")} for this task with arguments that are not a valid JSON ` +
+    `object; the tool did not run (${attempt})`);
+}
+
+function chargeTaskRetry(db: AgenmotorDatabase, taskIds: string[], reason: (attempt: string) => string): string[] {
   const charged: string[] = [];
   for (const id of taskIds) {
     const task = db.raw.prepare("SELECT status, assigned_to AS assignedTo, retry_count AS retryCount, max_retries AS maxRetries FROM task_graph WHERE id = ?")
@@ -126,8 +139,7 @@ function chargeRetryForTruncatedAnswer(db: AgenmotorDatabase, taskIds: string[])
     failTask(
       db.raw,
       id,
-      `answer_cut_by_max_tokens: TERRY's answer acting on this task was cut by max_tokens (finish_reason length); ` +
-        `no tool ran (attempt ${task.retryCount + 1} of ${task.maxRetries + 1})`,
+      reason(`attempt ${task.retryCount + 1} of ${task.maxRetries + 1}`),
       true,
       { failureReason: "inference_error" },
     );
@@ -359,6 +371,8 @@ export async function runAgentLoop(
   }
 
   let consecutiveErrors = 0;
+  // Consecutive turns with at least one tool call whose arguments were not valid JSON.
+  let invalidArgumentTurns = 0;
   let running = true;
   let lastToolPatterns: string[] = [];
   let loopWarningPattern: string | null = null;
@@ -658,8 +672,11 @@ export async function runAgentLoop(
       };
 
       // ── Execute Tool Calls ──
+      // Errors of calls rejected for their arguments, told to the model on its next turn.
+      const invalidArgumentNotices: string[] = [];
       if (response.toolCalls && response.toolCalls.length > 0) {
         const toolCallMessages: any[] = [];
+        const invalidCalls: any[] = [];
         let callCount = 0;
         const currentInputSource = currentInput?.source as InputSource | undefined;
 
@@ -669,13 +686,19 @@ export async function runAgentLoop(
             break;
           }
 
-          let args: Record<string, unknown>;
-          try {
-            args = JSON.parse(tc.function.arguments);
-          } catch (error) {
-            logger.error("Failed to parse tool arguments", error instanceof Error ? error : undefined);
-            args = {};
+          // Arguments that are not a valid JSON object never reach the tool: the model gets the
+          // error as the tool result and can correct the call (tools without arguments still run).
+          const parsedArgs = parseToolArguments(tc.function.arguments);
+          if (!parsedArgs.ok) {
+            const message = invalidToolArgumentsMessage(tc.function.name, parsedArgs.error);
+            log(config, `[TOOL] ${tc.function.name}: ${message}`);
+            turn.toolCalls.push({ id: tc.id, name: tc.function.name, arguments: {}, result: "", durationMs: 0, error: message });
+            invalidArgumentNotices.push(message);
+            invalidCalls.push(tc);
+            callCount++;
+            continue;
           }
+          const args = parsedArgs.args;
 
           log(config, `[TOOL] ${tc.function.name}(${JSON.stringify(args).slice(0, 100)})`);
 
@@ -703,6 +726,18 @@ export async function runAgentLoop(
 
           callCount++;
         }
+
+        if (invalidCalls.length > 0) {
+          const charged = chargeRetryForInvalidArguments(
+            db,
+            tasksNamedByToolCalls(db, invalidCalls),
+            [...new Set(invalidCalls.map((tc) => String(tc?.function?.name ?? "?")))],
+          );
+          log(config, `[TOOLS] ${invalidCalls.length} call(s) with invalid arguments not executed; retry charged to ${charged.length} task(s)`);
+        }
+        invalidArgumentTurns = invalidCalls.length > 0 ? invalidArgumentTurns + 1 : 0;
+      } else {
+        invalidArgumentTurns = 0;
       }
 
       // ── Persist Turn (atomic: turn + tool calls + inbox ack) ──
@@ -718,6 +753,17 @@ export async function runAgentLoop(
         }
       });
       onTurnComplete?.(turn);
+
+      // A model that keeps sending invalid arguments never loops: after MAX_CONSECUTIVE_ERRORS such
+      // turns in a row the agent sleeps, like after consecutive turn errors.
+      if (invalidArgumentTurns >= MAX_CONSECUTIVE_ERRORS) {
+        log(config, `[TOOLS] ${invalidArgumentTurns} consecutive turns with invalid tool arguments. Sleeping.`);
+        db.setAgentState("sleeping");
+        onStateChange?.("sleeping");
+        db.setKV("sleep_until", new Date(Date.now() + 300_000).toISOString());
+        running = false;
+        break;
+      }
 
       // Phase 2.2: Post-turn memory ingestion (non-blocking)
       try {
@@ -914,6 +960,15 @@ export async function runAgentLoop(
         db.setAgentState("sleeping");
         onStateChange?.("sleeping");
         running = false;
+      }
+
+      // The history only replays turns that have text, so a rejected call is also told directly:
+      // the model must see the error to correct its arguments.
+      if (invalidArgumentNotices.length > 0) {
+        pendingInput = {
+          content: `[SYSTEM] ${invalidArgumentNotices.join("\n")}` + (pendingInput?.content ? `\n\n${pendingInput.content}` : ""),
+          source: "system",
+        };
       }
 
       consecutiveErrors = 0;
