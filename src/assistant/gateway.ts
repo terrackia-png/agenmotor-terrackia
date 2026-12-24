@@ -16,6 +16,7 @@ import { insertWakeEvent } from "../state/database.js";
 import { getPauseState, setAutonomyPause, verifyAuditChain } from "../orchestration/autonomy-controls.js";
 import { queuePerception } from "./perception.js";
 import { getTerrySecureToken } from "../runtime/legacy-names.js";
+import { isLocalOnlyMode } from "../runtime/local-mode.js";
 
 const JSON_BODY_LIMIT = 28 * 1024 * 1024;
 const AUDIO_BODY_LIMIT = 24 * 1024 * 1024;
@@ -231,7 +232,7 @@ export class AssistantGateway {
       speechRecognitionConfigured: Boolean(process.env.WHISPER_BASE_URL),
       speechSynthesisConfigured: Boolean(process.env.TTS_BASE_URL),
       visionConfigured: Boolean(process.env.VISION_BASE_URL && process.env.VISION_MODEL),
-      webResearchConfigured: Boolean(process.env.SEARXNG_BASE_URL),
+      webResearchConfigured: Boolean(process.env.SEARXNG_BASE_URL) && !isLocalOnlyMode(),
       perceptionPipelineConfigured: Boolean(process.env.WHISPER_BASE_URL || (process.env.VISION_BASE_URL && process.env.VISION_MODEL)),
     };
   }
@@ -373,6 +374,7 @@ export class AssistantGateway {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const status = message === "REQUEST_TOO_LARGE" ? 413
+        : message.startsWith("LOCAL_ONLY_BLOCKED") ? 403
         : message.startsWith("HUMAN_IDENTITY_VERIFIER_UNAVAILABLE") ? 503
         : message.startsWith("HUMAN_IDENTITY_") ? 403
         : message.startsWith("CAPABILITY_NOT_CONFIGURED") || message === "TERRY_NOT_CONFIGURED" ? 503
@@ -694,6 +696,11 @@ export class AssistantGateway {
   }
 
   private async research(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    // SearXNG listens on loopback but queries public search engines on our behalf: that is web
+    // access. TERRACKIA_LOCAL_ONLY forbids it, so fail closed before reading the body or calling out.
+    if (isLocalOnlyMode()) {
+      throw new Error("LOCAL_ONLY_BLOCKED: web research (SearXNG) is disabled while TERRACKIA_LOCAL_ONLY is active.");
+    }
     const base = process.env.SEARXNG_BASE_URL;
     if (!base) throw new Error("CAPABILITY_NOT_CONFIGURED: set SEARXNG_BASE_URL to a local SearXNG instance.");
     const upstream = assertLoopbackUrl(base, "SEARXNG_BASE_URL");
