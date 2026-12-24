@@ -32,6 +32,7 @@ import type { PolicyEngine } from "../agent/policy-engine.js";
 import { SpendTracker } from "../agent/spend-tracker.js";
 import type { AgenmotorTool, SpendTrackerInterface } from "../types.js";
 import { hashToolAction } from "../agent/tool-authorization.js";
+import { invalidToolArgumentsMessage, parseToolArguments } from "../agent/tool-args.js";
 import {
   RepeatDetector,
   appendAudit,
@@ -350,6 +351,14 @@ async function localReadFile(filePath: string): Promise<string> {
 const logger = createLogger("orchestration.local-worker");
 
 const MAX_TURNS = 25;
+/**
+ * Tool calls with arguments that are not a valid JSON object never run; the model gets the error
+ * and may correct the call. Each one spends a correction; on the last one the task fails.
+ */
+export const MAX_INVALID_TOOL_ARGUMENTS = 3;
+
+/** Internal: the call was rejected for its arguments; its message is the tool result. */
+class InvalidToolArguments extends Error {}
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
 /** Output tokens per worker turn (max_tokens) unless TERRY_WORKER_MAX_TOKENS sets 256..32768. */
 export const DEFAULT_WORKER_MAX_TOKENS = 4096;
@@ -816,6 +825,7 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
     const maxTurns = this.autonomous ? Math.min(configuredTurns, this.quotas.maxTurnsPerTask) : configuredTurns;
     const repeats = this.autonomous ? new RepeatDetector(this.quotas.maxRepeatedToolCalls) : undefined;
     let toolCallCount = 0;
+    let invalidArgumentCalls = 0;
     // E4.1: C1+ contract (null = legacy task: every tool, legacy timeout, no token budget).
     const contract: StoredTaskContract | null = getTaskContract(this.config.db, task.id);
     // E4.2: evidence collected while the worker runs; attached to the result (success or failure).
@@ -1017,7 +1027,22 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
             this.audit({ actor: workerId, action: "tool_call", decision: "unknown_tool", taskId: task.id, goalId: task.goalId, tool: String(fn.name) });
           } else {
             try {
-              const args = typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments;
+              const parsedArgs = parseToolArguments(fn.arguments);
+              if (!parsedArgs.ok) {
+                invalidArgumentCalls += 1;
+                logger.warn(`[WORKER ${workerId}] ${fn.name}: invalid arguments (${invalidArgumentCalls}/${MAX_INVALID_TOOL_ARGUMENTS}), not executed: ${parsedArgs.error}`);
+                if (invalidArgumentCalls >= MAX_INVALID_TOOL_ARGUMENTS) {
+                  fail(
+                    `invalid_tool_arguments: ${fn.name} was called with arguments that are not a valid JSON object ` +
+                      `${invalidArgumentCalls} times (limit ${MAX_INVALID_TOOL_ARGUMENTS}); no such call ran. Last error: ${parsedArgs.error}`,
+                    false,
+                    "inference_error",
+                  );
+                  return;
+                }
+                throw new InvalidToolArguments(invalidToolArgumentsMessage(fn.name, parsedArgs.error));
+              }
+              const args = parsedArgs.args;
               toolCallCount += 1;
               evidence.toolCalls += 1;
               if (repeats?.record(fn.name, args as Record<string, unknown>)) {
@@ -1050,7 +1075,9 @@ stderr: ${truncateOutput(result.stderr, 4_000)}`;
                 artifacts.push((args as any).path);
               }
             } catch (error) {
-              toolOutput = `Error: ${error instanceof Error ? error.message : String(error)}`;
+              toolOutput = error instanceof InvalidToolArguments
+                ? error.message
+                : `Error: ${error instanceof Error ? error.message : String(error)}`;
             }
           }
 

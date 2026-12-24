@@ -25,11 +25,11 @@ import {
   resolveBrainMaxGenerationMs,
 } from "../inference/inference-client.js";
 import { inferenceUnavailableReason } from "../inference/availability.js";
-import { DEFAULT_WORKER_MAX_TOKENS, LocalWorkerPool, resolveWorkerMaxTokens } from "../orchestration/local-worker.js";
+import { DEFAULT_WORKER_MAX_TOKENS, LocalWorkerPool, MAX_INVALID_TOOL_ARGUMENTS, resolveWorkerMaxTokens } from "../orchestration/local-worker.js";
 import { ensureTaskContractTables, insertTaskContract, parseTaskContract } from "../orchestration/task-contract.js";
 import { MIGRATION_V9 } from "../state/schema.js";
 
-type Mode = "endless" | "length" | "length-tool" | "done" | "cut-socket" | "cut-end";
+type Mode = "endless" | "length" | "length-tool" | "done" | "cut-socket" | "cut-end" | "bad-args" | "bad-then-good";
 
 let server: Server;
 let baseUrl = "";
@@ -37,6 +37,8 @@ let mode: Mode = "done";
 const bodies: Array<Record<string, unknown>> = [];
 let openStreams = 0;
 let closedStreams = 0;
+/** bad-then-good: the first request of the run gets broken arguments, the next ones valid ones. */
+let badServed = 0;
 
 function sse(res: ServerResponse, chunk: unknown): void {
   res.write(`data: ${JSON.stringify(chunk)}\n\n`);
@@ -69,6 +71,17 @@ function handle(req: IncomingMessage, res: ServerResponse): void {
       sse(res, delta({ role: "assistant", content: null }));
       sse(res, delta({ tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "task_done", arguments: '{"summary":"391"}' } }] }));
       sse(res, delta({}, "length"));
+      res.end("data: [DONE]\n\n");
+      return;
+    }
+    if (mode === "bad-args" || mode === "bad-then-good") {
+      // task_done with arguments that are not valid JSON (cut string); bad-then-good corrects it.
+      const bad = mode === "bad-args" || badServed === 0;
+      badServed += 1;
+      const args = bad ? '{"summary": "391' : '{"summary":"391"}';
+      sse(res, delta({ role: "assistant", content: null }));
+      sse(res, delta({ tool_calls: [{ index: 0, id: `call_${badServed}`, type: "function", function: { name: "task_done", arguments: args } }] }));
+      sse(res, delta({}, "tool_calls"));
       res.end("data: [DONE]\n\n");
       return;
     }
@@ -112,6 +125,7 @@ afterAll(async () => {
 beforeEach(() => {
   bodies.length = 0;
   mode = "done";
+  badServed = 0;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -282,6 +296,32 @@ describe("worker: (2) max_tokens, (5) watchdog and cancellation", () => {
     expect(JSON.stringify(result)).not.toContain("391");
     // One request per attempt: no loop inside an attempt, nothing after the last one.
     expect(bodies.length - requestsBefore).toBe(maxRetries);
+  });
+
+  it("invalid tool arguments: not executed, the model gets the error and its corrected call completes the task", async () => {
+    mode = "bad-then-good";
+    await start("bad-then-good").waitForIdle();
+    const { status, result } = row("bad-then-good");
+    expect(status).toBe("completed");
+    expect(result.output).toContain("391");
+    // The second request carried the rejection as the tool result of the first call.
+    const second = JSON.stringify(bodies.at(-1)?.messages ?? []);
+    expect(second).toContain("INVALID_TOOL_ARGUMENTS");
+    expect(second).toContain("NOT executed");
+  });
+
+  it("invalid tool arguments: each one spends a correction; used up, the task ends failed with the reason", async () => {
+    mode = "bad-args";
+    const requestsBefore = bodies.length;
+    await start("bad-args").waitForIdle();
+    const { status, result } = row("bad-args");
+    expect(status).toBe("failed");
+    expect(result.success).toBe(false);
+    expect(result.failureReason).toBe("inference_error");
+    expect(result.output).toMatch(new RegExp(`^invalid_tool_arguments: task_done .* ${MAX_INVALID_TOOL_ARGUMENTS} times \\(limit ${MAX_INVALID_TOOL_ARGUMENTS}\\)`));
+    expect(JSON.stringify(result)).not.toContain('"391"');
+    // Exactly one request per allowed attempt: no loop.
+    expect(bodies.length - requestsBefore).toBe(MAX_INVALID_TOOL_ARGUMENTS);
   });
 
   it("(5) legacy task in an endless generation: the watchdog ends it at its timeout, mid-turn, not left 'running'", async () => {
