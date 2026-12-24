@@ -32,8 +32,8 @@ importers:
         specifier: ^5.3.0
         version: 5.6.2
       cron-parser:
-        specifier: ^4.9.0
-        version: 4.9.0
+        specifier: ^5.11.0
+        version: 5.11.0
       js-tiktoken:
         specifier: ^1.0.21
         version: 1.0.21
@@ -707,10 +707,9 @@ packages:
     resolution: {integrity: sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==}
     engines: {node: '>=18'}
 
-  cron-parser@4.9.0:
-    resolution: {integrity: sha512-p0SaNjrHOnQeR8/VnfGbmg9te2kfyYSQ7Sc/j/6DtPL3JQvKxmjO9TSjNFpujqV3vEYYBvNNvXSxzyksBWAx1Q==}
-    engines: {node: '>=12.0.0'}
-    deprecated: v4 is no longer maintained, upgrade to v5
+  cron-parser@5.11.0:
+    resolution: {integrity: sha512-xdyeE3iQWwgRPaS3DJfVD/ZJ5doAdR6xZ8nSXxwWhfupKAUJ32kJKSYGycYl7BWNWoZUXsXKnizs/GcR2DkHyA==}
+    engines: {node: '>=18'}
 
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
@@ -1464,7 +1463,7 @@ snapshots:
 
   cookie@1.1.1: {}
 
-  cron-parser@4.9.0:
+  cron-parser@5.11.0:
     dependencies:
       luxon: 3.7.2
 

@@ -128,6 +128,30 @@ describe("DurableScheduler", () => {
     });
   });
 
+  describe("cron due check (cron-parser v5)", () => {
+    const dueNames = (scheduler: DurableScheduler) =>
+      scheduler.getDueTasks({ survivalTier: "normal" } as any).map((r) => r.taskName);
+
+    it("a cron task is due when its next run after lastRunAt has passed, and not before", () => {
+      const twoMinAgo = new Date(Date.now() - 2 * 60_000).toISOString();
+      const justNow = new Date().toISOString();
+      seedScheduleRow(rawDb, "every_minute_due", { cronExpression: "* * * * *", lastRunAt: twoMinAgo });
+      seedScheduleRow(rawDb, "yearly_not_due", { cronExpression: "0 0 1 1 *", lastRunAt: justNow });
+      seedScheduleRow(rawDb, "never_ran_daily", { cronExpression: "0 * * * *", lastRunAt: null });
+      const scheduler = new DurableScheduler(rawDb, DEFAULT_HB_CONFIG, new Map(), createLegacyContext(db, conway));
+      const due = dueNames(scheduler);
+      expect(due).toContain("every_minute_due");
+      expect(due).toContain("never_ran_daily");
+      expect(due).not.toContain("yearly_not_due");
+    });
+
+    it("an invalid cron expression is never due (no throw)", () => {
+      seedScheduleRow(rawDb, "broken_cron", { cronExpression: "not a cron", lastRunAt: null });
+      const scheduler = new DurableScheduler(rawDb, DEFAULT_HB_CONFIG, new Map(), createLegacyContext(db, conway));
+      expect(dueNames(scheduler)).not.toContain("broken_cron");
+    });
+  });
+
   describe("task timeout", () => {
     it("times out tasks that exceed their timeout", async () => {
       const neverFinish: HeartbeatTaskFn = async () => {
