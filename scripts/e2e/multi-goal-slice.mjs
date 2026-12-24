@@ -15,6 +15,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:https";
 import { createServer as createHttpServer } from "node:http";
+import { replyChat } from "./stub-openai.mjs";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
@@ -55,13 +56,14 @@ const stub = createHttpServer((req, res) => {
     if (req.method === "GET" && req.url === "/v1/models") return send(200, { object: "list", data: [{ id: MODEL, object: "model" }] });
     if (req.method !== "POST" || req.url !== "/v1/chat/completions") return send(404, { error: "not found" });
     const body = JSON.parse(raw);
+    const reply = (status, payload) => replyChat(res, status, payload, body);
     const msgs = body.messages || [];
     const title = (msgs.map((m) => String(m.content ?? "")).join("\n").match(/\*\*Title:\*\* (.*)/) || [])[1]?.trim() || "(probe)";
     const queuedBefore = msgs.some((m) => m.role === "tool" && String(m.content).startsWith("PROTECTED_ACTION_QUEUED"));
     stubRequests.push({ title, temperature: body.temperature ?? null });
-    if (title === "G1 protected") return send(200, queuedBefore ? toolCall("task_done", { summary: "protected action queued for approval; independent work done" }) : toolCall("exec", { command: PROTECTED_COMMAND }));
-    if (title !== "(probe)") return send(200, toolCall("task_done", { summary: `done: ${title}` }));
-    return send(200, completion({ content: "pong" }, "stop"));
+    if (title === "G1 protected") return reply(200, queuedBefore ? toolCall("task_done", { summary: "protected action queued for approval; independent work done" }) : toolCall("exec", { command: PROTECTED_COMMAND }));
+    if (title !== "(probe)") return reply(200, toolCall("task_done", { summary: `done: ${title}` }));
+    return reply(200, completion({ content: "pong" }, "stop"));
   });
 });
 

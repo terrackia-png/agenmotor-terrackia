@@ -34,6 +34,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:https";
 import { createServer as createHttpServer } from "node:http";
+import { replyChat } from "./stub-openai.mjs";
 import { createServer as createNetServer } from "node:net";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,18 +90,21 @@ const startStub = async () => {
       if (req.method === "GET" && req.url === "/v1/models") return send(res, 200, { object: "list", data: [{ id: MODEL, object: "model" }] });
       if (req.method !== "POST" || req.url !== "/v1/chat/completions") return send(res, 404, { error: "not found" });
       let body; try { body = JSON.parse(raw); } catch { return send(res, 400, { error: "bad json" }); }
+      const reply = (status, payload, opts) => replyChat(res, status, payload, body, opts);
       const prompt = (body.messages || []).map((m) => String(m.content ?? "")).join("\n");
       const title = (prompt.match(/\*\*Title:\*\* (.*)/) || [])[1]?.trim() || "(probe)";
       const seen = stub.requests.filter((r) => r.title === title).length;
       stub.requests.push({ title, temperature: body.temperature ?? null, tools: (body.tools || []).length });
-      if (title === "(probe)") return send(res, 200, completion({ content: "pong" }, "stop"));
-      if (title.includes("arithmetic")) return send(res, 200, toolCall("task_done", { summary: "17 * 23 = 391" }));
+      if (title === "(probe)") return reply(200, completion({ content: "pong" }, "stop"));
+      if (title.includes("arithmetic")) return reply(200, toolCall("task_done", { summary: "17 * 23 = 391" }));
       const toolResults = (body.messages || []).filter((m) => m.role === "tool").length;
-      if (title.includes("gated write")) return send(res, 200, toolResults > 0 ? toolCall("task_done", { summary: "notes.txt written" }) : toolCall("write_file", { path: "notes.txt", content: "hello from the local model" }));
-      if (title.includes("publish")) return send(res, 200, toolResults > 0 ? toolCall("task_done", { summary: "push requested" }) : toolCall("exec", { command: "git push origin main" }));
-      if (title.includes("retry 503")) return seen < 2 ? send(res, 503, { error: { message: "loading model" } }) : send(res, 200, toolCall("task_done", { summary: "recovered after 503" }));
+      if (title.includes("gated write")) return reply(200, toolResults > 0 ? toolCall("task_done", { summary: "notes.txt written" }) : toolCall("write_file", { path: "notes.txt", content: "hello from the local model" }));
+      if (title.includes("publish")) return reply(200, toolResults > 0 ? toolCall("task_done", { summary: "push requested" }) : toolCall("exec", { command: "git push origin main" }));
+      if (title.includes("retry 503")) return seen < 2 ? reply(503, { error: { message: "loading model" } }) : reply(200, toolCall("task_done", { summary: "recovered after 503" }));
       if (title.includes("timeout")) return; // never answer: the client-side request timeout must fire
-      return send(res, 200, completion({ content: "unexpected task" }, "stop"));
+      if (title.includes("stream cut")) return reply(200, toolCall("task_done", { summary: "17 * 23 = 391" }), { cut: "socket" });
+      if (title.includes("stream ended")) return reply(200, completion({ content: "The answer is 391, final." }, "stop"), { cut: "end" });
+      return reply(200, completion({ content: "unexpected task" }, "stop"));
     });
   });
   await new Promise((r) => stub.server.listen(0, "127.0.0.1", r));
@@ -394,6 +398,31 @@ try {
         && /^inference_unavailable: connection refused/.test(outE) && workspaceUntouched()
         && (AUTO || mainIntact()),
       { status: rowE.status, retryCount: rowE.retryCount, attemptsE, failedTasks, errors: inferenceErrors.slice(errsBeforeE).map((e) => e.error), output: outE.slice(0, 120) });
+
+    // ---- F: the stream is cut mid tool-call (server closes the socket after half the chunks): the
+    // partial answer is never used, no tool runs; the brain counts as unavailable, so the task goes
+    // back to pending with inference_unavailable and no retry consumed (same as a timeout).
+    await freshRuntime("streamcut");
+    const F = await submitApproved("goal-qwen-e2e", "E2E stream cut", "stub cuts the stream mid tool-call");
+    await until(() => unavailableRow(F) || dbRow(F).retryCount >= 1 || ["completed", "failed"].includes(dbRow(F).status), TASK_TIMEOUT_MS, "task F to react to the cut stream");
+    await sleep(3000);
+    const rowF = dbRow(F); const outF = String(JSON.parse(rowF.result ?? "{}").output ?? "");
+    check("[stream cut] stream cut mid-answer (socket closed): task back to pending as inference_unavailable, no retry consumed, partial answer not stored, no tool ran",
+      rowF.status === "pending" && rowF.retryCount === 0 && /^inference_unavailable: stream cut \(UND_ERR_SOCKET\)/.test(outF) && !/391/.test(outF)
+        && workspaceUntouched() && stub.requests.filter((r) => r.title === "E2E stream cut").length === 1,
+      { status: rowF.status, retryCount: rowF.retryCount, output: outF.slice(0, 120) });
+
+    // ---- G: the stream ends cleanly after half the chunks, with no finish_reason and no [DONE]:
+    // the answer is incomplete and must not become the task result; the task waits like F.
+    await freshRuntime("streamended");
+    const G = await submitApproved("goal-qwen-e2e", "E2E stream ended", "stub ends the stream early without finish_reason");
+    await until(() => unavailableRow(G) || dbRow(G).retryCount >= 1 || ["completed", "failed"].includes(dbRow(G).status), TASK_TIMEOUT_MS, "task G to react to the truncated stream");
+    await sleep(3000);
+    const rowG = dbRow(G); const outG = String(JSON.parse(rowG.result ?? "{}").output ?? "");
+    check("[stream ended] stream ended early without finish_reason: task back to pending as inference_unavailable, no retry consumed, partial text not stored, no tool ran",
+      rowG.status === "pending" && rowG.retryCount === 0 && /^inference_unavailable: stream cut \(TERRY_BRAIN_STREAM_INCOMPLETE\)/.test(outG) && !outG.includes("The answer is")
+        && workspaceUntouched() && stub.requests.filter((r) => r.title === "E2E stream ended").length === 1,
+      { status: rowG.status, retryCount: rowG.retryCount, output: outG.slice(0, 120) });
   }
 
   // ---- Global invariants over every frame that crossed the relay

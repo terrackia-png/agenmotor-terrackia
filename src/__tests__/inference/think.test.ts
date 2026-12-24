@@ -78,7 +78,7 @@ describe("UnifiedInferenceClient strips <think> before returning", () => {
       choices: [{ message: { content: `<think>${SECRET_REASONING}</think>\nVoy a listar las tareas.`, tool_calls: [toolCall] } }],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
     }));
-    const result = await client().chat({ tier: "fast", messages: [{ role: "user", content: "hola" }] });
+    const result = await client().chat({ tier: "fast", messages: [{ role: "user", content: "hola" }], stream: false });
     expect(result.content).toBe("Voy a listar las tareas.");
     expect(result.toolCalls).toEqual([toolCall]);
     expect(result.metadata.thinkingChars).toBeGreaterThan(0);
@@ -91,7 +91,7 @@ describe("UnifiedInferenceClient strips <think> before returning", () => {
       choices: [{ message: { content: "Sin pensamiento.", tool_calls: [toolCall] } }],
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
     }));
-    const result = await client().chat({ tier: "fast", messages: [{ role: "user", content: "hola" }] });
+    const result = await client().chat({ tier: "fast", messages: [{ role: "user", content: "hola" }], stream: false });
     expect(result.content).toBe("Sin pensamiento.");
     expect(result.toolCalls).toEqual([toolCall]);
     expect(result.metadata).not.toHaveProperty("thinkingChars");
@@ -102,7 +102,7 @@ describe("UnifiedInferenceClient strips <think> before returning", () => {
       for (const piece of ["<thi", `nk>${SECRET_REASONING.slice(0, 20)}`, `${SECRET_REASONING.slice(20)}</th`, "ink>Hecho."]) {
         yield { choices: [{ delta: { content: piece } }] };
       }
-      yield { choices: [{ delta: {} }], usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } };
+      yield { choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 3, completion_tokens: 4, total_tokens: 7 } };
     }
     mockState.queue.push(() => chunks());
     const result = await client().chat({ tier: "fast", messages: [{ role: "user", content: "hola" }], stream: true } as any);

@@ -514,6 +514,7 @@ describe("UnifiedInferenceClient", () => {
                 },
               ],
             },
+            finish_reason: "tool_calls",
           },
         ],
         usage: {

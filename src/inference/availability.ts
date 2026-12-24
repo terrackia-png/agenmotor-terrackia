@@ -4,6 +4,9 @@
  * Only these count as unavailable (the task waits instead of burning a retry):
  *   - connection refused (llama-server not started)          ECONNREFUSED / openai "Connection error."
  *   - connection or request timeout                          ETIMEDOUT, UND_ERR_*_TIMEOUT / "Request timed out."
+ *   - streamed answer stalled (no chunk for 300 s)            UND_ERR_BODY_TIMEOUT (undici "terminated")
+ *   - stream cut mid-answer (server closed the connection)    UND_ERR_SOCKET (undici "terminated")
+ *   - stream ended cleanly without finish_reason              TERRY_BRAIN_STREAM_INCOMPLETE
  *   - fetch failed                                           undici TypeError "fetch failed"
  *   - no provider available (circuit breaker opened)         "No provider(s)/model available for tier"
  *   - HTTP 503 while llama-server is loading the model       {"code":503,"message":"Loading model"}
@@ -12,7 +15,8 @@
  */
 
 const REFUSED_CODES = new Set(["ECONNREFUSED"]);
-const TIMEOUT_CODES = new Set(["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT"]);
+const TIMEOUT_CODES = new Set(["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
+const STREAM_CUT_CODES = new Set(["UND_ERR_SOCKET", "TERRY_BRAIN_STREAM_INCOMPLETE"]);
 
 export class InferenceUnavailableError extends Error {
   constructor(message: string) {
@@ -30,6 +34,7 @@ function reasonFor(error: unknown): string | null {
   const code = field(error, "code");
   if (typeof code === "string" && REFUSED_CODES.has(code)) return `connection refused (${code})`;
   if (typeof code === "string" && TIMEOUT_CODES.has(code)) return `timeout (${code})`;
+  if (typeof code === "string" && STREAM_CUT_CODES.has(code)) return `stream cut (${code})`;
 
   // openai errors keep name "Error"; their class name tells the kind.
   const names = [field(error, "name"), field(field(error, "constructor"), "name")].map(String);
