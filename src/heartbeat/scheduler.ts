@@ -8,7 +8,7 @@
  */
 
 import type BetterSqlite3 from "better-sqlite3";
-import cronParser from "cron-parser";
+import { CronExpressionParser } from "cron-parser";
 import type {
   HeartbeatConfig,
   HeartbeatTaskFn,
@@ -141,7 +141,7 @@ export class DurableScheduler {
             ? new Date(row.lastRunAt)
             : new Date(Date.now() - 86400000); // If never run, assume due
 
-          const interval = cronParser.parseExpression(row.cronExpression, {
+          const interval = CronExpressionParser.parse(row.cronExpression, {
             currentDate,
           });
           const nextRun = interval.next().toDate();
